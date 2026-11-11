@@ -3,9 +3,8 @@
 import { CONTACT_STATUS_NAMES, CONTACT_STATUSES, type ContactDto, type ContactStatus } from "@pvh/shared";
 import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { CONTACTS_PAGE_SIZE, listContacts, updateContactStatus, type ContactList } from "../api/contacts-api";
-import { Skeleton } from "@/shared/ui";
+import { Button, errorClass, Select, Skeleton } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -44,13 +43,13 @@ export function ContactManager() {
 
   return (
     <div className="space-y-4">
-      <select
+      <Select
         value={status}
         onChange={(e) => {
           setStatus(e.target.value as ContactStatus | "");
           setPage(1);
         }}
-        className={`${inputClass} w-auto`}
+        className="w-auto"
         aria-label="Lọc theo trạng thái"
       >
         <option value="">Mọi trạng thái</option>
@@ -59,7 +58,7 @@ export function ContactManager() {
             {CONTACT_STATUS_NAMES[s]}
           </option>
         ))}
-      </select>
+      </Select>
 
       {error && <p className={errorClass}>{error}</p>}
       {result === null && !error && <Skeleton />}
@@ -71,10 +70,10 @@ export function ContactManager() {
               <li key={contact.id} className="space-y-2 rounded-xl border border-border p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-semibold">{contact.subject}</h2>
-                  <select
+                  <Select
                     value={contact.status}
                     onChange={(e) => changeStatus(contact, e.target.value as ContactStatus)}
-                    className={`${inputClass} w-auto py-1 text-sm`}
+                    className="w-auto"
                     aria-label={`Trạng thái liên hệ ${contact.subject}`}
                   >
                     {CONTACT_STATUSES.map((s) => (
@@ -82,7 +81,7 @@ export function ContactManager() {
                         {CONTACT_STATUS_NAMES[s]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <p className="text-xs text-muted">
                   {contact.fullName} · {contact.email ?? "không có email"} · {contact.phone ?? "không có số điện thoại"} ·{" "}
@@ -95,20 +94,20 @@ export function ContactManager() {
             {result.items.length === 0 && <li className="text-sm text-muted">Không có liên hệ nào.</li>}
           </ul>
           <div className="flex items-center gap-4 text-sm">
-            <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="underline disabled:opacity-40">
+            <Button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} variant="ghost">
               Trang trước
-            </button>
+            </Button>
             <span>
               Trang {page}/{totalPages} · {result.total} liên hệ
             </span>
-            <button
-              type="button"
+            <Button
+              
               disabled={page >= totalPages}
               onClick={() => setPage((p) => p + 1)}
-              className="underline disabled:opacity-40"
+              variant="ghost"
             >
               Trang sau
-            </button>
+            </Button>
           </div>
         </>
       )}

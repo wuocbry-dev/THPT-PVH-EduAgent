@@ -7,7 +7,7 @@ import { ApiError } from "@/shared/lib/api-client";
 import { errorText } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { getAttempt, saveAnswer, submitAttempt } from "../api/quizzes-api";
-import { Skeleton, useConfirm } from "@/shared/ui";
+import { Button, Skeleton, useConfirm } from "@/shared/ui";
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -156,9 +156,9 @@ export function QuizRunner({ attemptId }: { attemptId: string }) {
           </li>
         ))}
       </ol>
-      <button type="button" onClick={submit} disabled={busy} className="w-full rounded-xl bg-primary px-4 py-3 text-primary-foreground disabled:opacity-50 sm:w-auto">
+      <Button onClick={submit} disabled={busy} full className="sm:w-auto">
         {busy ? "Đang nộp…" : "Nộp bài"}
-      </button>
+      </Button>
       <p className="text-xs text-muted">{QUIZ_RESULT_NOTE}</p>
     </div>
   );

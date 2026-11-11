@@ -4,11 +4,8 @@ import { ANNOUNCEMENT_CONTENT_MAX, ANNOUNCEMENT_TITLE_MAX, AUDIENCE_NAMES, type 
 import { useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { createAnnouncement, deleteAnnouncement, getAnnouncementTargets, listSentAnnouncements } from "../api/announcements-api";
-import { buttonStyles, EmptyState, FormActions, Skeleton, useConfirm, useToast } from "@/shared/ui";
-
-const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
+import { Button, buttonStyles, EmptyState, errorClass, FormActions, Input, Select, Skeleton, Textarea, useConfirm, useToast } from "@/shared/ui";
 
 // Nội dung gõ dạng văn bản thường: mỗi đoạn (cách nhau bằng dòng trống) thành một <p>, xuống dòng thành <br>.
 // Ký tự HTML được thoát; máy chủ vẫn làm sạch lại lần nữa.
@@ -72,52 +69,52 @@ export function AnnouncementComposer() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span>Gửi tới</span>
-              <select value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className={`${inputClass} w-auto`}>
+              <Select value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className="w-auto">
                 {audiences.map((a) => (
                   <option key={a} value={a}>
                     {AUDIENCE_NAMES[a]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {audience === "GRADE" && (
               <label className="space-y-1 text-sm">
                 <span>Khối</span>
-                <select name="gradeLevel" className={`${inputClass} w-auto`}>
+                <Select name="gradeLevel" className="w-auto">
                   {t.grades.map((g) => (
                     <option key={g} value={g}>
                       Khối {g}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
             {audience === "CLASS" && (
               <label className="space-y-1 text-sm">
                 <span>Lớp</span>
-                <select name="classId" required className={`${inputClass} w-auto`}>
+                <Select name="classId" required className="w-auto">
                   {t.classes.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                       {c.homeroom ? " (chủ nhiệm)" : ""}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
           </div>
           <label className="block space-y-1 text-sm">
             <span>Tiêu đề</span>
-            <input name="title" required maxLength={ANNOUNCEMENT_TITLE_MAX} className={inputClass} />
+            <Input name="title" required maxLength={ANNOUNCEMENT_TITLE_MAX} />
           </label>
           <label className="block space-y-1 text-sm">
             <span>Nội dung (cách một dòng trống để sang đoạn mới)</span>
-            <textarea name="content" required rows={6} maxLength={ANNOUNCEMENT_CONTENT_MAX / 2} className={inputClass} />
+            <Textarea name="content" required rows={6} maxLength={ANNOUNCEMENT_CONTENT_MAX / 2} />
           </label>
           <div className="flex flex-wrap items-end gap-4 text-sm">
             <label className="space-y-1">
               <span>Hiển thị đến hết ngày (tuỳ chọn)</span>
-              <input name="expiresAt" type="date" className={`${inputClass} w-auto`} />
+              <Input name="expiresAt" type="date" className="w-auto" />
             </label>
             <label className="flex items-center gap-2 pb-2">
               <input name="pinned" type="checkbox" /> Ghim lên đầu
@@ -147,9 +144,9 @@ export function AnnouncementComposer() {
                 {a.pinned && " · ghim"}
                 {a.expiresAt && ` · hiện đến ${formatDateTime(a.expiresAt)}`}
               </span>
-              <button
-                type="button"
-                className={smallButton}
+              <Button
+                
+                variant="secondary" size="sm"
                 onClick={async () => {
                   if (!(await ask(`Xoá thông báo "${a.title}"?`))) return;
                   deleteAnnouncement(a.id)
@@ -158,7 +155,7 @@ export function AnnouncementComposer() {
                 }}
               >
                 Xoá
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

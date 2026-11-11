@@ -11,11 +11,10 @@ import {
 import { useState } from "react";
 import { mediaSrc } from "@/shared/lib/media-url";
 import { errorText } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { confirmImport, downloadTemplate, previewImport, saveQuestions, uploadQuestionImage } from "../api/quizzes-api";
-import { buttonStyles, FormActions, Table, useToast } from "@/shared/ui";
+import { Button, buttonStyles, errorClass, FileInput, FormActions, Input, Table, Textarea, useToast } from "@/shared/ui";
 
-const small = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
+const small = buttonStyles({ variant: "secondary", size: "sm" });
 
 interface Draft {
   key: number;
@@ -121,9 +120,9 @@ export function QuizQuestions({ quiz, onSaved }: { quiz: QuizEditDto; onSaved: (
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={small} onClick={() => setPreview((p) => !p)}>
+        <Button variant="secondary" size="sm" onClick={() => setPreview((p) => !p)}>
           {preview ? "← Quay lại soạn" : "Xem trước như học sinh"}
-        </button>
+        </Button>
         <ImportPanel quizId={quiz.id} onDone={(q) => { setDrafts(q.questions.map(toDraft)); toast.success(`Đã nhập, bộ câu hỏi có ${q.questions.length} câu.`); onSaved(q); }} />
       </div>
       {preview ? (
@@ -135,27 +134,32 @@ export function QuizQuestions({ quiz, onSaved }: { quiz: QuizEditDto; onSaved: (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold">Câu {i + 1}</span>
                 <span className="ml-auto flex gap-1">
-                  <button type="button" className={small} disabled={i === 0} onClick={() => move(i, -1)} aria-label="Lên">↑</button>
-                  <button type="button" className={small} disabled={i === drafts.length - 1} onClick={() => move(i, 1)} aria-label="Xuống">↓</button>
-                  <button type="button" className={`${small} text-danger`} onClick={() => setDrafts((all) => all.filter((x) => x.key !== d.key))}>
+                  <Button variant="secondary" size="sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Lên">↑</Button>
+                  <Button variant="secondary" size="sm" disabled={i === drafts.length - 1} onClick={() => move(i, 1)} aria-label="Xuống">↓</Button>
+                  <Button variant="secondary" size="sm" onClick={() => setDrafts((all) => all.filter((x) => x.key !== d.key))}>
                     Xoá câu
-                  </button>
+                  </Button>
                 </span>
               </div>
-              <textarea
+              <Textarea
                 value={d.text}
                 onChange={(e) => update(d.key, (x) => ({ ...x, text: e.target.value }))}
                 rows={3}
                 placeholder="Nội dung câu hỏi"
                 aria-label={`Nội dung câu ${i + 1}`}
-                className={inputClass}
+                
               />
               <div className="flex flex-wrap items-center gap-2">
                 {d.images.map((src) => (
                   <span key={src} className="relative">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={src} alt="" className="h-16 rounded-xl border border-border" />
-                    <button type="button" aria-label="Bỏ ảnh" className="absolute -right-2 -top-2 rounded-full bg-danger px-1.5 text-xs text-danger-foreground" onClick={() => update(d.key, (x) => ({ ...x, images: x.images.filter((s) => s !== src) }))}>
+                    <button
+                      type="button"
+                      aria-label="Bỏ ảnh"
+                      className="absolute -top-2 -right-2 grid size-6 place-items-center rounded-full bg-danger text-sm text-danger-foreground focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+                      onClick={() => update(d.key, (x) => ({ ...x, images: x.images.filter((s) => s !== src) }))}
+                    >
                       ×
                     </button>
                   </span>
@@ -176,31 +180,31 @@ export function QuizQuestions({ quiz, onSaved }: { quiz: QuizEditDto; onSaved: (
                       onChange={() => update(d.key, (x) => ({ ...x, options: x.options.map((y, k) => (k === j ? { ...y, correct: !y.correct } : y)) }))}
                     />
                     <b className="w-4">{QUIZ_OPTION_LETTERS[j]}</b>
-                    <input
+                    <Input
                       value={o.content}
                       maxLength={1000}
                       onChange={(e) => update(d.key, (x) => ({ ...x, options: x.options.map((y, k) => (k === j ? { ...y, content: e.target.value } : y)) }))}
-                      className={inputClass}
+                      
                       aria-label={`Đáp án ${QUIZ_OPTION_LETTERS[j]}`}
                     />
                     {d.options.length > QUIZ_MIN_OPTIONS && (
-                      <button type="button" aria-label="Bỏ đáp án" className={small} onClick={() => update(d.key, (x) => ({ ...x, options: x.options.filter((_, k) => k !== j) }))}>
+                      <Button aria-label="Bỏ đáp án" variant="secondary" size="sm" onClick={() => update(d.key, (x) => ({ ...x, options: x.options.filter((_, k) => k !== j) }))}>
                         −
-                      </button>
+                      </Button>
                     )}
                   </div>
                 ))}
                 {d.options.length < QUIZ_MAX_OPTIONS && (
-                  <button type="button" className={small} onClick={() => update(d.key, (x) => ({ ...x, options: [...x.options, { content: "", correct: false }] }))}>
+                  <Button variant="secondary" size="sm" onClick={() => update(d.key, (x) => ({ ...x, options: [...x.options, { content: "", correct: false }] }))}>
                     + Đáp án
-                  </button>
+                  </Button>
                 )}
               </fieldset>
-              <input
+              <Input
                 value={d.explanation}
                 onChange={(e) => update(d.key, (x) => ({ ...x, explanation: e.target.value }))}
                 placeholder="Giải thích (hiện sau khi nộp, nếu cho xem đáp án)"
-                className={inputClass}
+                
               />
             </li>
           ))}
@@ -208,9 +212,9 @@ export function QuizQuestions({ quiz, onSaved }: { quiz: QuizEditDto; onSaved: (
       )}
       {error && <p className={errorClass}>{error}</p>}
       <FormActions>
-        <button type="button" className={small} onClick={() => setDrafts((all) => [...all, empty()])}>
+        <Button variant="secondary" size="sm" onClick={() => setDrafts((all) => [...all, empty()])}>
           + Thêm câu
-        </button>
+        </Button>
         <button type="button" onClick={save} disabled={busy} className={buttonStyles()}>
           {busy ? "Đang lưu…" : `Lưu ${drafts.length} câu hỏi`}
         </button>
@@ -278,21 +282,27 @@ function ImportPanel({ quizId, onDone }: { quizId: string; onDone: (q: QuizEditD
 
   if (!open) {
     return (
-      <button type="button" className={small} onClick={() => setOpen(true)}>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
         Nhập từ Excel
-      </button>
+      </Button>
     );
   }
   return (
     <div className="w-full space-y-2 rounded-2xl bg-surface border border-border p-3">
       <p className="text-sm">
         Cột: Câu hỏi, A, B, C, D (E, F tuỳ chọn), Đáp án đúng (vd. <code>B</code> hoặc <code>A, C</code>), Giải thích.{" "}
-        <button type="button" className="underline" onClick={() => downloadTemplate().catch((e) => setError(errorText(e)))}>
+        <Button variant="ghost" onClick={() => downloadTemplate().catch((e) => setError(errorText(e)))}>
           Tải file mẫu
-        </button>
+        </Button>
         . Lưu ý: nhập Excel sẽ thêm câu vào cuối bộ, hãy lưu phần đang soạn trước.
       </p>
-      <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} onChange={(e) => onFile(e.target.files?.[0])} className="block w-full text-sm" />
+      <FileInput
+        label="File câu hỏi (.xlsx)"
+        buttonLabel="Chọn file Excel"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        disabled={busy}
+        onChange={(e) => onFile(e.target.files?.[0])}
+      />
       {error && <p className={errorClass}>{error}</p>}
       {result && (
         <div className="space-y-2">
@@ -319,14 +329,14 @@ function ImportPanel({ quizId, onDone }: { quizId: string; onDone: (q: QuizEditD
               ))}
             </tbody>
           </Table>
-          <button type="button" disabled={busy || result.okCount === 0} onClick={confirmIt} className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground hover:bg-primary-hover disabled:opacity-50">
+          <Button disabled={busy || result.okCount === 0} onClick={confirmIt} >
             Thêm {result.okCount} câu
-          </button>
+          </Button>
         </div>
       )}
-      <button type="button" className={small} onClick={() => { setOpen(false); setResult(null); }}>
+      <Button variant="secondary" size="sm" onClick={() => { setOpen(false); setResult(null); }}>
         Đóng
-      </button>
+      </Button>
     </div>
   );
 }

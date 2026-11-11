@@ -3,9 +3,8 @@
 import { formatScore, parseScore, SCORE_REASON_MAX, SCORE_STATUS_NAMES, type GradebookDto } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { errorText } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { createAdjustment } from "../api/scores-api";
-import { smallButton } from "./score-views";
+import { Button, errorClass, Input, Textarea } from "@/shared/ui";
 
 export interface AdjustmentTarget {
   gradebook: GradebookDto;
@@ -65,25 +64,25 @@ export function AdjustmentForm({ target, onDone, onCancel }: { target: Adjustmen
       {!absent && (
         <label className="block space-y-1 text-sm">
           <span>Điểm mới (để trống = xoá điểm)</span>
-          <input name="value" inputMode="decimal" className={`${inputClass} w-32`} placeholder="vd. 8,5" />
+          <Input name="value" inputMode="decimal" className="w-32" placeholder="vd. 8,5" />
         </label>
       )}
       <label className="block space-y-1 text-sm">
         <span>{absent ? "Lý do vắng" : "Ghi chú cho ô điểm (tuỳ chọn)"}</span>
-        <input name="note" maxLength={200} className={inputClass} required={absent} />
+        <Input name="note" maxLength={200} required={absent} />
       </label>
       <label className="block space-y-1 text-sm">
         <span>Lý do điều chỉnh (bắt buộc, Ban giám hiệu sẽ xem)</span>
-        <textarea name="reason" required minLength={5} maxLength={SCORE_REASON_MAX} rows={3} className={inputClass} />
+        <Textarea name="reason" required minLength={5} maxLength={SCORE_REASON_MAX} rows={3} />
       </label>
       {error && <p className={errorClass}>{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy} className={smallButton}>
+        <Button type="submit" disabled={busy} variant="secondary" size="sm">
           {busy ? "Đang gửi…" : "Gửi đề nghị"}
-        </button>
-        <button type="button" onClick={onCancel} className={smallButton}>
+        </Button>
+        <Button onClick={onCancel} variant="secondary" size="sm">
           Huỷ
-        </button>
+        </Button>
       </div>
     </form>
   );

@@ -4,11 +4,10 @@ import { audienceLabel, type AuthMeDto, type EventDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
 import { api } from "@/shared/lib/api-client";
 import { formatDateTime, toDateTimeLocal } from "@/shared/lib/format";
-import { errorClass } from "@/shared/ui/form-styles";
 import { listEvents } from "../api/events-api";
 import { eventsOnDay, monthGrid, WEEKDAYS } from "../lib/calendar";
 import { EventForm } from "./event-form";
-import { Skeleton } from "@/shared/ui";
+import { Button, errorClass, Skeleton } from "@/shared/ui";
 
 type Editing = { mode: "create"; start: string } | { mode: "edit"; event: EventDto } | null;
 
@@ -97,13 +96,13 @@ export function EventCalendar() {
           </button>
         </div>
         {canEdit && (
-          <button
-            type="button"
+          <Button
+            
             onClick={() => setEditing({ mode: "create", start: startOf(today) })}
-            className="rounded-xl bg-primary px-4 py-2 text-primary-foreground"
+            
           >
             Thêm sự kiện
-          </button>
+          </Button>
         )}
       </div>
 
@@ -153,7 +152,7 @@ export function EventCalendar() {
                         title="Thêm sự kiện vào ngày này"
                         aria-label={`Thêm sự kiện ngày ${date.getDate()}/${date.getMonth() + 1}`}
                         onClick={() => setEditing({ mode: "create", start: startOf(date) })}
-                        className="px-1 text-muted hover:text-foreground"
+                        className="grid size-6 place-items-center rounded-full text-muted hover:bg-primary-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                       >
                         +
                       </button>
@@ -161,12 +160,12 @@ export function EventCalendar() {
                   </div>
                   {eventsOnDay(events, date).map((e) => (
                     <button
-                      key={e.id}
                       type="button"
+                      key={e.id}
                       disabled={!canEdit}
                       title={`${e.title}\n${formatDateTime(e.startAt)} – ${formatDateTime(e.endAt)}${e.location ? `\n${e.location}` : ""}`}
                       onClick={() => setEditing({ mode: "edit", event: e })}
-                      className="block w-full truncate rounded-xl bg-primary px-1 py-0.5 text-left text-primary-foreground disabled:cursor-default"
+                      className="mt-1 block w-full truncate rounded-lg bg-primary px-1.5 py-0.5 text-left text-xs font-medium text-primary-foreground hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:cursor-default"
                     >
                       {audienceTag(e)}
                       {e.title}
@@ -190,9 +189,9 @@ export function EventCalendar() {
                   {e.location ? ` · ${e.location}` : ""}
                 </p>
                 {canEdit && (
-                  <button type="button" className="mt-1 text-sm underline" onClick={() => setEditing({ mode: "edit", event: e })}>
+                  <Button variant="ghost" className="mt-1" onClick={() => setEditing({ mode: "edit", event: e })}>
                     Sửa
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}

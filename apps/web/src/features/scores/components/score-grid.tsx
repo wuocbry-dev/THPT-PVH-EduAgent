@@ -12,15 +12,14 @@ import {
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
+
 import { publishScores, saveScores, setExemption } from "../api/scores-api";
 import { ScoreImport } from "./score-import";
 import { useUnsavedWarning } from "./use-unsaved-warning";
-import { Table, useConfirm } from "@/shared/ui";
+import { Button, errorClass, Table, useConfirm } from "@/shared/ui";
 
 const AUTOSAVE_MS = 2000;
 const cell = "rounded-xl border border-border-strong bg-transparent px-2 py-1";
-const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
 
 interface Draft {
   value: string;
@@ -254,9 +253,9 @@ export function ScoreGrid({
                 </td>
                 {sheet.canExempt && (
                   <td className="py-1">
-                    <button type="button" className={smallButton} onClick={() => onExempt(row)}>
+                    <Button variant="secondary" size="sm" onClick={() => onExempt(row)}>
                       {exempt ? "Bỏ miễn" : "Miễn"}
-                    </button>
+                    </Button>
                   </td>
                 )}
               </tr>
@@ -275,14 +274,14 @@ export function ScoreGrid({
       {(sheet.canEdit || sheet.canPublish) && (
         <div className="flex flex-wrap items-center gap-3">
           {sheet.canEdit && (
-            <button type="button" className={smallButton} disabled={saving || !dirty} onClick={() => void save()}>
+            <Button variant="secondary" size="sm" disabled={saving || !dirty} onClick={() => void save()}>
               {saving ? "Đang lưu…" : "Lưu ngay"}
-            </button>
+            </Button>
           )}
           {sheet.canPublish && sheet.status === "DRAFT" && (
-            <button type="button" className="rounded-xl bg-primary px-4 py-1.5 text-sm text-primary-foreground" onClick={onPublish}>
+            <Button size="sm" onClick={onPublish}>
               Công bố cho lớp
-            </button>
+            </Button>
           )}
           <span className="text-sm text-muted" aria-live="polite">
             {saving

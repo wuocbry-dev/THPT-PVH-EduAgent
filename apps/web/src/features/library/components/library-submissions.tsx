@@ -9,7 +9,7 @@ import { errorText, useData } from "@/shared/lib/use-data";
 import { accessItem, deleteItem, getFormOptions, listSubmissions, submitItem } from "../api/library-api";
 import { itemPath } from "./library-card";
 import { LibraryItemForm } from "./library-item-form";
-import { Skeleton, useConfirm, useToast } from "@/shared/ui";
+import { Button, buttonStyles, Skeleton, useConfirm, useToast } from "@/shared/ui";
 
 export const STATUS_STYLE: Record<LibraryStatus, string> = {
   DRAFT: "border border-border bg-surface-muted text-muted",
@@ -18,7 +18,7 @@ export const STATUS_STYLE: Record<LibraryStatus, string> = {
   REJECTED: "bg-danger-soft text-danger",
   ARCHIVED: "border border-border bg-surface-muted text-muted",
 };
-export const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
+export const smallButton = buttonStyles({ variant: "secondary", size: "sm" });
 
 export function StatusBadge({ status }: { status: LibraryStatus }) {
   return <span className={`rounded-full px-1.5 py-0.5 text-xs ${STATUS_STYLE[status]}`}>{LIBRARY_STATUS_NAMES[status]}</span>;
@@ -78,9 +78,9 @@ export function LibrarySubmissions() {
           }}
         />
       ) : (
-        <button type="button" onClick={() => setEditing("new")} className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground">
+        <Button onClick={() => setEditing("new")} >
           + Tài liệu mới
-        </button>
+        </Button>
       )}
       {error && <p className="text-sm text-danger">{error}</p>}
 
@@ -108,30 +108,30 @@ export function LibrarySubmissions() {
                     </Link>
                   )}
                   {item.hasFile && (
-                    <button type="button" className={smallButton} onClick={() => run(() => previewItem(item.id), "")}>
+                    <Button variant="secondary" size="sm" onClick={() => run(() => previewItem(item.id), "")}>
                       Mở file
-                    </button>
+                    </Button>
                   )}
                   {editable && (
                     <>
-                      <button type="button" className={smallButton} onClick={() => setEditing(item)}>
+                      <Button variant="secondary" size="sm" onClick={() => setEditing(item)}>
                         Sửa
-                      </button>
-                      <button
-                        type="button"
-                        className={smallButton}
+                      </Button>
+                      <Button
+                        
+                        variant="secondary" size="sm"
                         disabled={!item.hasFile}
                         onClick={() => run(() => submitItem(item.id), `Đã gửi duyệt "${item.title}".`)}
                       >
                         Gửi duyệt
-                      </button>
-                      <button
-                        type="button"
-                        className={`${smallButton} text-danger`}
+                      </Button>
+                      <Button
+                        
+                        variant="secondary" size="sm"
                         onClick={async () => (await ask(`Xoá "${item.title}"?`)) && run(() => deleteItem(item.id), `Đã xoá "${item.title}".`)}
                       >
                         Xoá
-                      </button>
+                      </Button>
                     </>
                   )}
                 </div>

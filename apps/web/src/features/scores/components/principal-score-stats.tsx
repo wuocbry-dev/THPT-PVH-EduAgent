@@ -3,7 +3,6 @@
 import { formatScore, SCORE_BUCKETS, type ScoreStatGroupDto } from "@pvh/shared";
 import { useState } from "react";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import {
   downloadClassSummary,
   downloadGradebook,
@@ -13,8 +12,8 @@ import {
   getScoreStats,
   getStudentReport,
 } from "../api/scores-api";
-import { ClassSummaryTable, GradebookTable, smallButton, StudentReportView } from "./score-views";
-import { EmptyState, Skeleton, Table } from "@/shared/ui";
+import { ClassSummaryTable, GradebookTable, StudentReportView } from "./score-views";
+import { Button, EmptyState, errorClass, Select, Skeleton, Table } from "@/shared/ui";
 
 const loadStats = (key: string) => {
   const [semesterId, grade] = key.split(":");
@@ -59,9 +58,9 @@ function StatsTable({ title, rows, onRow }: { title: string; rows: ScoreStatGrou
             <tr key={r.key} className="border-b border-border">
               <td className="whitespace-nowrap px-2 py-1.5">
                 {onRow ? (
-                  <button type="button" className="underline" onClick={() => onRow(r)}>
+                  <Button size="sm" variant="ghost" onClick={() => onRow(r)}>
                     {r.label}
-                  </button>
+                  </Button>
                 ) : (
                   r.label
                 )}
@@ -123,28 +122,28 @@ export function PrincipalScoreStats() {
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span>Học kỳ</span>
-          <select
+          <Select
             value={semester}
             onChange={(e) => (setSemesterId(e.target.value), setGradebookKey(""), setClassId(""), setStudentId(""))}
-            className={`${inputClass} w-auto`}
+            className="w-auto"
           >
             {ctx.data.semesters.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} – {ctx.data!.schoolYearName}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-1 text-sm">
           <span>Khối</span>
-          <select value={grade} onChange={(e) => setGrade(e.target.value ? Number(e.target.value) : "")} className={`${inputClass} w-auto`}>
+          <Select value={grade} onChange={(e) => setGrade(e.target.value ? Number(e.target.value) : "")} className="w-auto">
             <option value="">Tất cả</option>
             {[10, 11, 12].map((g) => (
               <option key={g} value={g}>
                 Khối {g}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       <p className="max-w-3xl text-sm text-muted">
@@ -172,16 +171,16 @@ export function PrincipalScoreStats() {
       {gradebookKey && gradebook.data && (
         <section className="space-y-2 rounded-xl border border-border p-3" aria-label="Sổ điểm lớp – môn">
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={smallButton} onClick={() => setGradebookKey("")}>
+            <Button variant="secondary" size="sm" onClick={() => setGradebookKey("")}>
               Đóng
-            </button>
-            <button
-              type="button"
-              className={smallButton}
+            </Button>
+            <Button
+              
+              variant="secondary" size="sm"
               onClick={() => void run(() => downloadGradebook({ classId: gradebook.data!.classId, subjectId: gradebook.data!.subjectId, semesterId: semester }))}
             >
               Xuất Excel
-            </button>
+            </Button>
           </div>
           <GradebookTable g={gradebook.data} />
         </section>
@@ -191,12 +190,12 @@ export function PrincipalScoreStats() {
       {classId && summary.data && (
         <section className="space-y-2 rounded-xl border border-border p-3" aria-label="Bảng điểm lớp">
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={smallButton} onClick={() => (setClassId(""), setStudentId(""))}>
+            <Button variant="secondary" size="sm" onClick={() => (setClassId(""), setStudentId(""))}>
               Đóng
-            </button>
-            <button type="button" className={smallButton} onClick={() => void run(() => downloadClassSummary(classId, semester))}>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => void run(() => downloadClassSummary(classId, semester))}>
               Xuất Excel
-            </button>
+            </Button>
           </div>
           <ClassSummaryTable s={summary.data} onStudent={setStudentId} />
         </section>
@@ -204,9 +203,9 @@ export function PrincipalScoreStats() {
 
       {studentId && (
         <section className="space-y-2 rounded-xl border border-border p-3" aria-label="Kết quả học tập của học sinh">
-          <button type="button" className={smallButton} onClick={() => setStudentId("")}>
+          <Button variant="secondary" size="sm" onClick={() => setStudentId("")}>
             Đóng chi tiết học sinh
-          </button>
+          </Button>
           {report.error && <p className={errorClass}>{report.error}</p>}
           {report.data && <StudentReportView report={report.data} />}
         </section>

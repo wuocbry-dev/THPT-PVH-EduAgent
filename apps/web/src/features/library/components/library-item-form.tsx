@@ -15,7 +15,7 @@ import {
 } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { errorText } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
+import { Button, errorClass, FileInput, Input, Select, Textarea } from "@/shared/ui";
 import { createItem, updateItem, uploadItemFile, type ItemInput } from "../api/library-api";
 
 interface Props {
@@ -88,65 +88,65 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={`${label} sm:col-span-2`}>
           <span>Tên tài liệu *</span>
-          <input name="title" required maxLength={200} defaultValue={item?.title} className={inputClass} />
+          <Input name="title" required maxLength={200} defaultValue={item?.title} />
         </label>
         <label className={label}>
           <span>Loại *</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value as LibraryKind)} disabled={!!current?.hasFile} className={inputClass}>
+          <Select value={kind} onChange={(e) => setKind(e.target.value as LibraryKind)} disabled={!!current?.hasFile} >
             {LIBRARY_KINDS.map((k) => (
               <option key={k} value={k}>
                 {LIBRARY_KIND_NAMES[k]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={label}>
           <span>Danh mục *</span>
-          <select name="categoryId" required defaultValue={item?.categoryId} className={inputClass}>
+          <Select name="categoryId" required defaultValue={item?.categoryId} >
             {options.categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.parentId ? `— ${c.name}` : c.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={label}>
           <span>Tác giả</span>
-          <input name="author" maxLength={200} defaultValue={item?.author ?? ""} className={inputClass} />
+          <Input name="author" maxLength={200} defaultValue={item?.author ?? ""} />
         </label>
         <label className={label}>
           <span>Nhà xuất bản</span>
-          <input name="publisher" maxLength={200} defaultValue={item?.publisher ?? ""} className={inputClass} />
+          <Input name="publisher" maxLength={200} defaultValue={item?.publisher ?? ""} />
         </label>
         <label className={label}>
           <span>Năm xuất bản</span>
-          <input name="publishYear" type="number" min={1800} max={2200} defaultValue={item?.publishYear ?? ""} className={inputClass} />
+          <Input name="publishYear" type="number" min={1800} max={2200} defaultValue={item?.publishYear ?? ""} />
         </label>
         <label className={label}>
           <span>Môn học</span>
-          <select name="subjectId" defaultValue={item?.subjectId ?? ""} className={inputClass}>
+          <Select name="subjectId" defaultValue={item?.subjectId ?? ""} >
             <option value="">Không gắn môn</option>
             {options.subjects.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={label}>
           <span>Khối liên quan</span>
-          <select name="gradeLevel" defaultValue={item?.gradeLevel ?? ""} className={inputClass}>
+          <Select name="gradeLevel" defaultValue={item?.gradeLevel ?? ""} >
             <option value="">Không gắn khối</option>
             {options.grades.map((g) => (
               <option key={g} value={g}>
                 Khối {g}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={`${label} sm:col-span-2`}>
           <span>Mô tả</span>
-          <textarea name="description" rows={3} maxLength={5000} defaultValue={item?.description ?? ""} className={inputClass} />
+          <Textarea name="description" rows={3} maxLength={5000} defaultValue={item?.description ?? ""} />
         </label>
       </div>
 
@@ -155,7 +155,7 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
         <p className="text-xs text-muted">Chỉ đăng tài liệu nhà trường được phép chia sẻ. Ghi rõ xuất xứ để thủ thư kiểm tra khi duyệt.</p>
         <label className={label}>
           <span>Nguồn *</span>
-          <select name="source" required defaultValue={item?.source ?? ""} className={inputClass}>
+          <Select name="source" required defaultValue={item?.source ?? ""} >
             <option value="" disabled>
               Chọn nguồn
             </option>
@@ -164,19 +164,19 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
                 {LIBRARY_SOURCE_NAMES[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={label}>
           <span>Giấy phép, xuất xứ *</span>
-          <input
+          <Input
             name="license"
             required
             minLength={5}
             maxLength={500}
             defaultValue={item?.license ?? ""}
             placeholder="Vd. Tổ Toán biên soạn năm 2026; hoặc CC BY 4.0 – nguồn …"
-            className={inputClass}
-          />
+            
+ />
         </label>
       </fieldset>
 
@@ -217,27 +217,23 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
       </fieldset>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className={label}>
-          <span>
-            File tài liệu {current?.hasFile ? "(đã có – chọn file khác để thay)" : "*"} – tối đa {LIBRARY_MAX_BYTES[kind] / 1024 / 1024} MB
-          </span>
-          <input name="file" type="file" accept={ACCEPT[kind]} className="block w-full text-sm" />
-        </label>
-        <label className={label}>
-          <span>Ảnh bìa (JPEG, PNG, WebP)</span>
-          <input name="cover" type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="block w-full text-sm" />
-        </label>
+        <FileInput
+          label={`File tài liệu ${current?.hasFile ? "(đã có – chọn file khác để thay)" : "*"} – tối đa ${LIBRARY_MAX_BYTES[kind] / 1024 / 1024} MB`}
+          name="file"
+          accept={ACCEPT[kind]}
+        />
+        <FileInput label="Ảnh bìa (JPEG, PNG, WebP)" buttonLabel="Chọn ảnh" name="cover" accept="image/jpeg,image/png,image/webp,image/gif" />
       </div>
 
       {progress && <p className="text-sm text-muted">{progress}</p>}
       {error && <p className={errorClass}>{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy} className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">
+        <Button type="submit" disabled={busy} >
           {busy ? "Đang lưu…" : "Lưu"}
-        </button>
-        <button type="button" onClick={onCancel} className="rounded-xl border border-border-strong px-4 py-2 text-sm">
+        </Button>
+        <Button onClick={onCancel} variant="secondary">
           Đóng
-        </button>
+        </Button>
       </div>
     </form>
   );

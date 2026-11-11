@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import {
   deleteCategory,
   deleteItem,
@@ -19,7 +18,7 @@ import {
 import { itemPath } from "./library-card";
 import { LibraryItemForm } from "./library-item-form";
 import { previewItem, smallButton, StatusBadge } from "./library-submissions";
-import { EmptyState, Skeleton, useConfirm } from "@/shared/ui";
+import { Button, EmptyState, errorClass, Input, Select, Skeleton, Tabs, useConfirm } from "@/shared/ui";
 
 export type LibraryTab = "duyet" | "kho" | "danh-muc" | "thong-ke";
 const TAB_NAMES: Record<LibraryTab, string> = { duyet: "Hàng chờ duyệt", kho: "Kho tài liệu", "danh-muc": "Danh mục", "thong-ke": "Thống kê" };
@@ -31,20 +30,7 @@ export function LibraryManager({ tabs = ["duyet", "kho", "danh-muc", "thong-ke"]
   return (
     <div className="space-y-4">
       {tabs.length > 1 && (
-        <div role="tablist" className="flex flex-wrap gap-2">
-          {tabs.map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={`rounded-full border px-3 py-1 text-sm ${tab === t ? "border-primary bg-primary text-primary-foreground" : "border-border-strong"}`}
-            >
-              {TAB_NAMES[t]}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Thư viện số" items={tabs.map((t) => ({ id: t, label: TAB_NAMES[t] }))} value={tab} onChange={setTab} />
       )}
       {tab === "duyet" && <ReviewQueue />}
       {tab === "kho" && <Catalog />}
@@ -99,15 +85,15 @@ function ReviewQueue() {
               </p>
               {item.description && <p className="line-clamp-3 text-sm text-muted">{item.description}</p>}
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={smallButton} onClick={() => previewItem(item.id).catch((err) => setError(errorText(err)))}>
+                <Button variant="secondary" size="sm" onClick={() => previewItem(item.id).catch((err) => setError(errorText(err)))}>
                   Xem file
-                </button>
-                <button type="button" className="rounded-xl bg-primary px-3 py-1 text-sm text-primary-foreground" onClick={() => act(item, "approve")}>
+                </Button>
+                <Button size="sm" onClick={() => act(item, "approve")}>
                   Duyệt đăng
-                </button>
-                <button type="button" className={`${smallButton} text-danger`} onClick={() => act(item, "reject")}>
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => act(item, "reject")}>
                   Từ chối
-                </button>
+                </Button>
               </div>
             </li>
           ))}
@@ -158,18 +144,18 @@ function Catalog() {
           setQuery({ scope: "all", status: String(data.get("status")) as LibraryStatus | "", q: String(data.get("q")).trim() });
         }}
       >
-        <input name="q" type="search" placeholder="Tìm theo tên, tác giả" defaultValue={query.q} className={`${inputClass} sm:w-64`} />
-        <select name="status" defaultValue={query.status} className={`${inputClass} sm:w-48`}>
+        <Input name="q" type="search" placeholder="Tìm theo tên, tác giả" defaultValue={query.q} className="sm:w-64" />
+        <Select name="status" defaultValue={query.status} className="sm:w-48">
           <option value="">Mọi trạng thái</option>
           {LIBRARY_STATUSES.map((s) => (
             <option key={s} value={s}>
               {LIBRARY_STATUS_NAMES[s]}
             </option>
           ))}
-        </select>
-        <button type="submit" className={smallButton}>
+        </Select>
+        <Button type="submit" variant="secondary" size="sm">
           Lọc
-        </button>
+        </Button>
       </form>
       {error && <p className={errorClass}>{error}</p>}
       {list.error && <p className={errorClass}>{list.error}</p>}
@@ -194,26 +180,26 @@ function Catalog() {
                     Xem
                   </Link>
                 )}
-                <button type="button" className={smallButton} onClick={() => setEditing(item)}>
+                <Button variant="secondary" size="sm" onClick={() => setEditing(item)}>
                   Sửa
-                </button>
+                </Button>
                 {item.status === "PUBLISHED" && (
-                  <button type="button" className={smallButton} onClick={() => run(() => reviewItem(item.id, "archive"))}>
+                  <Button variant="secondary" size="sm" onClick={() => run(() => reviewItem(item.id, "archive"))}>
                     Ẩn
-                  </button>
+                  </Button>
                 )}
                 {item.status === "ARCHIVED" && (
-                  <button type="button" className={smallButton} onClick={() => run(() => reviewItem(item.id, "restore"))}>
+                  <Button variant="secondary" size="sm" onClick={() => run(() => reviewItem(item.id, "restore"))}>
                     Hiện lại
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  className={`${smallButton} text-danger`}
+                <Button
+                  
+                  variant="secondary" size="sm"
                   onClick={async () => (await ask(`Xoá hẳn "${item.title}" và file của nó?`)) && run(() => deleteItem(item.id))}
                 >
                   Xoá
-                </button>
+                </Button>
               </span>
             </li>
           ))}
@@ -266,30 +252,30 @@ function Categories() {
       {error && <p className={errorClass}>{error}</p>}
       {editing ? (
         <form key={editing} onSubmit={onSubmit} className="grid gap-2 rounded-2xl bg-surface border border-border p-3 sm:grid-cols-2">
-          <input name="name" required maxLength={100} placeholder="Tên danh mục" defaultValue={current?.name} className={inputClass} />
-          <input name="slug" maxLength={120} placeholder="Đường dẫn (để trống: tự tạo)" defaultValue={current?.slug} className={inputClass} />
-          <select name="parentId" defaultValue={current?.parentId ?? ""} className={inputClass}>
+          <Input name="name" required maxLength={100} placeholder="Tên danh mục" defaultValue={current?.name} />
+          <Input name="slug" maxLength={120} placeholder="Đường dẫn (để trống: tự tạo)" defaultValue={current?.slug} />
+          <Select name="parentId" defaultValue={current?.parentId ?? ""} >
             <option value="">Danh mục gốc</option>
             {roots.map((c) => (
               <option key={c.id} value={c.id}>
                 Thuộc: {c.name}
               </option>
             ))}
-          </select>
-          <input name="sortOrder" type="number" min={0} max={1000} defaultValue={current?.sortOrder ?? 0} className={inputClass} aria-label="Thứ tự" />
+          </Select>
+          <Input name="sortOrder" type="number" min={0} max={1000} defaultValue={current?.sortOrder ?? 0} aria-label="Thứ tự" />
           <div className="flex gap-2 sm:col-span-2">
-            <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground">
+            <Button type="submit" >
               Lưu
-            </button>
-            <button type="button" className={smallButton} onClick={() => setEditing(null)}>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setEditing(null)}>
               Huỷ
-            </button>
+            </Button>
           </div>
         </form>
       ) : (
-        <button type="button" className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground" onClick={() => setEditing("new")}>
+        <Button onClick={() => setEditing("new")}>
           + Danh mục mới
-        </button>
+        </Button>
       )}
       <ul className="divide-y divide-border rounded-2xl bg-surface border border-border">
         {list.data.map((c) => (
@@ -298,12 +284,12 @@ function Categories() {
               {c.parentId && "— "}
               {c.name} <span className="text-xs text-muted">/{c.slug} · {c.itemCount} tài liệu</span>
             </span>
-            <button type="button" className={smallButton} onClick={() => setEditing(c.id)}>
+            <Button variant="secondary" size="sm" onClick={() => setEditing(c.id)}>
               Sửa
-            </button>
-            <button type="button" className={`${smallButton} text-danger`} onClick={async () => (await ask(`Xoá danh mục "${c.name}"?`)) && remove(c.id)}>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={async () => (await ask(`Xoá danh mục "${c.name}"?`)) && remove(c.id)}>
               Xoá
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

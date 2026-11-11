@@ -2,9 +2,9 @@
 
 import { TEACHING_SAMPLE_NOTE } from "@pvh/shared";
 import { useState } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { setClassQuota, setGradeQuota } from "../api/teaching-api";
 import type { TeachingContext } from "./context";
+import { errorClass, Input, Select, Tabs } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -40,25 +40,12 @@ export function QuotaView({ ctx }: { ctx: TeachingContext }) {
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold">Số tiết/tuần theo khối</h2>
-        <div className="flex gap-2" role="tablist" aria-label="Khối">
-          {[10, 11, 12].map((lv) => (
-            <button
-              key={lv}
-              type="button"
-              role="tab"
-              aria-selected={lv === level}
-              onClick={() => setLevel(lv)}
-              className={`rounded-xl border px-3 py-1 text-sm ${lv === level ? "border-primary bg-primary text-primary-foreground" : "border-border-strong"}`}
-            >
-              Khối {lv}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Khối" items={[10, 11, 12].map((lv) => ({ id: String(lv), label: `Khối ${lv}` }))} value={String(level)} onChange={(v) => setLevel(Number(v))} />
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {ctx.subjects.map((s) => (
             <label key={s.id} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-1 text-sm">
               <span>{s.name}</span>
-              <input
+              <Input
                 key={`${level}:${s.id}:${gradeValue(level, s.id) ?? ""}`}
                 type="number"
                 min={0}
@@ -72,7 +59,7 @@ export function QuotaView({ ctx }: { ctx: TeachingContext }) {
                     void save(() => setGradeQuota({ schoolYearId: yearId, gradeLevel: level, subjectId: s.id, periodsPerWeek: next }));
                   }
                 }}
-                className={`${inputClass} w-16`}
+                className="w-16"
               />
             </label>
           ))}
@@ -83,21 +70,21 @@ export function QuotaView({ ctx }: { ctx: TeachingContext }) {
         <h2 className="text-lg font-semibold">Ghi đè cho một lớp (lớp chuyên, tổ hợp khác)</h2>
         <label className="flex flex-wrap items-center gap-2 text-sm">
           <span>Lớp</span>
-          <select value={classId} onChange={(e) => setClassId(e.target.value)} className={`${inputClass} w-auto`}>
+          <Select value={classId} onChange={(e) => setClassId(e.target.value)} className="w-auto">
             <option value="">— Chọn lớp —</option>
             {ctx.classes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {cls && (
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {ctx.subjects.map((s) => (
               <label key={s.id} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-1 text-sm">
                 <span>{s.name}</span>
-                <input
+                <Input
                   key={`${classId}:${s.id}:${overrideValue(s.id) ?? ""}`}
                   type="number"
                   min={0}
@@ -112,7 +99,7 @@ export function QuotaView({ ctx }: { ctx: TeachingContext }) {
                       void save(() => setClassQuota({ classId, subjectId: s.id, periodsPerWeek: next }));
                     }
                   }}
-                  className={`${inputClass} w-16`}
+                  className="w-16"
                 />
               </label>
             ))}

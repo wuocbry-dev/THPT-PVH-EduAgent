@@ -5,11 +5,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
 import { getInbox, markRead } from "../api/announcements-api";
-import { EmptyState, Skeleton } from "@/shared/ui";
-
-const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
+import { Badge, Button, EmptyState, errorClass, Skeleton } from "@/shared/ui";
 
 const readBody = (item: InboxItemDto) =>
   item.kind === "ANNOUNCEMENT" ? { announcementIds: [item.id] } : { notificationIds: [item.id] };
@@ -18,21 +15,22 @@ function InboxEntry({ item, onOpen }: { item: InboxItemDto; onOpen: (item: Inbox
   const [open, setOpen] = useState(false);
   return (
     <li className={`rounded-xl border p-3 ${item.read ? "border-border " : "border-primary-soft-border bg-primary-soft/40"}`}>
+      {/* Cả dòng là nút mở/đóng nội dung (dạng hàng, chữ căn trái và xuống dòng được — không dùng <Button>). */}
       <button
         type="button"
-        className="w-full text-left"
         aria-expanded={open}
         onClick={() => {
           setOpen(!open);
           if (!item.read) onOpen(item);
         }}
+        className="block w-full rounded-lg text-left focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
       >
-        <span className="flex flex-wrap items-baseline gap-x-2">
-          {!item.read && <span className="text-xs font-semibold text-primary">Mới</span>}
-          {item.pinned && <span className="text-xs font-semibold text-warning">Ghim</span>}
-          <strong className="text-base">{item.title}</strong>
+        <span className="flex flex-wrap items-center gap-2">
+          {!item.read && <Badge tone="primary">Mới</Badge>}
+          {item.pinned && <Badge tone="warning">Ghim</Badge>}
+          <strong className="text-base text-foreground">{item.title}</strong>
         </span>
-        <span className="block text-sm text-muted">
+        <span className="mt-1 block text-sm text-muted">
           {formatDateTime(item.createdAt)}
           {item.senderName && ` · ${item.senderName}`}
           {item.audienceLabel && ` · ${item.audienceLabel}`}
@@ -82,9 +80,9 @@ export function Inbox({ limit, moreHref }: { limit?: number; moreHref?: string }
           )}
         </span>
         {!limit && inbox.data.unread > 0 && (
-          <button type="button" className={smallButton} onClick={() => void run(() => markRead({ all: true }))}>
+          <Button variant="secondary" size="sm" onClick={() => void run(() => markRead({ all: true }))}>
             Đánh dấu tất cả đã đọc
-          </button>
+          </Button>
         )}
         {moreHref && (
           <Link href={moreHref} className="underline">

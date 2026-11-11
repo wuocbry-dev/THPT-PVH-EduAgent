@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
+
 import { setTeacherQuota } from "../api/teaching-api";
 import type { TeachingContext } from "./context";
-import { Table } from "@/shared/ui";
+import { errorClass, Input, Table } from "@/shared/ui";
 
 // Phân công theo giáo viên: các lớp–môn đang dạy, tổng tiết so với định mức (có thể đặt định mức riêng).
 export function TeacherView({ ctx }: { ctx: TeachingContext }) {
@@ -55,7 +55,7 @@ export function TeacherView({ ctx }: { ctx: TeachingContext }) {
                 )}
               </td>
               <td className="py-2 align-top">
-                <input
+                <Input
                   key={`${t.teacherId}:${t.quotaOverridden ? t.quota : ""}`}
                   type="number"
                   min={0}
@@ -68,7 +68,7 @@ export function TeacherView({ ctx }: { ctx: TeachingContext }) {
                     const current = t.quotaOverridden ? String(t.quota) : "";
                     if (e.target.value !== current) void saveQuota(t.teacherId, e.target.value);
                   }}
-                  className={`${inputClass} w-24`}
+                  className="w-24"
                 />
               </td>
             </tr>

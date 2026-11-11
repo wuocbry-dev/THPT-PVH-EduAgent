@@ -4,10 +4,9 @@ import { AGENT_SWITCH_KEYS, ALERT_KIND_NAMES, ROLE_NAMES, SETTING_META, type Age
 import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
 import { getAgentStats, setAgentSwitch } from "../api/monitoring-api";
 import { HourBars } from "./charts";
-import { EmptyState, Skeleton, Table, useConfirm } from "@/shared/ui";
+import { EmptyState, errorClass, Skeleton, Table, useConfirm } from "@/shared/ui";
 
 const REFRESH_MS = 60_000;
 const DAYS = [7, 14, 30] as const;

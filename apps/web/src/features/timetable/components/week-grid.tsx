@@ -2,7 +2,7 @@
 
 import { TIMETABLE_DAY_NAMES, type ViewSlotDto, type WeekViewDto } from "@pvh/shared";
 import { useState } from "react";
-import { Table } from "@/shared/ui";
+import { Button, Table, chipStyles } from "@/shared/ui";
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const fmt = (date: string) => date.split("-").reverse().slice(0, 2).join("/");
@@ -51,18 +51,18 @@ export function WeekGrid({
   return (
     <section className="space-y-3" aria-label={week.title}>
       <div className="flex flex-wrap items-center gap-2 print:hidden">
-        <button type="button" onClick={() => onShift(-1)} className="rounded-xl border border-border-strong px-3 py-1 text-sm">
+        <Button onClick={() => onShift(-1)} variant="secondary" size="sm">
           ← Tuần trước
-        </button>
-        <button type="button" onClick={onToday} className="rounded-xl border border-border-strong px-3 py-1 text-sm">
+        </Button>
+        <Button onClick={onToday} variant="secondary" size="sm">
           Tuần này
-        </button>
-        <button type="button" onClick={() => onShift(1)} className="rounded-xl border border-border-strong px-3 py-1 text-sm">
+        </Button>
+        <Button onClick={() => onShift(1)} variant="secondary" size="sm">
           Tuần sau →
-        </button>
-        <button type="button" onClick={() => window.print()} className="ml-auto rounded-xl border border-border-strong px-3 py-1 text-sm">
+        </Button>
+        <Button onClick={() => window.print()} variant="secondary" size="sm" className="ml-auto">
           In lịch
-        </button>
+        </Button>
       </div>
       <h2 className="text-lg font-semibold">{week.title}</h2>
       <p className="text-sm text-muted">
@@ -122,9 +122,7 @@ export function WeekGrid({
               role="tab"
               aria-selected={d.day === selectedDay}
               onClick={() => setPicked(d.day)}
-              className={`rounded-full border px-3 py-1 text-sm ${
-                d.day === selectedDay ? "border-primary bg-primary text-primary-foreground" : "border-border-strong"
-              } ${d.date === week.today ? "ring-2 ring-warning" : ""}`}
+              className={chipStyles(d.day === selectedDay, d.date === week.today ? "ring-2 ring-warning ring-offset-1 ring-offset-background" : undefined)}
             >
               {TIMETABLE_DAY_NAMES[d.day]?.replace("Thứ ", "T")}
               <span className="ml-1 text-xs text-muted">{fmt(d.date)}</span>

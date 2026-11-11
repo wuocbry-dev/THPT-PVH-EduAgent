@@ -4,9 +4,8 @@ import { audienceLabel } from "@pvh/shared";
 import Link from "next/link";
 import { formatDateTime } from "@/shared/lib/format";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
 import { listEvents } from "../api/events-api";
-import { Skeleton } from "@/shared/ui";
+import { errorClass, Skeleton } from "@/shared/ui";
 
 // 60 ngày tới, tính từ lúc mở trang.
 const loadUpcoming = (days: number) => {

@@ -8,7 +8,7 @@ import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { listAvailable, startAttempt } from "../api/quizzes-api";
-import { Skeleton, useConfirm } from "@/shared/ui";
+import { Button, Skeleton, useConfirm } from "@/shared/ui";
 
 const scoreText = (s: number | null) => (s === null ? "đang làm" : `${s.toLocaleString("vi-VN")} điểm`);
 
@@ -27,14 +27,14 @@ function QuizCard({ quiz, onStart, busy }: { quiz: QuizAvailableDto; onStart: (q
       </p>
       {quiz.description && <p className="text-sm text-muted">{quiz.description}</p>}
       {best !== null && <p className="text-sm">Cao nhất: {best.toLocaleString("vi-VN")} điểm</p>}
-      <button
-        type="button"
+      <Button
+        
         disabled={busy || out}
         onClick={() => onStart(quiz)}
-        className="w-full rounded-xl bg-primary px-4 py-2.5 text-primary-foreground disabled:opacity-50 sm:w-auto"
+        full className="sm:w-auto"
       >
         {quiz.inProgressId ? "Làm tiếp" : out ? "Đã hết lượt làm" : done.length ? "Làm lại" : "Bắt đầu làm bài"}
-      </button>
+      </Button>
       {done.length > 0 && (
         <details className="text-sm">
           <summary className="cursor-pointer">Các lần đã làm ({done.length})</summary>
@@ -128,9 +128,9 @@ export function LibraryQuizzes({ libraryItemId }: { libraryItemId: string }) {
             <span className="min-w-0 flex-1">
               {q.title} ({q.questionCount} câu{q.durationMinutes ? `, ${q.durationMinutes} phút` : ""})
             </span>
-            <button type="button" disabled={busy || (q.attemptsLeft === 0 && !q.inProgressId)} onClick={() => start(q)} className="rounded-xl bg-primary px-3 py-1.5 text-primary-foreground disabled:opacity-50">
+            <Button disabled={busy || (q.attemptsLeft === 0 && !q.inProgressId)} onClick={() => start(q)} size="sm">
               {q.inProgressId ? "Làm tiếp" : "Làm bài"}
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

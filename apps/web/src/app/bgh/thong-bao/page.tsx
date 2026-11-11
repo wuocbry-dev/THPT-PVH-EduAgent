@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { AnnouncementComposer, Inbox } from "@/features/announcements";
+import { PageHeader } from "@/shared/ui";
 
 export const metadata: Metadata = { title: "Thông báo" };
 
 export default function PrincipalAnnouncementsPage() {
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-bold">Thông báo</h1>
+      <PageHeader title="Thông báo" />
       <section className="space-y-3" aria-labelledby="gui-thong-bao">
         <h2 id="gui-thong-bao" className="text-xl font-semibold">
           Gửi thông báo

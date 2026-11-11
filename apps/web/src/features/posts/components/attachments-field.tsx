@@ -10,7 +10,7 @@ import {
 import { ArrowDown, ArrowUp, Upload, X } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import { uploadMedia } from "@/features/media";
-import { Alert, errorClass, Input } from "@/shared/ui";
+import { Alert, Button, errorClass, Input } from "@/shared/ui";
 import { attachmentType, formatBytes } from "./view/attachment-list";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -137,8 +137,8 @@ export function AttachmentsField({ value, onChange }: { value: PostAttachmentDto
 
 function IconButton({ label, icon: Icon, onClick }: { label: string; icon: typeof X; onClick: () => void }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} className="rounded-full p-1.5 text-muted hover:bg-primary-soft hover:text-foreground">
+    <Button aria-label={label} title={label} onClick={onClick} variant="ghost">
       <Icon className="size-4" aria-hidden />
-    </button>
+    </Button>
   );
 }

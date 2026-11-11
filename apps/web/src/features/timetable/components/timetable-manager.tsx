@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
 import { getFrame, listClasses, listRooms, listSemesters, listTeachers, listVersions } from "../api/timetable-api";
 import type { EditorContext } from "./context";
 import { FrameTab } from "./frame-tab";
 import { GridTab } from "./grid-tab";
 import { VersionsTab } from "./versions-tab";
 import { ViewsTab } from "./views-tab";
-import { Skeleton } from "@/shared/ui";
+import { errorClass, Skeleton, Tabs } from "@/shared/ui";
 
 const TABS = [
   { id: "grid", label: "Xếp lịch theo lớp" },
@@ -58,20 +57,7 @@ export function TimetableManager({ readOnly = false }: { readOnly?: boolean }) {
           </select>
         </label>
       </div>
-      <div role="tablist" aria-label="Thời khoá biểu" className="flex flex-wrap gap-2 print:hidden">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={t.id === tab}
-            onClick={() => setTab(t.id)}
-            className={`rounded-xl border px-3 py-1 text-sm ${t.id === tab ? "border-primary bg-primary text-primary-foreground" : "border-border-strong"}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Thời khoá biểu" items={TABS.map(({ id, label }) => ({ id, label }))} value={tab} onChange={setTab} className="print:hidden" />
       {tab === "grid" && <GridTab key={version?.id} ctx={ctx} />}
       {tab === "views" && <ViewsTab ctx={ctx} />}
       {tab === "versions" && <VersionsTab ctx={ctx} />}

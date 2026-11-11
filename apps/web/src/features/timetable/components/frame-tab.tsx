@@ -3,10 +3,9 @@
 import { FIXED_PERIOD_KIND_NAMES, FIXED_PERIOD_KINDS, TIMETABLE_DAY_NAMES, type FixedPeriodKind, type TimetableFrameDto } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { createFixed, deleteFixed, listFixed, saveFrame } from "../api/timetable-api";
-import { errorText, smallButton, type EditorContext } from "./context";
-import { Table, useConfirm, useToast } from "@/shared/ui";
+import { errorText, type EditorContext } from "./context";
+import { Button, errorClass, Input, Select, Table, useConfirm, useToast } from "@/shared/ui";
 
 // Khung tiết học (BGH và ADMIN sửa được) và tiết cố định (Chào cờ, Sinh hoạt lớp…; chỉ BGH).
 export function FrameTab({ ctx }: { ctx: EditorContext }) {
@@ -90,44 +89,44 @@ export function FrameTab({ ctx }: { ctx: EditorContext }) {
               <tr key={i}>
                 <td className="p-1">{p.no}</td>
                 <td className="p-1">
-                  <select value={p.session} onChange={(e) => update((f) => (f.periods[i]!.session = e.target.value as "MORNING" | "AFTERNOON"))} className={`${inputClass} w-auto`}>
+                  <Select value={p.session} onChange={(e) => update((f) => (f.periods[i]!.session = e.target.value as "MORNING" | "AFTERNOON"))} className="w-auto">
                     <option value="MORNING">Sáng</option>
                     <option value="AFTERNOON">Chiều</option>
-                  </select>
+                  </Select>
                 </td>
                 <td className="p-1">
-                  <input type="time" value={p.start} onChange={(e) => update((f) => (f.periods[i]!.start = e.target.value))} className={`${inputClass} w-auto`} />
+                  <Input type="time" value={p.start} onChange={(e) => update((f) => (f.periods[i]!.start = e.target.value))} className="w-auto" />
                 </td>
                 <td className="p-1">
-                  <input type="time" value={p.end} onChange={(e) => update((f) => (f.periods[i]!.end = e.target.value))} className={`${inputClass} w-auto`} />
+                  <Input type="time" value={p.end} onChange={(e) => update((f) => (f.periods[i]!.end = e.target.value))} className="w-auto" />
                 </td>
                 <td className="p-1">
-                  <button type="button" className="underline" onClick={() => update((f) => f.periods.splice(i, 1))}>
+                  <Button size="sm" variant="ghost" onClick={() => update((f) => f.periods.splice(i, 1))}>
                     Bỏ tiết
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}
           </tbody>
         </Table>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={smallButton}
+          <Button
+            
+            variant="secondary" size="sm"
             onClick={() => {
               const last = frame.periods[frame.periods.length - 1];
               update((f) => f.periods.push({ no: f.periods.length + 1, session: last?.session ?? "MORNING", start: last?.end ?? "07:00", end: last?.end ?? "07:45" }));
             }}
           >
             Thêm tiết
-          </button>
-          <button type="button" className="rounded-xl bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" disabled={!draft} onClick={onSave}>
+          </Button>
+          <Button disabled={!draft} onClick={onSave}>
             Lưu khung tiết
-          </button>
+          </Button>
           {draft && (
-            <button type="button" className={smallButton} onClick={() => setDraft(null)}>
+            <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>
               Bỏ thay đổi
-            </button>
+            </Button>
           )}
         </div>
         <p className="text-xs text-muted">Không thu hẹp khung khi đang có tiết xếp ngoài khung mới (hệ thống sẽ báo). Chỉnh buổi học của từng lớp ở trang Học vụ.</p>
@@ -143,13 +142,13 @@ export function FrameTab({ ctx }: { ctx: EditorContext }) {
                 {TIMETABLE_DAY_NAMES[f.day]} tiết {f.period} · {f.gradeLevel ? `khối ${f.gradeLevel}` : "cả trường"} · {FIXED_PERIOD_KIND_NAMES[f.kind]}
               </span>
               {!ctx.readOnly && (
-                <button
-                  type="button"
-                  className="underline"
+                <Button
+                  
+                  variant="ghost"
                   onClick={async () => (await ask(`Xoá tiết cố định ${f.name}?`)) && deleteFixed(f.id).then(fixed.reload).catch((err) => setError(errorText(err)))}
                 >
                   Xoá
-                </button>
+                </Button>
               )}
             </li>
           ))}
@@ -159,52 +158,52 @@ export function FrameTab({ ctx }: { ctx: EditorContext }) {
           <form onSubmit={onAddFixed} className="flex flex-wrap items-end gap-2">
             <label className="space-y-1 text-sm">
               <span>Tên</span>
-              <input name="name" required maxLength={80} placeholder="Chào cờ" className={`${inputClass} w-40`} />
+              <Input name="name" required maxLength={80} placeholder="Chào cờ" className="w-40" />
             </label>
             <label className="space-y-1 text-sm">
               <span>Loại</span>
-              <select name="kind" className={`${inputClass} w-auto`}>
+              <Select name="kind" className="w-auto">
                 {FIXED_PERIOD_KINDS.map((k) => (
                   <option key={k} value={k}>
                     {FIXED_PERIOD_KIND_NAMES[k]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="space-y-1 text-sm">
               <span>Thứ</span>
-              <select name="day" className={`${inputClass} w-auto`}>
+              <Select name="day" className="w-auto">
                 {ctx.frame.days.map((d) => (
                   <option key={d} value={d}>
                     {TIMETABLE_DAY_NAMES[d]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="space-y-1 text-sm">
               <span>Tiết</span>
-              <select name="period" className={`${inputClass} w-auto`}>
+              <Select name="period" className="w-auto">
                 {ctx.frame.periods.map((p) => (
                   <option key={p.no} value={p.no}>
                     {p.no}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="space-y-1 text-sm">
               <span>Áp dụng</span>
-              <select name="gradeLevel" className={`${inputClass} w-auto`}>
+              <Select name="gradeLevel" className="w-auto">
                 <option value="">Cả trường</option>
                 {[10, 11, 12].map((g) => (
                   <option key={g} value={g}>
                     Khối {g}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+            <Button type="submit" >
               Thêm tiết cố định
-            </button>
+            </Button>
           </form>
         )}
       </div>

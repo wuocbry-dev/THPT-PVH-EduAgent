@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { ApiError } from "@/shared/lib/api-client";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
+
 import { createAssignment, deleteAssignment, updateAssignment } from "../api/teaching-api";
 import type { TeachingContext } from "./context";
-import { Table, useConfirm } from "@/shared/ui";
+import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -60,13 +60,13 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span>Lớp</span>
-          <select value={classId} onChange={(e) => setClassId(e.target.value)} className={`${inputClass} w-auto`}>
+          <Select value={classId} onChange={(e) => setClassId(e.target.value)} className="w-auto">
             {summary.classes.map((c) => (
               <option key={c.classId} value={c.classId}>
                 {c.className}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {cls && (
           <p className="text-sm">
@@ -106,7 +106,7 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
                 <td className="py-2 pr-3 font-medium">{row.subjectName}</td>
                 <td className="py-2 pr-3">{row.requiredPeriods || "—"}</td>
                 <td className="py-2 pr-3">
-                  <select
+                  <Select
                     disabled={readOnly}
                     aria-label={`Giáo viên môn ${row.subjectName}`}
                     value={a?.teacherId ?? ""}
@@ -128,7 +128,7 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
                         ),
                       );
                     }}
-                    className={`${inputClass} w-56`}
+                    className="w-56"
                   >
                     <option value="">— Chưa có —</option>
                     {summary.teachers.map((t) => (
@@ -136,13 +136,13 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
                         {t.teacherName} ({t.teacherCode}){t.departmentName ? ` · ${t.departmentName}` : ""}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   {a?.crossDepartment && <span className="ml-2 text-xs text-warning">dạy chéo tổ</span>}
                   {a && a.semesterId === null && semesterId && <span className="ml-2 text-xs text-muted">(cả năm)</span>}
                 </td>
                 <td className="py-2 pr-3">
                   {a ? (
-                    <input
+                    <Input
                       key={`${a.id}:${a.periodsPerWeek}`}
                       type="number"
                       min={1}
@@ -154,7 +154,7 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
                         const value = Number(e.target.value);
                         if (value !== a.periodsPerWeek) void run(() => updateAssignment(a.id, { periodsPerWeek: value }));
                       }}
-                      className={`${inputClass} w-20`}
+                      className="w-20"
                     />
                   ) : (
                     "—"
@@ -163,13 +163,13 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
                 <td className="py-2 pr-3">{status.label}</td>
                 <td className="py-2">
                   {a && !readOnly && (
-                    <button
-                      type="button"
-                      className="underline"
+                    <Button size="sm"
+                      
+                      variant="ghost"
                       onClick={async () => (await ask(`Bỏ phân công ${row.subjectName} của lớp?`)) && run(() => deleteAssignment(a.id))}
                     >
                       Bỏ
-                    </button>
+                    </Button>
                   )}
                 </td>
               </tr>
@@ -188,14 +188,14 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
       {!readOnly && addable.length > 0 && (
         <label className="flex flex-wrap items-center gap-2 text-sm">
           <span>Giao thêm môn chưa có định mức:</span>
-          <select value={extraSubject} onChange={(e) => setExtraSubject(e.target.value)} className={`${inputClass} w-auto`}>
+          <Select value={extraSubject} onChange={(e) => setExtraSubject(e.target.value)} className="w-auto">
             <option value="">— Chọn môn —</option>
             {addable.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
     </section>

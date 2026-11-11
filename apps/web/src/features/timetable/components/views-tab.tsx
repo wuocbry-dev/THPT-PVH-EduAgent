@@ -3,10 +3,10 @@
 import { TIMETABLE_DAY_NAMES, type TimetableFrameDto, type TimetableSlotDto } from "@pvh/shared";
 import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
+
 import { downloadExport, getSlots, getStats } from "../api/timetable-api";
-import { errorText, smallButton, type EditorContext } from "./context";
-import { EmptyState, Table } from "@/shared/ui";
+import { errorText, type EditorContext } from "./context";
+import { Button, EmptyState, errorClass, Select, Table } from "@/shared/ui";
 
 type Mode = "class" | "teacher" | "room";
 
@@ -85,33 +85,33 @@ export function ViewsTab({ ctx }: { ctx: EditorContext }) {
       <div className="flex flex-wrap items-end gap-3 print:hidden">
         <label className="space-y-1 text-sm">
           <span>Xem theo</span>
-          <select value={mode} onChange={(e) => setMode(e.target.value as Mode)} className={`${inputClass} w-auto`}>
+          <Select value={mode} onChange={(e) => setMode(e.target.value as Mode)} className="w-auto">
             <option value="teacher">Giáo viên</option>
             <option value="class">Lớp</option>
             <option value="room">Phòng bộ môn</option>
-          </select>
+          </Select>
         </label>
         <label className="space-y-1 text-sm">
           <span>{mode === "teacher" ? "Giáo viên" : mode === "class" ? "Lớp" : "Phòng"}</span>
-          <select value={activeId} onChange={(e) => setId(e.target.value)} className={`${inputClass} w-64`}>
+          <Select value={activeId} onChange={(e) => setId(e.target.value)} className="w-64">
             {options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
-        <button type="button" className={smallButton} onClick={() => window.print()}>
+        <Button variant="secondary" size="sm" onClick={() => window.print()}>
           In
-        </button>
+        </Button>
         {mode !== "room" && activeId && (
-          <button type="button" className={smallButton} onClick={() => downloadExport(mode, activeId, version.id).catch((e) => setError(errorText(e)))}>
+          <Button variant="secondary" size="sm" onClick={() => downloadExport(mode, activeId, version.id).catch((e) => setError(errorText(e)))}>
             Xuất Excel ({mode === "class" ? "lớp" : "giáo viên"})
-          </button>
+          </Button>
         )}
-        <button type="button" className={smallButton} onClick={() => downloadExport("school", undefined, version.id).catch((e) => setError(errorText(e)))}>
+        <Button variant="secondary" size="sm" onClick={() => downloadExport("school", undefined, version.id).catch((e) => setError(errorText(e)))}>
           Xuất Excel toàn trường
-        </button>
+        </Button>
       </div>
       <StaticGrid frame={frame} slots={slots.data ?? []} mode={mode} />
       {teacherStats && (

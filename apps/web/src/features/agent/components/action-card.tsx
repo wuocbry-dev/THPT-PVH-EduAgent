@@ -3,9 +3,7 @@
 import type { AgentActionDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
 import { cancelAction, confirmAction } from "../api/agent-actions-api";
-
-const buttonClass = "rounded-xl bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50";
-const secondaryClass = "rounded-xl border border-border-strong px-3 py-1.5 text-sm disabled:opacity-50";
+import { Button } from "@/shared/ui";
 
 function countdown(ms: number) {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -70,12 +68,12 @@ export function ActionCard({ initial }: { initial: AgentActionDto }) {
             Còn hiệu lực <span className="tabular-nums">{now > 0 ? countdown(remaining) : "10:00"}</span>
           </p>
           <div className="flex gap-2">
-            <button type="button" onClick={() => run(confirmAction)} disabled={pending} className={buttonClass}>
+            <Button onClick={() => run(confirmAction)} disabled={pending} size="sm">
               Xác nhận
-            </button>
-            <button type="button" onClick={() => run(cancelAction)} disabled={pending} className={secondaryClass}>
+            </Button>
+            <Button onClick={() => run(cancelAction)} disabled={pending} variant="secondary" size="sm">
               Huỷ
-            </button>
+            </Button>
           </div>
         </>
       )}

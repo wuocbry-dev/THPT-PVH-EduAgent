@@ -2,7 +2,7 @@
 
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
-import { Skeleton } from "@/shared/ui";
+import { Button, Skeleton } from "@/shared/ui";
 
 // pdf.js từ gói npm pdfjs-dist (đúng phiên bản trong package.json), worker được bundler đóng gói cùng trang:
 // không tải script từ nguồn ngoài.
@@ -19,8 +19,6 @@ interface Props {
   initialPage: number;
   onPage: (page: number) => void;
 }
-
-const navButton = "rounded-xl border border-border-strong px-3 py-1 disabled:opacity-40";
 
 // Trình đọc PDF trong trang: từng trang vẽ lên canvas vừa bề ngang khung (dùng tốt ở 375 px), chuyển trang, phóng to.
 export function PdfViewer({ url, initialPage, onPage }: Props) {
@@ -90,9 +88,9 @@ export function PdfViewer({ url, initialPage, onPage }: Props) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <button type="button" className={navButton} disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+        <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
           ← Trước
-        </button>
+        </Button>
         <label className="flex items-center gap-1">
           Trang
           <input
@@ -108,16 +106,16 @@ export function PdfViewer({ url, initialPage, onPage }: Props) {
           />
           / {total || "…"}
         </label>
-        <button type="button" className={navButton} disabled={!total || page >= total} onClick={() => setPage((p) => p + 1)}>
+        <Button variant="secondary" size="sm" disabled={!total || page >= total} onClick={() => setPage((p) => p + 1)}>
           Sau →
-        </button>
+        </Button>
         <span className="ml-auto flex gap-1">
-          <button type="button" className={navButton} aria-label="Thu nhỏ" disabled={zoom <= 0.5} onClick={() => setZoom((z) => z - 0.25)}>
+          <Button variant="secondary" size="sm" aria-label="Thu nhỏ" disabled={zoom <= 0.5} onClick={() => setZoom((z) => z - 0.25)}>
             −
-          </button>
-          <button type="button" className={navButton} aria-label="Phóng to" disabled={zoom >= 3} onClick={() => setZoom((z) => z + 0.25)}>
+          </Button>
+          <Button variant="secondary" size="sm" aria-label="Phóng to" disabled={zoom >= 3} onClick={() => setZoom((z) => z + 0.25)}>
             +
-          </button>
+          </Button>
         </span>
       </div>
       <div ref={box} className="max-h-[80vh] overflow-auto rounded-xl border border-border bg-neutral-100">

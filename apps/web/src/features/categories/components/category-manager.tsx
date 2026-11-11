@@ -2,11 +2,10 @@
 
 import type { CategoryDto } from "@pvh/shared";
 import { useEffect, useState, type FormEvent } from "react";
-import { buttonClass, errorClass, inputClass } from "@/shared/ui/form-styles";
 import { createCategory, deleteCategory, getCategories, updateCategory } from "../api/categories-api";
 import { flattenCategories, indent } from "../lib/tree";
 import { CategorySelect } from "./category-select";
-import { Skeleton, useConfirm } from "@/shared/ui";
+import { Button, errorClass, Input, Skeleton, useConfirm } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -84,7 +83,7 @@ export function CategoryManager() {
         <h2 className="w-full text-lg font-semibold">{editing ? `Sửa: ${editing.name}` : "Thêm chuyên mục"}</h2>
         <label className="space-y-1 text-sm">
           <span>Tên</span>
-          <input name="name" defaultValue={editing?.name} required className={`${inputClass} w-56`} />
+          <Input name="name" defaultValue={editing?.name} required className="w-56" />
         </label>
         <label className="space-y-1 text-sm">
           <span>Chuyên mục cha</span>
@@ -92,21 +91,21 @@ export function CategoryManager() {
         </label>
         <label className="space-y-1 text-sm">
           <span>Thứ tự</span>
-          <input
+          <Input
             name="sortOrder"
             type="number"
             min={0}
             defaultValue={editing?.sortOrder ?? 0}
-            className={`${inputClass} w-24`}
-          />
+            className="w-24"
+ />
         </label>
-        <button type="submit" className={`${buttonClass} w-auto`}>
+        <Button type="submit" full className="w-auto">
           {editing ? "Lưu" : "Thêm"}
-        </button>
+        </Button>
         {editing && (
-          <button type="button" onClick={() => startEdit(null)} className="rounded-xl border border-border-strong px-4 py-2">
+          <Button onClick={() => startEdit(null)} variant="secondary">
             Hủy
-          </button>
+          </Button>
         )}
       </form>
 
@@ -123,12 +122,12 @@ export function CategoryManager() {
                 <span className="ml-2 text-xs text-muted">/{category.slug} · thứ tự {category.sortOrder}</span>
               </span>
               <span className="flex gap-3 text-sm">
-                <button type="button" className="underline" onClick={() => startEdit(category)}>
+                <Button variant="ghost" onClick={() => startEdit(category)}>
                   Sửa
-                </button>
-                <button type="button" className="underline" onClick={() => remove(category)}>
+                </Button>
+                <Button variant="ghost" onClick={() => remove(category)}>
                   Xóa
-                </button>
+                </Button>
               </span>
             </li>
           ))}

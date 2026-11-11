@@ -11,12 +11,10 @@ import {
 import { useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
+
 import { createQuiz, deleteQuiz, getFormOptions, getQuiz, getQuizStats, listManaged, setQuizStatus, updateQuiz, type QuizInput } from "../api/quizzes-api";
 import { QuizQuestions } from "./quiz-questions";
-import { buttonStyles, EmptyState, FormActions, Skeleton, useConfirm } from "@/shared/ui";
-
-const small = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
+import { Button, buttonStyles, EmptyState, errorClass, FormActions, Input, Select, Skeleton, Tabs, Textarea, useConfirm } from "@/shared/ui";
 const STATUS_STYLE: Record<QuizStatus, string> = {
   DRAFT: "border border-border bg-surface-muted text-muted",
   PUBLISHED: "bg-success-soft text-success",
@@ -52,9 +50,9 @@ export function QuizManager() {
       {noSubject ? (
         <p className="text-sm text-warning">Bạn chưa được phân công dạy môn nào trong năm học hiện hành nên chưa soạn được trắc nghiệm.</p>
       ) : (
-        <button type="button" onClick={() => setOpen("new")} className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground">
+        <Button onClick={() => setOpen("new")} >
           + Bộ câu hỏi mới
-        </button>
+        </Button>
       )}
       {options.data.canManage && (
         <div className="flex gap-2 text-sm">
@@ -81,9 +79,9 @@ export function QuizManager() {
                   {q.subjectName} · khối {q.gradeLevel} · {q.audienceLabel} · {q.questionCount} câu · {q.createdByName} · {formatDateTime(q.updatedAt)}
                 </span>
               </span>
-              <button type="button" className={small} onClick={() => setOpen(q.id)}>
+              <Button variant="secondary" size="sm" onClick={() => setOpen(q.id)}>
                 Mở
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -124,9 +122,9 @@ function QuizEditor({ id, options, onClose, onCreated }: { id: string | null; op
 
   return (
     <div className="space-y-4">
-      <button type="button" className={small} onClick={onClose}>
+      <Button variant="secondary" size="sm" onClick={onClose}>
         ← Danh sách
-      </button>
+      </Button>
       {current && (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -138,39 +136,36 @@ function QuizEditor({ id, options, onClose, onCreated }: { id: string | null; op
           </div>
           <div className="flex flex-wrap gap-2">
             {current.status !== "PUBLISHED" && (
-              <button type="button" className="rounded-xl bg-primary px-3 py-1 text-sm text-primary-foreground" onClick={() => status("PUBLISHED")}>
+              <Button size="sm" onClick={() => status("PUBLISHED")}>
                 Công bố cho học sinh
-              </button>
+              </Button>
             )}
             {current.status === "PUBLISHED" && (
-              <button type="button" className={small} onClick={() => status("ARCHIVED")}>
+              <Button variant="secondary" size="sm" onClick={() => status("ARCHIVED")}>
                 Ẩn
-              </button>
+              </Button>
             )}
             {current.status === "PUBLISHED" && current.attemptCount === 0 && (
-              <button type="button" className={small} onClick={() => status("DRAFT")}>
+              <Button variant="secondary" size="sm" onClick={() => status("DRAFT")}>
                 Về nháp
-              </button>
+              </Button>
             )}
             {current.attemptCount === 0 && (
-              <button type="button" className={`${small} text-danger`} onClick={remove}>
+              <Button variant="secondary" size="sm" onClick={remove}>
                 Xoá
-              </button>
+              </Button>
             )}
           </div>
-          <div role="tablist" className="flex flex-wrap gap-2">
-            {(
-              [
-                ["cai-dat", "Thông tin"],
-                ["cau-hoi", `Câu hỏi (${current.questions.length})`],
-                ["thong-ke", "Thống kê"],
-              ] as const
-            ).map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`rounded-full border px-3 py-1 text-sm ${tab === key ? "border-primary bg-primary text-primary-foreground" : "border-border-strong"}`}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            label="Đề trắc nghiệm"
+            items={[
+              { id: "cai-dat", label: "Thông tin" },
+              { id: "cau-hoi", label: `Câu hỏi (${current.questions.length})` },
+              { id: "thong-ke", label: "Thống kê" },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
         </>
       )}
       {error && <p className={errorClass}>{error}</p>}
@@ -237,31 +232,31 @@ function QuizSettings({ quiz, options, onSaved }: { quiz: QuizEditDto | null; op
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={`${label} sm:col-span-2`}>
           <span>Tên bộ câu hỏi *</span>
-          <input name="title" required maxLength={200} defaultValue={quiz?.title} className={inputClass} />
+          <Input name="title" required maxLength={200} defaultValue={quiz?.title} />
         </label>
         <label className={label}>
           <span>Môn *</span>
-          <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} disabled={!!quiz?.attemptCount} className={inputClass}>
+          <Select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} disabled={!!quiz?.attemptCount} >
             {options.subjects.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={label}>
           <span>Khối *</span>
-          <select value={gradeLevel} onChange={(e) => setGradeLevel(Number(e.target.value))} disabled={!!quiz?.attemptCount} className={inputClass}>
+          <Select value={gradeLevel} onChange={(e) => setGradeLevel(Number(e.target.value))} disabled={!!quiz?.attemptCount} >
             {(subject?.grades ?? []).map((g) => (
               <option key={g} value={g}>
                 Khối {g}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={`${label} sm:col-span-2`}>
           <span>Mô tả</span>
-          <textarea name="description" rows={2} maxLength={2000} defaultValue={quiz?.description ?? ""} className={inputClass} />
+          <Textarea name="description" rows={2} maxLength={2000} defaultValue={quiz?.description ?? ""} />
         </label>
       </div>
       <fieldset className="space-y-2">
@@ -299,22 +294,22 @@ function QuizSettings({ quiz, options, onSaved }: { quiz: QuizEditDto | null; op
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>
           <span>Thời gian làm (phút, để trống = không giới hạn)</span>
-          <input name="durationMinutes" type="number" min={1} max={300} defaultValue={quiz?.durationMinutes ?? ""} className={inputClass} />
+          <Input name="durationMinutes" type="number" min={1} max={300} defaultValue={quiz?.durationMinutes ?? ""} />
         </label>
         <label className={label}>
           <span>Số lần làm tối đa (để trống = không giới hạn)</span>
-          <input name="maxAttempts" type="number" min={1} max={100} defaultValue={quiz?.maxAttempts ?? ""} className={inputClass} />
+          <Input name="maxAttempts" type="number" min={1} max={100} defaultValue={quiz?.maxAttempts ?? ""} />
         </label>
         <label className={`${label} sm:col-span-2`}>
           <span>Gắn với tài liệu thư viện (tuỳ chọn)</span>
-          <select name="libraryItemId" defaultValue={quiz?.libraryItemId ?? ""} className={inputClass}>
+          <Select name="libraryItemId" defaultValue={quiz?.libraryItemId ?? ""} >
             <option value="">Không gắn</option>
             {options.libraryItems.map((i) => (
               <option key={i.id} value={i.id}>
                 {i.title}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       <div className="flex flex-wrap gap-4 text-sm">

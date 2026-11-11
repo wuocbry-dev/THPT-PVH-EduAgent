@@ -12,9 +12,10 @@ import {
   type StudentReportDto,
 } from "@pvh/shared";
 import { formatDate, formatDateTime } from "@/shared/lib/format";
-import { EmptyState, Table } from "@/shared/ui";
+import { buttonStyles, EmptyState, Table } from "@/shared/ui";
 
-export const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
+// Nút nhỏ dùng chung của các trang điểm (giữ tên cũ cho các file đang nhập hằng này).
+export const smallButton = buttonStyles({ variant: "secondary", size: "sm" });
 // `relative`: chữ ẩn cho trình đọc màn hình (sr-only, định vị tuyệt đối) nằm trong khung cuộn, không làm trang tràn ngang.
 const th = "whitespace-nowrap px-2 py-2 font-medium";
 const td = "whitespace-nowrap px-2 py-1.5";
@@ -93,7 +94,7 @@ export function GradebookTable({
                       {clickable ? (
                         <button
                           type="button"
-                          className="min-w-10 rounded-xl px-1 underline decoration-dotted hover:bg-primary-soft"
+                          className="min-w-10 rounded-lg px-1 underline decoration-dotted underline-offset-2 hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                           onClick={() => onCell(r, ci)}
                           aria-label={`Đề nghị điều chỉnh điểm ${r.fullName}, đợt ${col.code}`}
                         >
@@ -153,7 +154,11 @@ export function ClassSummaryTable({ s, onStudent }: { s: ClassSummaryDto; onStud
                 <td className={`${td} font-mono`}>{r.studentCode}</td>
                 <td className={td}>
                   {onStudent ? (
-                    <button type="button" className="underline" onClick={() => onStudent(r.studentId)}>
+                    <button
+                      type="button"
+                      className="rounded text-left font-medium text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+                      onClick={() => onStudent(r.studentId)}
+                    >
                       {r.fullName}
                     </button>
                   ) : (

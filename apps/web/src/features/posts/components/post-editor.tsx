@@ -8,14 +8,13 @@ import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { CategorySelect } from "@/features/categories";
 import { MediaLibrary } from "@/features/media";
 import { mediaSrc } from "@/shared/lib/media-url";
-import { buttonClass, errorClass, inputClass } from "@/shared/ui/form-styles";
 import { createPost, getManagePost, updatePost } from "../api/posts-api";
 import { AttachmentsField } from "./attachments-field";
 import { PostActions } from "./post-actions";
 import { PostStatusBadge } from "./post-status-badge";
 import { RichTextEditor } from "./rich-text-editor";
 import { PostArticle, type ArticleData } from "./view/post-article";
-import { Button, Dialog, FormActions, Skeleton } from "@/shared/ui";
+import { Button, Dialog, errorClass, FormActions, Input, Skeleton, Textarea } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const formatTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -137,25 +136,25 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
         <form onSubmit={onSubmit} className="space-y-4">
           <label className="block space-y-1 text-sm">
             <span>Tiêu đề</span>
-            <input
+            <Input
               name="title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               required
               minLength={5}
               maxLength={255}
-              className={inputClass}
+              
             />
           </label>
           <label className="block space-y-1 text-sm">
             <span>Sapo (tóm tắt, hiện in đậm dưới tiêu đề)</span>
-            <textarea
+            <Textarea
               name="summary"
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               rows={2}
               maxLength={500}
-              className={inputClass}
+              
             />
           </label>
           <div className="flex flex-wrap items-end gap-6">
@@ -170,31 +169,31 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={mediaSrc(thumbnail.url)} alt="" className="h-12 w-20 rounded-xl object-cover" />
                 )}
-                <button type="button" className="underline" onClick={() => setPickingThumbnail(true)}>
+                <Button variant="ghost" onClick={() => setPickingThumbnail(true)}>
                   {thumbnail ? "Đổi ảnh" : "Chọn ảnh"}
-                </button>
+                </Button>
                 {thumbnail && (
-                  <button
-                    type="button"
-                    className="underline"
+                  <Button
+                    
+                    variant="ghost"
                     onClick={() => {
                       setThumbnail(null);
                       setThumbnailChanged(true);
                     }}
                   >
                     Bỏ ảnh
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
             {thumbnail && (
               <label className="min-w-60 flex-1 space-y-1 text-sm">
                 <span className="block">Chú thích ảnh đại diện</span>
-                <input
+                <Input
                   value={thumbnailCaption}
                   onChange={(e) => setThumbnailCaption(e.target.value)}
                   maxLength={300}
-                  className={inputClass}
+                  
                 />
               </label>
             )}
@@ -217,9 +216,9 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
           <AttachmentsField value={attachments} onChange={setAttachments} />
           {error && <p className={errorClass}>{error}</p>}
           <FormActions>
-            <button type="submit" disabled={pending} className={`${buttonClass} w-auto`}>
+            <Button type="submit" disabled={pending} full className="w-auto">
               {post ? "Lưu thay đổi" : "Lưu nháp"}
-            </button>
+            </Button>
             <Button type="button" variant="secondary" onClick={() => setPreviewing(true)}>
               <Eye className="size-4" aria-hidden /> Xem trước
             </Button>

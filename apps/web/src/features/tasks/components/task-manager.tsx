@@ -13,7 +13,6 @@ import {
 import { useEffect, useState } from "react";
 import { api } from "@/shared/lib/api-client";
 import { formatDateTime } from "@/shared/lib/format";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import {
   deleteTask,
   listAssignees,
@@ -22,7 +21,7 @@ import {
   type TaskFilters,
 } from "../api/tasks-api";
 import { TaskForm } from "./task-form";
-import { Skeleton, Table, useConfirm } from "@/shared/ui";
+import { Button, errorClass, Input, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
 
 type Editing = { mode: "create" } | { mode: "edit"; task: TaskDto } | null;
 
@@ -105,10 +104,10 @@ export function TaskManager() {
           {canSeeAll && (
             <label className="space-y-1 text-xs">
               <span className="block">Người phụ trách</span>
-              <select
+              <Select
                 value={filters.assigneeId}
                 onChange={(e) => setFilter({ assigneeId: e.target.value })}
-                className={`${inputClass} w-auto`}
+                className="w-auto"
               >
                 <option value="">Tất cả</option>
                 {assignees.map((a) => (
@@ -116,15 +115,15 @@ export function TaskManager() {
                     {a.fullName}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
           <label className="space-y-1 text-xs">
             <span className="block">Trạng thái</span>
-            <select
+            <Select
               value={filters.status}
               onChange={(e) => setFilter({ status: e.target.value as TaskFilters["status"] })}
-              className={`${inputClass} w-auto`}
+              className="w-auto"
             >
               <option value="">Tất cả</option>
               {TASK_STATUSES.map((s) => (
@@ -132,24 +131,24 @@ export function TaskManager() {
                   {TASK_STATUS_NAMES[s]}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="space-y-1 text-xs">
             <span className="block">Hạn từ ngày</span>
-            <input type="date" value={filters.dueFrom} onChange={(e) => setFilter({ dueFrom: e.target.value })} className={`${inputClass} w-auto`} />
+            <Input type="date" value={filters.dueFrom} onChange={(e) => setFilter({ dueFrom: e.target.value })} className="w-auto" />
           </label>
           <label className="space-y-1 text-xs">
             <span className="block">đến ngày</span>
-            <input type="date" value={filters.dueTo} onChange={(e) => setFilter({ dueTo: e.target.value })} className={`${inputClass} w-auto`} />
+            <Input type="date" value={filters.dueTo} onChange={(e) => setFilter({ dueTo: e.target.value })} className="w-auto" />
           </label>
-          <button type="button" onClick={() => setFilters(EMPTY_FILTERS)} className="rounded-xl border border-border-strong px-3 py-2 text-sm">
+          <Button onClick={() => setFilters(EMPTY_FILTERS)} variant="secondary">
             Xóa lọc
-          </button>
+          </Button>
         </div>
         {canAssign && (
-          <button type="button" onClick={() => setEditing({ mode: "create" })} className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+          <Button onClick={() => setEditing({ mode: "create" })} >
             Giao việc mới
-          </button>
+          </Button>
         )}
       </div>
 
@@ -199,12 +198,12 @@ export function TaskManager() {
                     {task.completedAt && <span className="block text-xs font-normal text-muted">Xong {formatDateTime(task.completedAt)}</span>}
                   </td>
                   <td className="py-2 pr-4">
-                    <select
+                    <Select
                       value={task.status}
                       disabled={!mayChange}
                       onChange={(e) => changeStatus(task, e.target.value as SettableTaskStatus)}
                       aria-label={`Trạng thái: ${task.title}`}
-                      className={`${inputClass} w-auto py-1 text-sm`}
+                      className="w-auto"
                     >
                       {task.status === "OVERDUE" && (
                         <option value="OVERDUE" disabled>
@@ -216,16 +215,16 @@ export function TaskManager() {
                           {TASK_STATUS_NAMES[s]}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </td>
                   {canAssign && (
                     <td className="py-2"><div className="flex gap-3">
-                      <button type="button" className="underline" onClick={() => setEditing({ mode: "edit", task })}>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing({ mode: "edit", task })}>
                         Sửa
-                      </button>
-                      <button type="button" className="underline" onClick={() => remove(task)}>
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => remove(task)}>
                         Xóa
-                      </button>
+                      </Button>
                     </div></td>
                   )}
                 </tr>

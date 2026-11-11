@@ -3,10 +3,9 @@
 import { TIMETABLE_DAY_NAMES, TIMETABLE_STATUS_NAMES, type TimetableVersionDto } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { createVersion, deleteVersion, listUnavailability, publishVersion } from "../api/timetable-api";
-import { errorText, smallButton, type EditorContext } from "./context";
-import { Table, useConfirm } from "@/shared/ui";
+import { errorText, type EditorContext } from "./context";
+import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
 
 const fmt = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : "—");
 const today = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
@@ -91,14 +90,14 @@ export function VersionsTab({ ctx }: { ctx: EditorContext }) {
               </td>
               <td className="py-2 pr-3">{v.slotCount}</td>
               <td className="py-2"><div className="flex flex-wrap gap-2">
-                <button type="button" className={smallButton} onClick={() => ctx.selectVersion(v.id)}>
+                <Button variant="secondary" size="sm" onClick={() => ctx.selectVersion(v.id)}>
                   Chọn
-                </button>
+                </Button>
                 {!ctx.readOnly && (
                   <>
-                    <button
-                      type="button"
-                      className={smallButton}
+                    <Button
+                      
+                      variant="secondary" size="sm"
                       onClick={() =>
                         run(async () => {
                           const copy = await createVersion({ semesterId: v.semesterId, name: `${v.name} (bản sửa)`, copyFromId: v.id });
@@ -107,15 +106,15 @@ export function VersionsTab({ ctx }: { ctx: EditorContext }) {
                       }
                     >
                       Tạo bản nháp từ bản này
-                    </button>
+                    </Button>
                     {v.status === "DRAFT" && (
                       <>
-                        <button type="button" className={smallButton} onClick={() => { setPublishing(v); setError(null); }}>
+                        <Button variant="secondary" size="sm" onClick={() => { setPublishing(v); setError(null); }}>
                           Công bố…
-                        </button>
-                        <button type="button" className={smallButton} onClick={async () => (await ask(`Xoá bản nháp "${v.name}"?`)) && run(() => deleteVersion(v.id))}>
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={async () => (await ask(`Xoá bản nháp "${v.name}"?`)) && run(() => deleteVersion(v.id))}>
                           Xoá
-                        </button>
+                        </Button>
                       </>
                     )}
                   </>
@@ -142,15 +141,15 @@ export function VersionsTab({ ctx }: { ctx: EditorContext }) {
           </p>
           <label className="block space-y-1 text-sm">
             <span>Ngày hiệu lực</span>
-            <input type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} className={`${inputClass} w-auto`} />
+            <Input type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} className="w-auto" />
           </label>
           <div className="flex gap-2">
-            <button type="button" onClick={onPublish} className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+            <Button onClick={onPublish} >
               Xác nhận công bố
-            </button>
-            <button type="button" onClick={() => setPublishing(null)} className={smallButton}>
+            </Button>
+            <Button onClick={() => setPublishing(null)} variant="secondary" size="sm">
               Huỷ
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -159,32 +158,32 @@ export function VersionsTab({ ctx }: { ctx: EditorContext }) {
         <form onSubmit={onCreate} className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span>Học kỳ</span>
-            <select name="semesterId" className={`${inputClass} w-auto`}>
+            <Select name="semesterId" className="w-auto">
               {ctx.semesters.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} (id {s.id})
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="space-y-1 text-sm">
             <span>Tên phiên bản</span>
-            <input name="name" required maxLength={120} placeholder="TKB học kỳ I" className={`${inputClass} w-56`} />
+            <Input name="name" required maxLength={120} placeholder="TKB học kỳ I" className="w-56" />
           </label>
           <label className="space-y-1 text-sm">
             <span>Sao chép từ (tuỳ chọn)</span>
-            <select name="copyFromId" className={`${inputClass} w-56`}>
+            <Select name="copyFromId" className="w-56">
               <option value="">Bản nháp trống</option>
               {ctx.versions.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
-          <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+          <Button type="submit" >
             Tạo bản nháp
-          </button>
+          </Button>
         </form>
       )}
 

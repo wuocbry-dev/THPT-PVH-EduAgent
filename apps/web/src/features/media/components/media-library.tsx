@@ -7,11 +7,12 @@ import {
   MEDIA_VIDEO_MIME_TYPES,
   type MediaDto,
 } from "@pvh/shared";
+import { X } from "lucide-react";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { mediaSrc } from "@/shared/lib/media-url";
-import { errorClass } from "@/shared/ui/form-styles";
+
 import { deleteMedia, listMedia, uploadMedia } from "../api/media-api";
-import { Button, EmptyState, Skeleton, useConfirm } from "@/shared/ui";
+import { Button, EmptyState, errorClass, FileInput, Skeleton, Tabs, useConfirm } from "@/shared/ui";
 
 // Thư viện chỉ có ảnh và video; tệp đính kèm (PDF, Office) có vùng riêng trong form soạn bài.
 type VisualKind = "IMAGE" | "VIDEO";
@@ -96,18 +97,21 @@ export function MediaLibrary({ kind, onSelect, multiple = false, onSelectMany, o
     <div className="space-y-3 rounded-xl border border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{kind === "IMAGE" ? "Thư viện ảnh" : "Thư viện ảnh và video"}</h3>
-        <button type="button" onClick={onClose} className="text-sm underline">
+        <Button onClick={onClose} variant="ghost">
           Đóng
-        </button>
+        </Button>
       </div>
-      <label className="block text-sm">
-        <span className="mr-2">
-          {kind === "IMAGE"
-            ? `Tải ảnh lên (JPEG, PNG, WebP, GIF; tối đa ${MEDIA_IMAGE_MAX_BYTES / 1024 / 1024} MB):`
-            : `Tải lên ảnh (JPEG, PNG, WebP, GIF; tối đa ${MEDIA_IMAGE_MAX_BYTES / 1024 / 1024} MB) hoặc video (MP4, WebM; tối đa ${MEDIA_VIDEO_MAX_BYTES / 1024 / 1024} MB):`}
-        </span>
-        <input type="file" accept={accept.join(",")} disabled={progress !== null} onChange={onFile} />
-      </label>
+      <FileInput
+        label={
+          kind === "IMAGE"
+            ? `Tải ảnh lên (JPEG, PNG, WebP, GIF; tối đa ${MEDIA_IMAGE_MAX_BYTES / 1024 / 1024} MB)`
+            : `Tải lên ảnh (JPEG, PNG, WebP, GIF; tối đa ${MEDIA_IMAGE_MAX_BYTES / 1024 / 1024} MB) hoặc video (MP4, WebM; tối đa ${MEDIA_VIDEO_MAX_BYTES / 1024 / 1024} MB)`
+        }
+        buttonLabel={kind === "IMAGE" ? "Chọn ảnh" : "Chọn ảnh hoặc video"}
+        accept={accept.join(",")}
+        disabled={progress !== null}
+        onChange={onFile}
+      />
       {progress !== null && (
         <div className="space-y-1" role="status">
           <progress value={progress} max={100} className="w-full" aria-label="Tiến độ tải lên" />
@@ -116,23 +120,15 @@ export function MediaLibrary({ kind, onSelect, multiple = false, onSelectMany, o
       )}
       {error && <p className={errorClass}>{error}</p>}
       {!kind && (
-        <div className="flex gap-1 text-sm" role="tablist" aria-label="Lọc theo loại">
-          {FILTERS.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              role="tab"
-              aria-selected={filter === f.value}
-              onClick={() => {
-                setItems(null);
-                setFilter(f.value);
-              }}
-              className={`rounded-xl px-2 py-1 ${filter === f.value ? "bg-primary text-primary-foreground" : "border border-border-strong"}`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label="Lọc theo loại"
+          items={FILTERS.map((f) => ({ id: f.value, label: f.label }))}
+          value={filter}
+          onChange={(v) => {
+            setItems(null);
+            setFilter(v);
+          }}
+        />
       )}
       {items === null && !error && <Skeleton />}
       {items?.length === 0 && <EmptyState>Chưa có file nào.</EmptyState>}
@@ -164,14 +160,15 @@ export function MediaLibrary({ kind, onSelect, multiple = false, onSelectMany, o
                 <img src={mediaSrc(media.url)} alt="" loading="lazy" className="h-full w-full object-cover" />
               )}
             </button>
+            {/* Nút nhỏ phủ trên ảnh: nền đen mờ cố định để thấy được trên mọi ảnh (ngoại lệ lớp phủ trên ảnh). */}
             <button
               type="button"
               onClick={() => onDelete(media)}
               title="Xoá file"
               aria-label="Xoá file"
-              className="absolute right-1 top-1 rounded-xl bg-black/70 px-1.5 text-xs text-white"
+              className="absolute top-1 right-1 grid size-7 place-items-center rounded-full bg-black/70 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
             >
-              ✕
+              <X className="size-3.5" aria-hidden />
             </button>
           </li>
           );

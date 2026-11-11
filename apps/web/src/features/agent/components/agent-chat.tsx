@@ -6,6 +6,7 @@ import { env } from "@/shared/config/env";
 import { listPendingActions } from "../api/agent-actions-api";
 import { sendAgentMessage } from "../api/send-agent-message";
 import { ActionCard } from "./action-card";
+import { Button } from "@/shared/ui";
 
 type ChatLine =
   | { role: "user" | "agent" | "error"; text: string }
@@ -112,13 +113,13 @@ export function AgentChat() {
           onChange={(e) => setInput(e.target.value)}
           placeholder="Nhập yêu cầu cho trợ lý…"
         />
-        <button
+        <Button
           type="submit"
           disabled={pending}
-          className="rounded-xl bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50"
-        >
+          
+ >
           Gửi
-        </button>
+        </Button>
       </form>
     </div>
   );

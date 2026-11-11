@@ -3,10 +3,9 @@
 import { ASSESSMENT_TYPE_NAMES, ASSESSMENT_TYPES, type ScoreFormula, type ScoreLockDto } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { getScoreFormula, getScoreLocks, setScoreDeadline, setScoreFormula, setScoreLock } from "../api/scores-api";
-import { deadlineText, smallButton } from "./score-views";
-import { EmptyState, Skeleton, useConfirm, useToast } from "@/shared/ui";
+import { deadlineText } from "./score-views";
+import { Button, EmptyState, errorClass, Input, Select, Skeleton, useConfirm, useToast } from "@/shared/ui";
 
 // Hạn chọn theo ngày: hết ngày đó theo giờ Việt Nam.
 const endOfDayVn = (date: string) => `${date}T23:59:59+07:00`;
@@ -31,19 +30,19 @@ function SemesterLocks({ s, onChange }: { s: ScoreLockDto; onChange: (action: ()
             <li key={type} className="flex flex-wrap items-center gap-2 text-sm">
               <span className="w-28">{ASSESSMENT_TYPE_NAMES[type]}</span>
               <span className="text-muted">Hạn hiện tại: {deadlineText(current)}</span>
-              <input
+              <Input
                 type="date"
                 aria-label={`Hạn nhập điểm ${ASSESSMENT_TYPE_NAMES[type]}`}
                 defaultValue={vnDate(current)}
-                className={`${inputClass} w-auto`}
+                className="w-auto"
                 onChange={(e) =>
                   e.target.value && onChange(() => setScoreDeadline({ semesterId: s.semesterId, type, deadline: endOfDayVn(e.target.value) }))
                 }
               />
               {current && (
-                <button type="button" className={smallButton} onClick={() => onChange(() => setScoreDeadline({ semesterId: s.semesterId, type, deadline: null }))}>
+                <Button variant="secondary" size="sm" onClick={() => onChange(() => setScoreDeadline({ semesterId: s.semesterId, type, deadline: null }))}>
                   Bỏ hạn
-                </button>
+                </Button>
               )}
             </li>
           );
@@ -56,23 +55,23 @@ function SemesterLocks({ s, onChange }: { s: ScoreLockDto; onChange: (action: ()
             {s.lockedAt ? ` lúc ${deadlineText(s.lockedAt)}` : ""}
             {s.reason ? ` · ${s.reason}` : ""}
           </span>
-          <button
-            type="button"
-            className={smallButton}
+          <Button
+            
+            variant="secondary" size="sm"
             onClick={async () => (await ask(`Mở khoá sổ ${s.semesterName}?`)) && onChange(() => setScoreLock(s.semesterId, { locked: false }))}
           >
             Mở khoá sổ
-          </button>
+          </Button>
         </div>
       ) : (
         <form onSubmit={onLock} className="flex flex-wrap items-end gap-2 text-sm">
           <label className="space-y-1">
             <span>Lý do khoá sổ (tuỳ chọn)</span>
-            <input name="reason" maxLength={300} className={`${inputClass} w-72`} />
+            <Input name="reason" maxLength={300} className="w-72" />
           </label>
-          <button type="submit" className={smallButton}>
+          <Button type="submit" variant="secondary" size="sm">
             Khoá sổ học kỳ
-          </button>
+          </Button>
         </form>
       )}
     </section>
@@ -116,7 +115,7 @@ function FormulaEditor() {
   const field = (name: string, label: string, value: number, maxValue = 10) => (
     <label className="space-y-1 text-sm">
       <span>{label}</span>
-      <input name={name} type="number" min={name.startsWith("min") ? 0 : 1} max={maxValue} defaultValue={value} required className={`${inputClass} w-24`} />
+      <Input name={name} type="number" min={name.startsWith("min") ? 0 : 1} max={maxValue} defaultValue={value} required className="w-24" />
     </label>
   );
 
@@ -139,16 +138,16 @@ function FormulaEditor() {
         {field("y2", "Hệ số HK II (cả năm)", f.yearWeights[1])}
         <label className="space-y-1 text-sm">
           <span>Làm tròn</span>
-          <select name="decimals" defaultValue={f.decimals} className={`${inputClass} w-auto`}>
+          <Select name="decimals" defaultValue={f.decimals} className="w-auto">
             <option value={1}>1 chữ số thập phân</option>
             <option value={2}>2 chữ số thập phân</option>
-          </select>
+          </Select>
         </label>
       </div>
       {error && <p className={errorClass}>{error}</p>}
-      <button type="submit" className={smallButton}>
+      <Button type="submit" variant="secondary" size="sm">
         Lưu công thức
-      </button>
+      </Button>
     </form>
   );
 }

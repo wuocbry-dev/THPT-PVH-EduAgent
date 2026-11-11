@@ -218,13 +218,13 @@ export function GalleryDialog({ initial, onSubmit, onClose }: { initial?: Galler
               <span className="absolute left-1 top-1 grid size-6 place-items-center rounded-full bg-primary text-xs text-primary-foreground">{i + 1}</span>
               <div className="absolute right-1 top-1 flex gap-1">
                 {/* Nút nhỏ trên ảnh: nền đen mờ để thấy được trên mọi ảnh (lớp phủ trên ảnh, ngoại lệ màu cố định). */}
-                <button type="button" aria-label="Lên trước" onClick={() => move(i, i - 1)} className="rounded-full bg-black/70 p-1 text-white">
+                <button type="button" aria-label="Lên trước" onClick={() => move(i, i - 1)} className="grid size-6 place-items-center rounded-full bg-black/70 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none">
                   <ArrowUp className="size-3" aria-hidden />
                 </button>
-                <button type="button" aria-label="Xuống sau" onClick={() => move(i, i + 1)} className="rounded-full bg-black/70 p-1 text-white">
+                <button type="button" aria-label="Xuống sau" onClick={() => move(i, i + 1)} className="grid size-6 place-items-center rounded-full bg-black/70 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none">
                   <ArrowDown className="size-3" aria-hidden />
                 </button>
-                <button type="button" aria-label="Bỏ ảnh khỏi album" onClick={() => setImages(images.filter((_, j) => j !== i))} className="rounded-full bg-black/70 p-1 text-white">
+                <button type="button" aria-label="Bỏ ảnh khỏi album" onClick={() => setImages(images.filter((_, j) => j !== i))} className="grid size-6 place-items-center rounded-full bg-black/70 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none">
                   <X className="size-3" aria-hidden />
                 </button>
               </div>

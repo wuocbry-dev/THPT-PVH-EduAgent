@@ -2,9 +2,8 @@
 
 import type { PostDto } from "@pvh/shared";
 import { useState } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { deletePost, runPostAction } from "../api/posts-api";
-import { useConfirm } from "@/shared/ui";
+import { Button, errorClass, Input, Textarea, useConfirm } from "@/shared/ui";
 
 interface Props {
   post: PostDto;
@@ -15,8 +14,6 @@ interface Props {
 type Panel = "reject" | "approve-schedule" | "reschedule" | null;
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const secondaryButton = "rounded-xl border border-border-strong px-3 py-1.5 text-sm disabled:opacity-50";
-const primaryButton = "rounded-xl bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50";
 
 // Các nút thao tác theo `post.actions` (server đã lọc theo quyền và trạng thái).
 export function PostActions({ post, onChanged, onDeleted }: Props) {
@@ -69,69 +66,69 @@ export function PostActions({ post, onChanged, onDeleted }: Props) {
     <div className="space-y-3 rounded-xl border border-border p-3">
       <div className="flex flex-wrap gap-2">
         {can("submit") && (
-          <button type="button" disabled={pending} className={primaryButton} onClick={() => act("submit")}>
+          <Button disabled={pending} size="sm" onClick={() => act("submit")}>
             Gửi duyệt
-          </button>
+          </Button>
         )}
         {can("approve") && (
           <>
-            <button
-              type="button"
+            <Button
+              
               disabled={pending}
-              className={primaryButton}
+              size="sm"
               onClick={async () => (await ask("Duyệt và đăng ngay bài này?")) && act("approve")}
             >
               Duyệt &amp; đăng ngay
-            </button>
-            <button type="button" disabled={pending} className={secondaryButton} onClick={() => open("approve-schedule")}>
+            </Button>
+            <Button disabled={pending} variant="secondary" size="sm" onClick={() => open("approve-schedule")}>
               Duyệt &amp; hẹn giờ
-            </button>
+            </Button>
           </>
         )}
         {can("reject") && (
-          <button type="button" disabled={pending} className={secondaryButton} onClick={() => open("reject")}>
+          <Button disabled={pending} variant="secondary" size="sm" onClick={() => open("reject")}>
             Từ chối
-          </button>
+          </Button>
         )}
         {can("reschedule") && (
-          <button type="button" disabled={pending} className={secondaryButton} onClick={() => open("reschedule")}>
+          <Button disabled={pending} variant="secondary" size="sm" onClick={() => open("reschedule")}>
             Dời lịch
-          </button>
+          </Button>
         )}
         {can("publish") && (
-          <button
-            type="button"
+          <Button
+            
             disabled={pending}
-            className={primaryButton}
+            size="sm"
             onClick={async () => (await ask("Đăng bài ngay bây giờ?")) && act("publish")}
           >
             Đăng ngay
-          </button>
+          </Button>
         )}
         {can("cancel_schedule") && (
-          <button type="button" disabled={pending} className={secondaryButton} onClick={() => act("cancel_schedule")}>
+          <Button disabled={pending} variant="secondary" size="sm" onClick={() => act("cancel_schedule")}>
             Hủy lịch
-          </button>
+          </Button>
         )}
         {can("unpublish") && (
-          <button
-            type="button"
+          <Button
+            
             disabled={pending}
-            className={secondaryButton}
+            variant="secondary" size="sm"
             onClick={async () => (await ask("Gỡ bài này khỏi trang công khai?")) && act("unpublish")}
           >
             Gỡ bài
-          </button>
+          </Button>
         )}
         {can("restore") && (
-          <button type="button" disabled={pending} className={secondaryButton} onClick={() => act("restore")}>
+          <Button disabled={pending} variant="secondary" size="sm" onClick={() => act("restore")}>
             Khôi phục về nháp
-          </button>
+          </Button>
         )}
         {can("delete") && (
-          <button type="button" disabled={pending} className={`${secondaryButton} text-danger`} onClick={confirmDelete}>
+          <Button disabled={pending} variant="secondary" size="sm" onClick={confirmDelete}>
             {post.status === "DRAFT" ? "Xóa nháp" : "Xóa vĩnh viễn"}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -139,16 +136,16 @@ export function PostActions({ post, onChanged, onDeleted }: Props) {
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex-1 space-y-1 text-sm">
             <span>Lý do từ chối (gửi cho tác giả)</span>
-            <textarea value={value} onChange={(e) => setValue(e.target.value)} rows={2} className={inputClass} />
+            <Textarea value={value} onChange={(e) => setValue(e.target.value)} rows={2}  />
           </label>
-          <button
-            type="button"
+          <Button
+            
             disabled={pending || !value.trim()}
-            className={primaryButton}
+            size="sm"
             onClick={() => act("reject", { reason: value.trim() })}
           >
             Xác nhận từ chối
-          </button>
+          </Button>
         </div>
       )}
 
@@ -156,16 +153,16 @@ export function PostActions({ post, onChanged, onDeleted }: Props) {
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span>Thời điểm đăng</span>
-            <input type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} className={inputClass} />
+            <Input type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)}  />
           </label>
-          <button
-            type="button"
+          <Button
+            
             disabled={pending || !value}
-            className={primaryButton}
+            size="sm"
             onClick={() => act(panel === "reschedule" ? "reschedule" : "approve", { publishAt: publishAtIso() })}
           >
             {panel === "reschedule" ? "Xác nhận dời lịch" : "Xác nhận duyệt & hẹn giờ"}
-          </button>
+          </Button>
         </div>
       )}
 

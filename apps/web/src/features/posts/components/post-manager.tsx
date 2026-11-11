@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { CategorySelect } from "@/features/categories";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
+
 import { listManagePosts } from "../api/posts-api";
 import { PostStatusBadge } from "./post-status-badge";
-import { Skeleton, Table } from "@/shared/ui";
+import { errorClass, Select, Skeleton, Table } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const formatDate = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -39,10 +39,10 @@ export function PostManager() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          <select
+          <Select
             value={status}
             onChange={(e) => setStatus(e.target.value as PostStatus | "")}
-            className={`${inputClass} w-auto`}
+            className="w-auto"
           >
             <option value="">Mọi trạng thái</option>
             {POST_STATUSES.map((s) => (
@@ -50,7 +50,7 @@ export function PostManager() {
                 {POST_STATUS_NAMES[s]}
               </option>
             ))}
-          </select>
+          </Select>
           <CategorySelect value={categoryId} onChange={setCategoryId} emptyLabel="Mọi chuyên mục" />
         </div>
         <Link href={`${base}/bai-viet/moi`} className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">

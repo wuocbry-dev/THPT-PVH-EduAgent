@@ -1,5 +1,6 @@
 import type { QueueStatusDto } from "@pvh/shared";
-import Link from "next/link";
+import { AlarmClock, CalendarClock, FileClock, Inbox, type LucideIcon } from "lucide-react";
+import { ActionTile } from "@/shared/ui";
 import { getDashboard } from "../api/get-dashboard";
 
 function formatUptime(seconds: number) {
@@ -25,16 +26,9 @@ function QueueSummary({ queue }: { queue: QueueStatusDto }) {
 
 export type DashboardGroup = "content" | "tasks" | "system";
 
-function Card({ label, value, href, alert }: { label: string; value: number; href: string; alert?: boolean }) {
-  return (
-    <Link
-      href={href}
-      className="block rounded-2xl border border-border p-4 hover:bg-primary-soft"
-    >
-      <p className="text-sm text-muted">{label}</p>
-      <p className={`text-3xl font-bold ${alert && value > 0 ? "text-danger" : ""}`}>{value.toLocaleString("vi-VN")}</p>
-    </Link>
-  );
+// Ô "việc cần làm": cả ô bấm được, dẫn tới đúng trang xử lý; còn việc chờ thì tô "Cần xử lý" (alert: chỉ khi > 0).
+function Card({ label, value, href, alert, Icon }: { label: string; value: number; href: string; alert?: boolean; Icon: LucideIcon }) {
+  return <ActionTile href={href} label={label} value={value.toLocaleString("vi-VN")} icon={Icon} tone={alert && value > 0 ? "attention" : "neutral"} />;
 }
 
 // Thẻ thống kê và tình trạng hệ thống; mỗi nhóm chỉ hiện khi API trả (người dùng đủ quyền).
@@ -60,12 +54,12 @@ export async function DashboardCards({
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {content && d.postsPendingReview !== undefined && (
             <li>
-              <Card label="Bài chờ duyệt" value={d.postsPendingReview} href={`${base}/bai-viet`} />
+              <Card label="Bài chờ duyệt" value={d.postsPendingReview} href={`${base}/bai-viet`} Icon={FileClock} alert />
             </li>
           )}
           {content && d.postsScheduled !== undefined && (
             <li>
-              <Card label="Bài đã hẹn giờ" value={d.postsScheduled} href={`${base}/bai-viet`} />
+              <Card label="Bài đã hẹn giờ" value={d.postsScheduled} href={`${base}/bai-viet`} Icon={CalendarClock} />
             </li>
           )}
           {tasks && d.tasksOverdue !== undefined && (
@@ -74,21 +68,22 @@ export async function DashboardCards({
                 label={d.tasksOverdueScope === "own" ? "Việc của tôi quá hạn" : "Việc quá hạn"}
                 value={d.tasksOverdue}
                 href={`${base}/cong-viec`}
+                Icon={AlarmClock}
                 alert
               />
             </li>
           )}
           {content && d.contactsNew !== undefined && (
             <li>
-              <Card label="Liên hệ mới" value={d.contactsNew} href={`${base}/lien-he`} />
+              <Card label="Liên hệ mới" value={d.contactsNew} href={`${base}/lien-he`} Icon={Inbox} alert />
             </li>
           )}
         </ul>
       )}
 
       {groups.includes("system") && d.system && (
-        <section aria-label="Tình trạng hệ thống" className="rounded-2xl bg-surface border border-border p-4">
-          <h2 className="mb-2 font-semibold">Tình trạng hệ thống</h2>
+        <section aria-label="Tình trạng hệ thống" className="rounded-2xl border border-border bg-surface p-4 shadow-(--shadow-card)">
+          <h2 className="mb-2 font-semibold text-navy">Tình trạng hệ thống</h2>
           <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <dt className="text-muted">Cơ sở dữ liệu</dt>

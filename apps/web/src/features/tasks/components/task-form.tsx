@@ -3,8 +3,8 @@
 import { TASK_PRIORITIES, TASK_PRIORITY_NAMES, type TaskAssigneeDto, type TaskDto, type TaskPriority } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { fromDateTimeLocal, toDateTimeLocal } from "@/shared/lib/format";
-import { buttonClass, errorClass, inputClass } from "@/shared/ui/form-styles";
 import { createTask, updateTask } from "../api/tasks-api";
+import { Button, Input, Select, Textarea, errorClass } from "@/shared/ui";
 
 interface Props {
   // Có `task` thì là sửa, không thì là giao việc mới.
@@ -47,16 +47,16 @@ export function TaskForm({ task, assignees, onSaved, onCancel }: Props) {
       <h2 className="text-lg font-semibold">{task ? "Sửa công việc" : "Giao việc mới"}</h2>
       <label className="block space-y-1 text-sm">
         <span>Tên công việc</span>
-        <input name="title" defaultValue={task?.title} required maxLength={255} className={inputClass} />
+        <Input name="title" defaultValue={task?.title} required maxLength={255} />
       </label>
       <label className="block space-y-1 text-sm">
         <span>Mô tả</span>
-        <textarea name="description" defaultValue={task?.description ?? ""} rows={3} maxLength={5000} className={inputClass} />
+        <Textarea name="description" defaultValue={task?.description ?? ""} rows={3} maxLength={5000} />
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block space-y-1 text-sm">
           <span>Người phụ trách</span>
-          <select name="assigneeId" defaultValue={task?.assigneeId ?? ""} required className={inputClass}>
+          <Select name="assigneeId" defaultValue={task?.assigneeId ?? ""} required >
             <option value="" disabled>
               — Chọn người —
             </option>
@@ -65,37 +65,37 @@ export function TaskForm({ task, assignees, onSaved, onCancel }: Props) {
                 {a.fullName}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="block space-y-1 text-sm">
           <span>Mức ưu tiên</span>
-          <select name="priority" defaultValue={task?.priority ?? "MEDIUM"} className={inputClass}>
+          <Select name="priority" defaultValue={task?.priority ?? "MEDIUM"} >
             {TASK_PRIORITIES.map((p) => (
               <option key={p} value={p}>
                 {TASK_PRIORITY_NAMES[p]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       <label className="block space-y-1 text-sm">
         <span>Hạn chót</span>
-        <input
+        <Input
           name="dueAt"
           type="datetime-local"
           defaultValue={task ? toDateTimeLocal(task.dueAt) : ""}
           required
-          className={inputClass}
-        />
+          
+ />
       </label>
       {error && <p className={errorClass}>{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={pending} className={`${buttonClass} w-auto`}>
+        <Button type="submit" disabled={pending} full className="w-auto">
           {task ? "Lưu thay đổi" : "Giao việc"}
-        </button>
-        <button type="button" onClick={onCancel} className="rounded-xl border border-border-strong px-4 py-2">
+        </Button>
+        <Button onClick={onCancel} variant="secondary">
           Hủy
-        </button>
+        </Button>
       </div>
     </form>
   );

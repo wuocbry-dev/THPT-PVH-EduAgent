@@ -3,10 +3,9 @@
 import type { ScoreSheetDto } from "@pvh/shared";
 import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
 import { getSheet } from "../api/scores-api";
 import { ScoreGrid } from "./score-grid";
-import { Skeleton } from "@/shared/ui";
+import { errorClass, Skeleton } from "@/shared/ui";
 
 const loadSheet = (key: string) => {
   const [assessmentId, classId] = key.split(":") as [string, string];

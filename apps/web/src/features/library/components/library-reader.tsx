@@ -8,10 +8,10 @@ import { mediaSrc } from "@/shared/lib/media-url";
 import { errorText } from "@/shared/lib/use-data";
 import { accessItem, saveProgress, setFavorite } from "../api/library-api";
 import { PdfViewer } from "./pdf-viewer";
+import { Button } from "@/shared/ui";
 
 const ACTION: Record<LibraryItemDto["kind"], string> = { PDF: "Đọc", AUDIO: "Nghe", VIDEO: "Xem" };
 const SAVE_EVERY_MS = 15_000;
-const button = "rounded-xl px-4 py-2 text-sm disabled:opacity-50";
 
 const clock = (sec: number) => {
   const s = Math.floor(sec);
@@ -116,18 +116,18 @@ export function LibraryReader({ item }: { item: LibraryItemDto }) {
     <section aria-label="Đọc tài liệu" className="space-y-3">
       <div className="flex flex-wrap gap-2">
         {!access && (
-          <button type="button" onClick={open} disabled={busy || !item.hasFile} className={`${button} bg-primary text-primary-foreground`}>
+          <Button onClick={open} disabled={busy || !item.hasFile} >
             {busy ? "Đang mở…" : (resumeLabel ?? `${ACTION[item.kind]} ngay`)}
-          </button>
+          </Button>
         )}
         {item.allowDownload && (
-          <button type="button" onClick={download} className={`${button} border border-border-strong`}>
+          <Button onClick={download} variant="secondary">
             Tải về
-          </button>
+          </Button>
         )}
-        <button type="button" onClick={toggleFavorite} aria-pressed={favorite} className={`${button} border border-border-strong`}>
+        <Button onClick={toggleFavorite} aria-pressed={favorite} variant="secondary">
           {favorite ? "♥ Đã yêu thích" : "♡ Yêu thích"}
-        </button>
+        </Button>
       </div>
       {item.favorite === undefined && !access && <p className="text-sm text-muted">Cần đăng nhập để đọc, nghe hoặc xem tài liệu.</p>}
       {error && <p className="text-sm text-danger">{error}</p>}

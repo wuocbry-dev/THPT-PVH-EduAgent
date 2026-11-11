@@ -2,9 +2,9 @@
 
 import type { CategoryDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
-import { inputClass } from "@/shared/ui/form-styles";
 import { getCategories } from "../api/categories-api";
 import { flattenCategories, indent } from "../lib/tree";
+import { Select } from "@/shared/ui";
 
 interface Props {
   value: string;
@@ -28,11 +28,11 @@ export function CategorySelect({ value, onChange, emptyLabel, disabled }: Props)
   }, []);
 
   return (
-    <select
+    <Select
       value={value}
       disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
-      className={`${inputClass} w-auto`}
+      className="w-auto"
     >
       <option value="">{emptyLabel}</option>
       {flattenCategories(categories).map(({ category, depth }) => (
@@ -41,6 +41,6 @@ export function CategorySelect({ value, onChange, emptyLabel, disabled }: Props)
           {category.name}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }

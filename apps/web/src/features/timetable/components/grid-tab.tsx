@@ -4,10 +4,9 @@ import { TIMETABLE_DAY_NAMES, type PlacementOptionDto, type TeachingAssignmentDt
 import { useState } from "react";
 import { ApiError } from "@/shared/lib/api-client";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { deleteSlot, getOptions, getSlots, listClassAssignments, moveSlot, placeSlot } from "../api/timetable-api";
-import { errorText, smallButton, type EditorContext } from "./context";
-import { EmptyState, Table, useConfirm } from "@/shared/ui";
+import { errorText, type EditorContext } from "./context";
+import { Button, EmptyState, errorClass, Select, Table, useConfirm } from "@/shared/ui";
 
 // Tải lưới của một lớp trong một phiên bản. `key` = "phiênbản|lớp|năm|phânCôngĐangChọn|phòng" (chuỗi để useData so sánh ổn định).
 async function loadGrid(key: string) {
@@ -121,33 +120,33 @@ export function GridTab({ ctx }: { ctx: EditorContext }) {
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span>Lớp</span>
-          <select
+          <Select
             value={activeClassId}
             onChange={(e) => {
               setClassId(e.target.value);
               setAssignmentId("");
               setSlotId("");
             }}
-            className={`${inputClass} w-auto`}
+            className="w-auto"
           >
             {classes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.schoolYearName})
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {editable && (
           <label className="space-y-1 text-sm">
             <span>Phòng bộ môn (tuỳ chọn)</span>
-            <select value={roomId} onChange={(e) => setRoomId(e.target.value)} className={`${inputClass} w-auto`}>
+            <Select value={roomId} onChange={(e) => setRoomId(e.target.value)} className="w-auto">
               <option value="">Không dùng phòng bộ môn</option>
               {rooms.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
       </div>
@@ -202,12 +201,12 @@ export function GridTab({ ctx }: { ctx: EditorContext }) {
                 Đang chọn <strong>{selectedSlot.subjectName}</strong> ({TIMETABLE_DAY_NAMES[selectedSlot.day]} tiết {selectedSlot.period}). Bấm ô trống để dời.
               </p>
               <div className="flex gap-2">
-                <button type="button" className={smallButton} onClick={() => run(async () => { await deleteSlot(selectedSlot.id); setSlotId(""); })}>
+                <Button variant="secondary" size="sm" onClick={() => run(async () => { await deleteSlot(selectedSlot.id); setSlotId(""); })}>
                   Xoá tiết
-                </button>
-                <button type="button" className={smallButton} onClick={() => setSlotId("")}>
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setSlotId("")}>
                   Bỏ chọn
-                </button>
+                </Button>
               </div>
             </div>
           )}

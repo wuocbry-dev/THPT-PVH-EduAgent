@@ -2,11 +2,11 @@
 
 import { TEACHING_ISSUE_NAMES, TEACHING_ISSUE_TYPES, type CopyAssignmentsResultDto, type TeachingIssueType } from "@pvh/shared";
 import { useState } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
+
 import { useData } from "@/shared/lib/use-data";
 import { copyAssignments, downloadSummary, listSemesterOptions } from "../api/teaching-api";
-import { smallButton, type TeachingContext } from "./context";
-import { Table, useConfirm } from "@/shared/ui";
+import { type TeachingContext } from "./context";
+import { Button, errorClass, Select, Table, useConfirm } from "@/shared/ui";
 
 // Học kỳ của năm học nguồn (chưa chọn năm thì không gọi API).
 const loadSemesters = (yearId: string) => (yearId ? listSemesterOptions(yearId) : Promise.resolve([]));
@@ -65,17 +65,17 @@ export function SummaryView({ ctx }: { ctx: TeachingContext }) {
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-lg font-semibold">Cảnh báo ({issues.length})</h2>
-          <select value={filter} onChange={(e) => setFilter(e.target.value as TeachingIssueType | "")} className={`${inputClass} w-auto`} aria-label="Lọc cảnh báo">
+          <Select value={filter} onChange={(e) => setFilter(e.target.value as TeachingIssueType | "")} className="w-auto" aria-label="Lọc cảnh báo">
             <option value="">Mọi loại</option>
             {TEACHING_ISSUE_TYPES.map((k) => (
               <option key={k} value={k}>
                 {TEACHING_ISSUE_NAMES[k]}
               </option>
             ))}
-          </select>
-          <button type="button" className={smallButton} onClick={() => downloadSummary(scope).catch((err) => setError(errorText(err)))}>
+          </Select>
+          <Button variant="secondary" size="sm" onClick={() => downloadSummary(scope).catch((err) => setError(errorText(err)))}>
             Xuất Excel
-          </button>
+          </Button>
         </div>
         <ul className="max-h-96 space-y-1 overflow-y-auto text-sm">
           {issues.map((i, idx) => (
@@ -142,29 +142,29 @@ export function SummaryView({ ctx }: { ctx: TeachingContext }) {
           <div className="flex flex-wrap items-end gap-2">
             <label className="space-y-1 text-sm">
               <span>Từ năm học</span>
-              <select value={fromYear} onChange={(e) => { setFromYear(e.target.value); setFromSemester(""); }} className={`${inputClass} w-auto`}>
+              <Select value={fromYear} onChange={(e) => { setFromYear(e.target.value); setFromSemester(""); }} className="w-auto">
                 <option value="">— Chọn —</option>
                 {previous.map((y) => (
                   <option key={y.id} value={y.id}>
                     {y.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="space-y-1 text-sm">
               <span>Phạm vi nguồn</span>
-              <select value={fromSemester} onChange={(e) => setFromSemester(e.target.value)} className={`${inputClass} w-auto`}>
+              <Select value={fromSemester} onChange={(e) => setFromSemester(e.target.value)} className="w-auto">
                 <option value="">Phân công cả năm</option>
                 {sourceSemesters.data?.map((sem) => (
                   <option key={sem.id} value={sem.id}>
                     {sem.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <button type="button" disabled={!fromYear} className={smallButton} onClick={onCopy}>
+            <Button disabled={!fromYear} variant="secondary" size="sm" onClick={onCopy}>
               Sao chép
-            </button>
+            </Button>
           </div>
           <p className="text-xs text-muted">Đích là năm học và học kỳ đang chọn ở bộ lọc phía trên. Lớp ghép theo tên lớp.</p>
           {copyResult && (

@@ -3,13 +3,11 @@
 import { ROSTER_MAX_BYTES, type ScoreImportPreviewDto, type ScoreImportRowStatus, type ScoreSheetDto } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { errorText } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { confirmScoreImport, downloadScoreTemplate, previewScoreImport } from "../api/scores-api";
-import { Table, useToast } from "@/shared/ui";
+import { Button, errorClass, FileInput, Table, useToast } from "@/shared/ui";
 
 const STATUS_LABEL: Record<ScoreImportRowStatus, string> = { ok: "Hợp lệ", skip: "Bỏ qua", error: "Lỗi" };
 const STATUS_CLASS: Record<ScoreImportRowStatus, string> = { ok: "", skip: "bg-warning-soft", error: "bg-danger-soft" };
-const smallButton = "rounded-xl border border-border-strong px-3 py-1.5 text-sm disabled:opacity-50";
 
 // Nhập điểm từ Excel: tải mẫu (mã + tên học sinh của lớp) → tải lên → xem trước (dòng lỗi) → xác nhận.
 export function ScoreImport({ sheet, onSheet, disabled }: { sheet: ScoreSheetDto; onSheet: (s: ScoreSheetDto) => void; disabled: boolean }) {
@@ -55,9 +53,9 @@ export function ScoreImport({ sheet, onSheet, disabled }: { sheet: ScoreSheetDto
 
   if (!open) {
     return (
-      <button type="button" className={smallButton} onClick={() => setOpen(true)}>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
         Nhập điểm từ Excel…
-      </button>
+      </Button>
     );
   }
 
@@ -65,9 +63,9 @@ export function ScoreImport({ sheet, onSheet, disabled }: { sheet: ScoreSheetDto
     <section className="space-y-3 rounded-xl border border-border p-3" aria-label="Nhập điểm từ Excel">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Nhập điểm từ Excel</h3>
-        <button type="button" className={smallButton} onClick={() => setOpen(false)}>
+        <Button variant="secondary" size="sm" onClick={() => setOpen(false)}>
           Đóng
-        </button>
+        </Button>
       </div>
       <p className="text-sm text-muted">
         Tải file mẫu đã điền sẵn mã và tên học sinh lớp {className}, điền cột Điểm (0–10, dấu phẩy hoặc chấm). Ô trống được giữ nguyên;
@@ -75,28 +73,26 @@ export function ScoreImport({ sheet, onSheet, disabled }: { sheet: ScoreSheetDto
       </p>
       {disabled && <p className="text-sm text-warning">Còn điểm chưa lưu trên lưới: hãy lưu trước khi nhập từ Excel.</p>}
       <form onSubmit={onPreview} className="flex flex-wrap items-end gap-3">
-        <button
-          type="button"
-          className={smallButton}
+        <Button
+          
+          variant="secondary" size="sm"
           onClick={() =>
             downloadScoreTemplate(assessment.id, classId, `diem-${assessment.code}-${className}.xlsx`).catch((err) => setError(errorText(err)))
           }
         >
           Tải file mẫu
-        </button>
-        <label className="space-y-1 text-sm">
-          <span>File điểm (.xlsx)</span>
-          <input
-            name="file"
-            type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            required
-            className={inputClass}
-          />
-        </label>
-        <button type="submit" disabled={pending || disabled} className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">
+        </Button>
+        <FileInput
+          label="File điểm (.xlsx)"
+          buttonLabel="Chọn file Excel"
+          name="file"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          required
+          className="min-w-64 flex-1"
+        />
+        <Button type="submit" disabled={pending || disabled} >
           {pending && !preview ? "Đang đọc file…" : "Xem trước"}
-        </button>
+        </Button>
       </form>
 
       {error && <p className={errorClass}>{error}</p>}
@@ -142,14 +138,14 @@ export function ScoreImport({ sheet, onSheet, disabled }: { sheet: ScoreSheetDto
             </tbody>
           </Table>
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
+            <Button
+              
               onClick={onConfirm}
               disabled={pending || preview.ok === 0}
-              className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
-            >
+              
+ >
               {pending ? "Đang ghi điểm…" : `Xác nhận nhập ${preview.ok} dòng`}
-            </button>
+            </Button>
             {preview.errors + preview.skipped > 0 && <span className="text-sm text-muted">Dòng lỗi và dòng bỏ qua sẽ không được ghi.</span>}
           </div>
         </div>
