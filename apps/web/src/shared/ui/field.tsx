@@ -12,7 +12,7 @@ const fieldBase = cn(
   "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70 aria-[invalid=true]:border-danger",
 );
 
-// Lớp đầy đủ cho phần tử gốc (form cũ dùng qua inputClass; code mới dùng Input/Select/Textarea).
+// Lớp đầy đủ cho phần tử gốc khi bắt buộc phải dùng thẻ HTML thường (vd. ô trong thư viện bên thứ ba); code mới dùng Input/Select/Textarea.
 export const fieldClass = cn(fieldBase, "w-full py-2 text-base");
 
 function sized(className: string | undefined, dense: boolean, height: string | null): string {
