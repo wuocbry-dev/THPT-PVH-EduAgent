@@ -3,10 +3,9 @@
 import { TIMETABLE_DAY_NAMES } from "@pvh/shared";
 import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
 import { getMyUnavailability, getMyWeek, saveMyUnavailability } from "../api/timetable-api";
 import { WeekGrid } from "./week-grid";
-import { Skeleton, Table, useToast } from "@/shared/ui";
+import { Button, errorClass, Skeleton, Table, useToast } from "@/shared/ui";
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -103,9 +102,9 @@ function UnavailabilityEditor({ frame }: { frame: { days: number[]; periods: { n
         </tbody>
       </Table>
       {error && <p className={errorClass}>{error}</p>}
-      <button type="button" onClick={save} disabled={picked === null} className="rounded-xl bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">
+      <Button onClick={save} disabled={picked === null} >
         Lưu tiết bận
-      </button>
+      </Button>
     </section>
   );
 }

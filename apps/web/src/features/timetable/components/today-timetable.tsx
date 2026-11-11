@@ -3,9 +3,8 @@
 import { TIMETABLE_DAY_NAMES } from "@pvh/shared";
 import Link from "next/link";
 import { useData } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
 import { getMyWeek } from "../api/timetable-api";
-import { Skeleton } from "@/shared/ui";
+import { errorClass, Skeleton } from "@/shared/ui";
 
 // Hôm nay học (dạy) gì: lấy tuần hiện tại từ thời khoá biểu đã công bố có hiệu lực, chỉ hiện ngày hôm nay.
 export function TodayTimetable({ href }: { href: string }) {

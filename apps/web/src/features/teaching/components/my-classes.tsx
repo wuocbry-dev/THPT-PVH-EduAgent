@@ -1,9 +1,8 @@
 "use client";
 
 import { useData } from "@/shared/lib/use-data";
-import { errorClass } from "@/shared/ui/form-styles";
 import { getMyTeaching } from "../api/teaching-api";
-import { Skeleton, Table } from "@/shared/ui";
+import { errorClass, Skeleton, Table } from "@/shared/ui";
 
 // Cổng giáo viên: "Lớp tôi dạy" (lớp, môn, số tiết/tuần, sĩ số) — chỉ phân công của chính mình.
 export function MyClasses() {

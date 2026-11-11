@@ -4,13 +4,10 @@ import { ASSESSMENT_CLASS_STATUS_NAMES, ASSESSMENT_TYPE_NAMES, type AssessmentDt
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { formatDate } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { createAssessment, deleteAssessment, getScoreContext, listAssessments } from "../api/scores-api";
 import { SheetPanel } from "./sheet-panel";
 import { UNSAVED_MESSAGE } from "./use-unsaved-warning";
-import { EmptyState, Skeleton, Table, useConfirm } from "@/shared/ui";
-
-const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
+import { Button, EmptyState, errorClass, Input, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
 const vnToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 const pairKey = (p: { classId: string; subjectId: string }) => `${p.classId}:${p.subjectId}`;
 const loadAssessments = (key: string) => {
@@ -87,24 +84,24 @@ export function TeacherScores() {
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span>Học kỳ</span>
-          <select
+          <Select
             value={semester}
             onChange={(e) => guard(() => (setSemesterId(e.target.value), setOpen(null)))()}
-            className={`${inputClass} w-auto`}
+            className="w-auto"
           >
             {ctx.data.semesters.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} – {ctx.data!.schoolYearName}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-1 text-sm">
           <span>Lớp – môn</span>
-          <select
+          <Select
             value={pair ? pairKey(pair) : ""}
             onChange={(e) => guard(() => (setPick(e.target.value), setOpen(null)))()}
-            className={`${inputClass} w-auto`}
+            className="w-auto"
             disabled={pairs.length === 0}
           >
             {pairs.map((p) => (
@@ -112,7 +109,7 @@ export function TeacherScores() {
                 {p.className} – {p.subjectName}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -152,13 +149,13 @@ export function TeacherScores() {
                       </td>
                       <td className="py-2 pr-3">{c ? ASSESSMENT_CLASS_STATUS_NAMES[c.status] : ""}</td>
                       <td className="py-2"><div className="flex flex-wrap gap-2">
-                        <button type="button" className={smallButton} onClick={guard(() => setOpen(open === a.id ? null : a.id))}>
+                        <Button variant="secondary" size="sm" onClick={guard(() => setOpen(open === a.id ? null : a.id))}>
                           {open === a.id ? "Đóng" : "Nhập điểm"}
-                        </button>
+                        </Button>
                         {own && c?.entered === 0 && c.status === "DRAFT" && (
-                          <button type="button" className={smallButton} onClick={() => onDelete(a)}>
+                          <Button variant="secondary" size="sm" onClick={() => onDelete(a)}>
                             Xoá
-                          </button>
+                          </Button>
                         )}
                       </div></td>
                     </tr>
@@ -189,15 +186,15 @@ export function TeacherScores() {
             <span className="w-full text-sm font-medium">Tạo đợt kiểm tra thường xuyên (mã tự sinh)</span>
             <label className="space-y-1 text-sm">
               <span>Ngày kiểm tra</span>
-              <input name="testDate" type="date" required defaultValue={vnToday()} className={`${inputClass} w-auto`} />
+              <Input name="testDate" type="date" required defaultValue={vnToday()} className="w-auto" />
             </label>
             <label className="space-y-1 text-sm">
               <span>Mô tả (tuỳ chọn)</span>
-              <input name="description" maxLength={500} placeholder="Kiểm tra 15 phút chương 1" className={`${inputClass} w-72`} />
+              <Input name="description" maxLength={500} placeholder="Kiểm tra 15 phút chương 1" className="w-72" />
             </label>
-            <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground">
+            <Button type="submit" >
               Tạo đợt
-            </button>
+            </Button>
           </form>
         </>
       )}

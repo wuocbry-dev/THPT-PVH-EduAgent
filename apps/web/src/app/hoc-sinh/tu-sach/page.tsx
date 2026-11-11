@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { LibraryShelf } from "@/features/library";
+import { PageHeader } from "@/shared/ui";
 
 export const metadata: Metadata = { title: "Tủ sách của em" };
 
 export default function Page() {
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Tủ sách của em</h1>
-      <p className="max-w-3xl text-sm text-muted">Sách, sách nói, video em đang đọc dở và đã đánh dấu yêu thích trong thư viện số.</p>
+    <div className="space-y-6">
+      <PageHeader title="Tủ sách của em" description="Sách, sách nói, video em đang đọc dở và đã đánh dấu yêu thích trong thư viện số." />
       <LibraryShelf />
     </div>
   );
