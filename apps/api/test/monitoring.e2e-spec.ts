@@ -371,6 +371,11 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
       const perm = await prisma.systemAlert.findFirst({ where: { kind: 'role_change', title: { contains: 'Biên tập viên' }, openedAt: { gte: started } }, orderBy: { id: 'desc' } });
       expect(perm?.detail).toContain('Thêm: quiz:manage');
       if (perm) await prisma.systemAlert.delete({ where: { id: perm.id } });
+      // Thông báo của cảnh báo giả này không chứa TAG nên afterAll không dọn được: xoá ngay, kẻo server dev
+      // (dùng chung CSDL, quét thông báo chưa gửi mỗi phút) gửi nó lên Telegram thật của ADMIN.
+      await prisma.notification.deleteMany({
+        where: { createdAt: { gte: started }, title: { contains: 'Đổi quyền của vai trò Biên tập viên' }, body: { contains: 'Do không rõ' } },
+      });
     });
   });
 
