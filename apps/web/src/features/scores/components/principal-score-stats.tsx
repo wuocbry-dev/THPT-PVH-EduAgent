@@ -12,8 +12,9 @@ import {
   getScoreStats,
   getStudentReport,
 } from "../api/scores-api";
+import { ScoreDistribution } from "./score-distribution";
 import { ClassSummaryTable, GradebookTable, StudentReportView } from "./score-views";
-import { Button, EmptyState, errorClass, Select, Skeleton, Table } from "@/shared/ui";
+import { Button, EmptyState, errorClass, Select, Skeleton, Table, ErrorState } from "@/shared/ui";
 
 const loadStats = (key: string) => {
   const [semesterId, grade] = key.split(":");
@@ -31,13 +32,13 @@ const loadSummary = (key: string) => {
 };
 const loadReport = (studentId: string) => (studentId ? getStudentReport(studentId) : Promise.resolve(null));
 
-const pct = (n: number, total: number) => (total ? `${Math.round((n / total) * 1000) / 10}%` : "–");
+const pct = (n: number, total: number) => (total ? `${(Math.round((n / total) * 1000) / 10).toLocaleString("vi-VN")}%` : "–");
 
 // Bảng thống kê: mỗi dòng một nhóm (lớp–môn, môn–khối, lớp, khối) với số HS có ĐTB, ĐTB nhóm, tỉ lệ dưới 5 và phổ điểm.
-function StatsTable({ title, rows, onRow }: { title: string; rows: ScoreStatGroupDto[]; onRow?: (row: ScoreStatGroupDto) => void }) {
+function StatsTable({ id, title, rows, onRow }: { id?: string; title: string; rows: ScoreStatGroupDto[]; onRow?: (row: ScoreStatGroupDto) => void }) {
   if (rows.length === 0) return null;
   return (
-    <section className="space-y-2" aria-label={title}>
+    <section id={id} className="space-y-2" aria-label={title}>
       <h3 className="font-semibold">{title}</h3>
       <Table stickyFirstColumn>
         <thead className="border-b border-border">
@@ -65,16 +66,16 @@ function StatsTable({ title, rows, onRow }: { title: string; rows: ScoreStatGrou
                   r.label
                 )}
               </td>
-              <td className="px-2 py-1.5 text-right">
+              <td className="whitespace-nowrap px-2 py-1.5 text-right">
                 {r.averaged}
                 {r.provisional > 0 && <span className="ml-1 text-xs text-muted">({r.provisional} tạm tính)</span>}
               </td>
-              <td className="px-2 py-1.5 text-right">{r.mean === null ? "–" : formatScore(r.mean)}</td>
-              <td className="px-2 py-1.5 text-right">
+              <td className="whitespace-nowrap px-2 py-1.5 text-right">{r.mean === null ? "–" : formatScore(r.mean)}</td>
+              <td className="whitespace-nowrap px-2 py-1.5 text-right">
                 {r.below5} <span className="text-xs text-muted">({pct(r.below5, r.averaged)})</span>
               </td>
               {r.buckets.map((n, i) => (
-                <td key={SCORE_BUCKETS[i]!.label} className="px-2 py-1.5 text-right">
+                <td key={SCORE_BUCKETS[i]!.label} className="whitespace-nowrap px-2 py-1.5 text-right">
                   {n} <span className="text-xs text-muted">({pct(n, r.averaged)})</span>
                 </td>
               ))}
@@ -112,7 +113,7 @@ export function PrincipalScoreStats() {
     }
   }
 
-  if (ctx.error) return <p className={errorClass}>{ctx.error}</p>;
+  if (ctx.error) return <ErrorState message={ctx.error} onRetry={ctx.reload} />;
   if (!ctx.data) return <Skeleton />;
   if (!ctx.data.schoolYearId) return <EmptyState>Chưa có năm học hiện hành.</EmptyState>;
 
@@ -149,14 +150,16 @@ export function PrincipalScoreStats() {
       <p className="max-w-3xl text-sm text-muted">
         Thống kê chỉ dùng điểm đã công bố, tính theo ĐTB môn học kỳ của từng học sinh. Bấm vào một dòng để xem chi tiết.
       </p>
-      {(error ?? stats.error) && <p className={errorClass}>{error ?? stats.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {stats.error && <ErrorState message={stats.error} onRetry={stats.reload} />}
 
       {stats.data &&
         (stats.data.byClassSubject.length === 0 ? (
           <EmptyState>Chưa có điểm nào được công bố trong học kỳ này.</EmptyState>
         ) : (
           <div className="space-y-6">
-            <StatsTable title="Theo khối" rows={stats.data.byGrade} />
+            <ScoreDistribution groups={stats.data.byGrade} tableId="thong-ke-theo-khoi" />
+            <StatsTable id="thong-ke-theo-khoi" title="Theo khối" rows={stats.data.byGrade} />
             <StatsTable title="Theo môn trong từng khối" rows={stats.data.bySubject} />
             <StatsTable title="Theo lớp (gộp mọi môn)" rows={stats.data.byClass} onRow={(r) => r.classId && openClass(r.classId)} />
             <StatsTable
@@ -167,7 +170,7 @@ export function PrincipalScoreStats() {
           </div>
         ))}
 
-      {gradebook.error && <p className={errorClass}>{gradebook.error}</p>}
+      {gradebook.error && <ErrorState message={gradebook.error} onRetry={gradebook.reload} />}
       {gradebookKey && gradebook.data && (
         <section className="space-y-2 rounded-xl border border-border p-3" aria-label="Sổ điểm lớp – môn">
           <div className="flex flex-wrap gap-2">
@@ -186,7 +189,7 @@ export function PrincipalScoreStats() {
         </section>
       )}
 
-      {summary.error && <p className={errorClass}>{summary.error}</p>}
+      {summary.error && <ErrorState message={summary.error} onRetry={summary.reload} />}
       {classId && summary.data && (
         <section className="space-y-2 rounded-xl border border-border p-3" aria-label="Bảng điểm lớp">
           <div className="flex flex-wrap gap-2">
@@ -206,7 +209,7 @@ export function PrincipalScoreStats() {
           <Button variant="secondary" size="sm" onClick={() => setStudentId("")}>
             Đóng chi tiết học sinh
           </Button>
-          {report.error && <p className={errorClass}>{report.error}</p>}
+          {report.error && <ErrorState message={report.error} onRetry={report.reload} />}
           {report.data && <StudentReportView report={report.data} />}
         </section>
       )}
