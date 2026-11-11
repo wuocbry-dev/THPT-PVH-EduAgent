@@ -128,8 +128,23 @@ describe('cổng theo vai trò (@pvh/shared)', () => {
     for (const item of nav) {
       expect(!item.permissions || item.permissions.some((p) => ROLE_PERMISSIONS.ADMIN.includes(p)), item.slug).toBe(true);
     }
-    // Cổng khác không khai nhóm: menu phẳng như cũ.
-    for (const portal of PORTALS.filter((p) => p !== 'admin')) expect(PORTAL_INFO[portal].nav.every((n) => !n.group)).toBe(true);
+    // Cổng khác (trừ giáo viên, bước 31) không khai nhóm: menu phẳng như cũ.
+    for (const portal of PORTALS.filter((p) => p !== 'admin' && p !== 'giao-vien')) {
+      expect(PORTAL_INFO[portal].nav.every((n) => !n.group)).toBe(true);
+    }
+  });
+
+  it('menu giáo viên (bước 31): tên rõ, chia nhóm liền khối, "Lớp chủ nhiệm" chỉ hiện với giáo viên chủ nhiệm', () => {
+    const nav = PORTAL_INFO['giao-vien'].nav;
+    const label = (slug: string) => nav.find((n) => n.slug === slug)?.label;
+    // Ba mục dễ nhầm trước đây: giữ nguyên route, đặt lại tên.
+    expect(label('lop-toi-day')).toBe('Phân công của tôi');
+    expect(label('so-diem')).toBe('Sổ điểm');
+    expect(label('lop-chu-nhiem')).toBe('Lớp chủ nhiệm');
+    expect(nav.filter((n) => n.homeroomOnly).map((n) => n.slug)).toEqual(['lop-chu-nhiem']);
+    const groups = nav.map((n) => n.group).filter((g, i, all) => g !== all[i - 1]);
+    expect(new Set(groups).size).toBe(groups.length);
+    expect(nav[0]).toMatchObject({ slug: '', label: 'Tổng quan' });
   });
 
   it('mọi mục trong menu và trang chung đều có trang tương ứng trong apps/web/src/app (không menu trỏ vào 404)', () => {

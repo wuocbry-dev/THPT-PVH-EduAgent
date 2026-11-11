@@ -6,11 +6,10 @@ import { useState } from "react";
 import { reissueActivationCode, SlipSheet } from "@/features/roster";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { getMyAcademicClient, listClassStudents } from "../api/academic-api";
-import { Skeleton, Table, useConfirm } from "@/shared/ui";
+import { Button, buttonStyles, EmptyState, errorClass, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
 
-const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm disabled:opacity-50";
+const smallButton = buttonStyles({ variant: "secondary", size: "sm" });
 const STATUS: Record<ClassStudentDto["status"], string> = { ACTIVE: "Đã kích hoạt", PENDING: "Chờ kích hoạt", LOCKED: "Đang bị khoá" };
 const loadStudents = (classId: string) => (classId ? listClassStudents(classId) : Promise.resolve(null));
 
@@ -44,7 +43,12 @@ export function HomeroomClass() {
   if (me.error) return <p className={errorClass}>{me.error}</p>;
   if (!me.data) return <Skeleton />;
   const classes = me.data.homeroomClasses;
-  if (classes.length === 0) return <p className="text-sm text-muted">Bạn không chủ nhiệm lớp nào trong năm học hiện hành.</p>;
+  if (classes.length === 0)
+    return (
+      <EmptyState title="Bạn không chủ nhiệm lớp nào trong năm học hiện hành">
+        Trang này dành cho giáo viên chủ nhiệm. Nếu bạn vừa được phân công chủ nhiệm, hãy liên hệ quản trị để cập nhật lớp.
+      </EmptyState>
+    );
   const list = students.data ?? [];
   const pending = list.filter((s) => s.status === "PENDING").length;
   const never = list.filter((s) => s.status === "ACTIVE" && !s.lastLoginAt).length;
@@ -55,20 +59,17 @@ export function HomeroomClass() {
         {classes.length > 1 && (
           <label className="space-y-1 text-sm">
             <span>Lớp</span>
-            <select value={classId} onChange={(e) => (setSelected(e.target.value), setSlips([]))} className={`${inputClass} w-auto`}>
+            <Select value={classId} onChange={(e) => (setSelected(e.target.value), setSlips([]))} className="w-auto">
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         <Link href="/giao-vien/thong-bao" className={smallButton}>
           Gửi thông báo cho lớp
-        </Link>
-        <Link href="/giao-vien/so-diem" className={smallButton}>
-          Bảng điểm lớp
         </Link>
       </div>
 
@@ -100,9 +101,9 @@ export function HomeroomClass() {
                   <td className={`whitespace-nowrap px-2 py-1.5 ${s.status === "ACTIVE" ? "" : "text-warning"}`}>{STATUS[s.status]}</td>
                   <td className="whitespace-nowrap px-2 py-1.5">{s.lastLoginAt ? formatDateTime(s.lastLoginAt) : <span className="text-muted">chưa có</span>}</td>
                   <td className="px-2 py-1.5">
-                    <button type="button" className={`${smallButton} whitespace-nowrap`} disabled={busy === s.userId || s.status === "LOCKED"} onClick={() => void reissue(s)}>
+                    <Button variant="secondary" size="sm" className="whitespace-nowrap" disabled={busy === s.userId || s.status === "LOCKED"} onClick={() => void reissue(s)}>
                       Cấp lại mã
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -115,9 +116,9 @@ export function HomeroomClass() {
         <section className="space-y-2" aria-label="Phiếu tài khoản vừa cấp">
           <div className="flex flex-wrap items-center gap-3 print:hidden">
             <p className="text-sm">Mã kích hoạt chỉ hiện một lần: hãy in phiếu và phát cho học sinh ngay.</p>
-            <button type="button" className={smallButton} onClick={() => window.print()}>
+            <Button variant="secondary" size="sm" onClick={() => window.print()}>
               In phiếu
-            </button>
+            </Button>
           </div>
           <SlipSheet slips={slips} />
         </section>

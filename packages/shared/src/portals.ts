@@ -13,6 +13,9 @@ export interface PortalNavItem {
   permissions?: readonly Permission[];
   // Tiêu đề nhóm: menu hiện tiêu đề nhỏ mỗi khi nhóm đổi so với mục trước. Cổng không khai nhóm thì menu phẳng như cũ.
   group?: string;
+  // Chỉ hiện với giáo viên đang chủ nhiệm ít nhất một lớp (giáo viên chủ nhiệm không phải vai trò). Chỉ là ẩn giao
+  // diện: vào thẳng đường dẫn vẫn mở được trang (hiện trạng thái rỗng), API vẫn kiểm tra quyền như cũ.
+  homeroomOnly?: boolean;
 }
 
 export interface PortalInfo {
@@ -98,19 +101,21 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
     name: 'Giáo viên',
     roles: ['TEACHER'],
     nav: [
+      // Bước 31 (người dùng chọn phương án A): ba mục dễ nhầm được đặt lại tên và tách rõ; route giữ nguyên.
+      // "Phân công của tôi" = lớp–môn được dạy; "Sổ điểm" = điểm lớp mình dạy; "Lớp chủ nhiệm" = danh sách + bảng điểm lớp CN.
       { slug: '', label: 'Tổng quan' },
-      { slug: 'lop-toi-day', label: 'Lớp tôi dạy' },
-      { slug: 'thoi-khoa-bieu', label: 'Thời khoá biểu' },
-      { slug: 'nhap-diem', label: 'Nhập điểm', permissions: ['score:enter'] },
-      { slug: 'so-diem', label: 'Sổ điểm và lớp chủ nhiệm', permissions: ['score:enter'] },
-      { slug: 'lop-chu-nhiem', label: 'Lớp chủ nhiệm' },
-      { slug: 'thong-bao', label: 'Thông báo' },
-      { slug: 'bai-viet', label: 'Bài viết của tôi', permissions: ['post:create'] },
-      { slug: 'cong-viec', label: 'Việc của tôi', permissions: ['task:read:own', 'task:read:all'] },
-      { slug: 'tai-lieu-cua-toi', label: 'Tài liệu tôi gửi', permissions: ['library:submit'] },
-      { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:create', 'quiz:manage'] },
-      { slug: 'tu-sach', label: 'Tủ sách của tôi' },
-      { slug: 'tro-ly-ai', label: 'Trợ lý AI' },
+      { slug: 'thoi-khoa-bieu', label: 'Thời khoá biểu', group: 'Giảng dạy' },
+      { slug: 'lop-toi-day', label: 'Phân công của tôi', group: 'Giảng dạy' },
+      { slug: 'nhap-diem', label: 'Nhập điểm', permissions: ['score:enter'], group: 'Giảng dạy' },
+      { slug: 'so-diem', label: 'Sổ điểm', permissions: ['score:enter'], group: 'Giảng dạy' },
+      { slug: 'lop-chu-nhiem', label: 'Lớp chủ nhiệm', group: 'Chủ nhiệm', homeroomOnly: true },
+      { slug: 'thong-bao', label: 'Thông báo', group: 'Trao đổi' },
+      { slug: 'bai-viet', label: 'Bài viết của tôi', permissions: ['post:create'], group: 'Trao đổi' },
+      { slug: 'cong-viec', label: 'Việc của tôi', permissions: ['task:read:own', 'task:read:all'], group: 'Trao đổi' },
+      { slug: 'tai-lieu-cua-toi', label: 'Tài liệu tôi gửi', permissions: ['library:submit'], group: 'Học liệu' },
+      { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:create', 'quiz:manage'], group: 'Học liệu' },
+      { slug: 'tu-sach', label: 'Tủ sách của tôi', group: 'Học liệu' },
+      { slug: 'tro-ly-ai', label: 'Trợ lý AI', group: 'Trợ lý' },
     ],
   },
   'hoc-sinh': {

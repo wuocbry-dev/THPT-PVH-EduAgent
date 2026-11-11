@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { TeacherGradebook } from "@/features/scores";
+import { PageHeader } from "@/shared/ui";
 
-export const metadata: Metadata = { title: "Sổ điểm và lớp chủ nhiệm" };
+export const metadata: Metadata = { title: "Sổ điểm" };
 
 export default function TeacherGradebookPage() {
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Sổ điểm và lớp chủ nhiệm</h1>
-      <p className="max-w-3xl text-sm text-muted">Xem điểm và điểm trung bình các lớp–môn bạn dạy, bảng điểm lớp chủ nhiệm (chỉ điểm đã công bố) và đề nghị điều chỉnh điểm đã khoá.</p>
+    <div className="space-y-6">
+      <PageHeader
+        title="Sổ điểm"
+        description="Điểm và điểm trung bình các lớp–môn bạn dạy, đề nghị điều chỉnh điểm đã khoá. Bảng điểm lớp chủ nhiệm nằm ở trang Lớp chủ nhiệm."
+      />
       <TeacherGradebook />
     </div>
   );

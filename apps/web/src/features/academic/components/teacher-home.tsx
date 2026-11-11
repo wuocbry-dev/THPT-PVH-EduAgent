@@ -6,7 +6,6 @@ const SHORTCUTS = [
   ["/giao-vien/thoi-khoa-bieu", "Thời khoá biểu của tôi"],
   ["/giao-vien/nhap-diem", "Nhập điểm"],
   ["/giao-vien/so-diem", "Sổ điểm"],
-  ["/giao-vien/lop-chu-nhiem", "Lớp chủ nhiệm"],
   ["/giao-vien/thong-bao", "Thông báo"],
 ] as const;
 
@@ -28,7 +27,7 @@ export async function TeacherHome() {
         ) : (
           <ul className="grid gap-3 sm:grid-cols-3">
             {me.homeroomClasses.map((c) => (
-              <li key={c.id} className="rounded-2xl bg-surface border border-border p-4">
+              <li key={c.id} className="rounded-2xl border border-border bg-surface p-4 shadow-(--shadow-card)">
                 <p className="text-2xl font-bold">{c.name}</p>
                 <p className="text-sm text-muted">{c.studentCount} học sinh</p>
               </li>
@@ -39,9 +38,12 @@ export async function TeacherHome() {
       <section className="space-y-2" aria-label="Lối tắt">
         <h2 className="text-lg font-semibold">Lối tắt</h2>
         <ul className="grid gap-3 sm:grid-cols-3">
-          {SHORTCUTS.map(([href, label]) => (
+          {[...SHORTCUTS, ...(me.homeroomClasses.length > 0 ? ([["/giao-vien/lop-chu-nhiem", "Lớp chủ nhiệm"]] as const) : [])].map(([href, label]) => (
             <li key={href}>
-              <Link href={href} className="block rounded-2xl border border-border p-4 font-medium hover:bg-primary-soft">
+              <Link
+                href={href}
+                className="block rounded-2xl border border-border bg-surface p-4 font-medium shadow-(--shadow-card) transition-[border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-primary-soft-border focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+              >
                 {label}
               </Link>
             </li>
