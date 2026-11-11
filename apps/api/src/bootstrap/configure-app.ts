@@ -61,15 +61,9 @@ export function configureApp(app: NestExpressApplication, { accessLog = true } =
       res.on('finish', () => {
         const ms = Number(process.hrtime.bigint() - start) / 1e6;
         const user = (req as Request & { user?: { id?: string } }).user?.id;
-        logger.log({
-          message: 'request',
-          method: req.method,
-          path: req.originalUrl.split('?')[0],
-          status: res.statusCode,
-          ms: Math.round(ms),
-          ip: req.ip,
-          userId: user,
-        });
+        // Một dòng mỗi request (không in query string vì có thể chứa token/mã).
+        const path = req.originalUrl.split('?')[0];
+        logger.log(`${req.method} ${path} ${res.statusCode} ${Math.round(ms)}ms ip=${req.ip ?? '-'}${user ? ` user=${user}` : ''}`);
       });
       next();
     });
