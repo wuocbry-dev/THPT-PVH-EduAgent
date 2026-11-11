@@ -23,12 +23,13 @@ export function LogoutButton() {
 
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => setAsking(true)} className="justify-start">
+      <Button variant="ghost" size="sm" onClick={() => setAsking(true)} className="h-9">
         <LogOut className="size-4" aria-hidden />
         Đăng xuất
       </Button>
       <Dialog
         open={asking}
+        size="sm"
         onClose={() => !pending && setAsking(false)}
         title="Đăng xuất khỏi hệ thống?"
         description="Bạn sẽ cần đăng nhập lại để tiếp tục làm việc."

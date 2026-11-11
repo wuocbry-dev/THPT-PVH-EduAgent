@@ -1,32 +1,37 @@
-import { PORTAL_INFO, ROLE_NAMES, type Portal } from "@pvh/shared";
+import { ROLE_NAMES, type Portal } from "@pvh/shared";
 import { CircleUserRound } from "lucide-react";
 import Link from "next/link";
 import { ThemeToggle } from "@/shared/ui";
 import { getCurrentUser } from "../api/get-current-user";
+import { accountHref } from "./account-info";
 import { LogoutButton } from "./logout-button";
 import { Avatar } from "./user-avatar";
 
-// Đáy thanh bên: người đang đăng nhập, Tài khoản, nút gạt theme, Đăng xuất. Đọc phiên đăng nhập nên đặt trong <Suspense>.
+// Đáy thanh bên: người đang đăng nhập, nút gạt theme, Tài khoản (học sinh: Hồ sơ), Đăng xuất (có hộp xác nhận).
+// Đọc phiên đăng nhập nên đặt trong <Suspense>.
 export async function UserMenu({ portal }: { portal: Portal }) {
   const user = await getCurrentUser();
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-3">
+      <Link
+        href={accountHref(portal)}
+        className="flex items-center gap-3 rounded-xl p-1.5 transition-colors duration-150 hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+      >
         <Avatar name={user.fullName} />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{user.fullName}</p>
-          <p className="truncate text-xs text-muted">{user.roles.map((r) => ROLE_NAMES[r]).join(", ")}</p>
-        </div>
-      </div>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium text-foreground">{user.fullName}</span>
+          <span className="block truncate text-xs text-muted">{user.roles.map((r) => ROLE_NAMES[r]).join(", ")}</span>
+        </span>
+      </Link>
       <ThemeToggle className="w-full justify-between" />
-      <div className="flex flex-col gap-0.5">
+      <div className="grid grid-cols-2 gap-1">
         <Link
-          href={`${PORTAL_INFO[portal].path}/tai-khoan`}
-          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          href={accountHref(portal)}
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl text-sm font-medium text-primary transition-colors duration-150 hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         >
           <CircleUserRound className="size-4" aria-hidden />
-          Tài khoản
+          {portal === "hoc-sinh" ? "Hồ sơ" : "Tài khoản"}
         </Link>
         <LogoutButton />
       </div>
@@ -38,7 +43,11 @@ export async function UserMenu({ portal }: { portal: Portal }) {
 export async function UserAvatarLink({ portal }: { portal: Portal }) {
   const user = await getCurrentUser();
   return (
-    <Link href={`${PORTAL_INFO[portal].path}/tai-khoan`} aria-label={`Tài khoản: ${user.fullName}`} className="rounded-full focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none">
+    <Link
+      href={accountHref(portal)}
+      aria-label={`Tài khoản: ${user.fullName}`}
+      className="block rounded-full focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+    >
       <Avatar name={user.fullName} className="size-8 text-xs" />
     </Link>
   );
