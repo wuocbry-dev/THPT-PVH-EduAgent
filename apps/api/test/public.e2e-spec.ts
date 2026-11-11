@@ -15,6 +15,7 @@ import { resetLimits } from './reset-limits.js';
 
 const PASSWORD = 'Pvh@2026';
 const EDITOR = 'bientap@pvh.edu.vn';
+const ADMIN = 'admin@pvh.edu.vn';
 const TEACHER = 'gv.toan@pvh.edu.vn';
 const SECRET = 'bi-mat-revalidate-test-0123456789';
 
@@ -251,6 +252,35 @@ describe('Website công khai & liên hệ (F01–F07, e2e)', () => {
         kind: 'VIDEO',
       });
       expect(after.body.some((g: { url: string }) => g.url === draftVideo)).toBe(false);
+    });
+
+    it('ảnh banner trang chủ: chỉ nhận ảnh của bài đã đăng, API công khai trả URL (không lộ mã media)', async () => {
+      const editor = await loginAs(EDITOR);
+      const admin = await loginAs(ADMIN);
+      const live = (await uploadMedia(app, editor, PNG, 'image/png')).body as { id: string; url: string };
+      const draft = (await uploadMedia(app, editor, PNG, 'image/png')).body as { id: string; url: string };
+      await createPost(editor, 'banner', 'PUBLISHED', { thumbnailUrl: live.url });
+      await createPost(editor, 'banner nháp', 'DRAFT', { thumbnailUrl: draft.url });
+
+      // Thư viện ảnh trả mã media để trang Cấu hình chọn được.
+      const gallery = await http().get('/public/gallery').expect(200);
+      expect(gallery.body.find((g: { url: string }) => g.url === live.url)).toMatchObject({ mediaId: live.id });
+
+      try {
+        await admin.patch('/settings').send({ 'site.hero_media_id': draft.id }).expect(400);
+        await admin.patch('/settings').send({ 'site.hero_media_id': 'khong-phai-so' }).expect(400);
+        await admin.patch('/settings').send({ 'site.hero_media_id': '999999999999' }).expect(400);
+        // Biên tập viên không có setting:manage.
+        await editor.patch('/settings').send({ 'site.hero_media_id': live.id }).expect(403);
+
+        await admin.patch('/settings').send({ 'site.hero_media_id': live.id }).expect(200);
+        const pub = (await http().get('/public/settings').expect(200)).body;
+        expect(pub['site.hero_image_url']).toBe(live.url);
+        expect(pub).not.toHaveProperty('site.hero_media_id');
+      } finally {
+        await admin.patch('/settings').send({ 'site.hero_media_id': '' });
+      }
+      expect((await http().get('/public/settings').expect(200)).body).not.toHaveProperty('site.hero_image_url');
     });
   });
 

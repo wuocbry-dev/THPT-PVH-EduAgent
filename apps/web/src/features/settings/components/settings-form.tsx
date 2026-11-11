@@ -4,37 +4,50 @@ import type { AuthMeDto, SettingDto, SettingKey, UpdateSettingsRequest } from "@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/shared/lib/api-client";
 import { formatDateTime } from "@/shared/lib/format";
-import { buttonClass, errorClass, inputClass } from "@/shared/ui/form-styles";
+import { Alert, Button, DataState, FormActions, Input, Section, Select, useToast } from "@/shared/ui";
 import { getSettings, updateSettings } from "../api/settings-api";
-import { FormActions, Skeleton } from "@/shared/ui";
+import { HeroImagePicker } from "./hero-image-picker";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+// Nhóm khoá theo tiền tố để trang dài dễ dò (thứ tự nhóm = thứ tự hiện).
+const GROUPS: { title: string; description?: string; match: (key: string) => boolean }[] = [
+  { title: "Thông tin trường", description: "Hiển thị ở đầu trang, chân trang và trang Liên hệ.", match: (k) => k.startsWith("school.") },
+  { title: "Trang chủ công khai", match: (k) => k.startsWith("site.") },
+  { title: "Báo cáo và nhắc việc", match: (k) => k.startsWith("report.") || k.startsWith("reminder.") },
+  { title: "Telegram", match: (k) => k.startsWith("telegram.") },
+  { title: "Ngưỡng giám sát", description: "Khi chạm ngưỡng, quản trị nhận cảnh báo.", match: (k) => k.startsWith("monitor.") },
+  { title: "Trợ lý AI", match: (k) => k.startsWith("agent.") },
+  { title: "Giảng dạy và điểm", match: () => true },
+];
 
 // F17 – cấu hình hệ thống. Ban giám hiệu xem được; chỉ ADMIN (setting:manage) sửa được.
 // Không đặt required trên ô nhập: khóa chưa cấu hình được phép để trống (dùng mặc định), server kiểm tra giá trị.
 // Chỉ gửi những khóa đã thay đổi; ô để trống (khóa không bắt buộc) nghĩa là xóa cấu hình.
 export function SettingsForm() {
+  const toast = useToast();
   const [settings, setSettings] = useState<SettingDto[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
   // Đổi key để các ô nhập nạp lại giá trị mặc định sau khi lưu.
   const [version, setVersion] = useState(0);
 
-  useEffect(() => {
-    let current = true;
+  // Chỉ đặt state trong callback bất đồng bộ (gọi được từ effect); Thử lại thì xoá lỗi cũ trước.
+  function fetchAll() {
     Promise.all([getSettings(), api<AuthMeDto>("/auth/me")])
       .then(([list, me]) => {
-        if (!current) return;
         setSettings(list);
         setCanEdit(me.permissions.includes("setting:manage"));
       })
-      .catch((err) => current && setError(errorText(err)));
-    return () => {
-      current = false;
-    };
-  }, []);
+      .catch((err) => setLoadError(errorText(err)));
+  }
+  useEffect(fetchAll, []);
+  const retry = () => {
+    setLoadError(null);
+    fetchAll();
+  };
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -43,20 +56,19 @@ export function SettingsForm() {
     const changes: UpdateSettingsRequest = {};
     for (const s of settings) {
       if (s.input === "json") continue; // khung tiết chỉnh ở trang Thời khoá biểu
-      const value = String(form.get(s.key)).trim();
+      const value = String(form.get(s.key) ?? "").trim();
       if (value !== (s.value ?? "")) changes[s.key as SettingKey] = value;
     }
     setError(null);
-    setSaved(false);
     if (Object.keys(changes).length === 0) {
-      setError("Chưa có thay đổi nào để lưu");
+      setError("Chưa có thay đổi nào để lưu.");
       return;
     }
     setPending(true);
     try {
       setSettings(await updateSettings(changes));
       setVersion((v) => v + 1);
-      setSaved(true);
+      toast.success("Đã lưu cấu hình.");
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -64,56 +76,75 @@ export function SettingsForm() {
     }
   }
 
-  if (!settings) return error ? <p className={errorClass}>{error}</p> : <Skeleton />;
+  const visible = settings?.filter((s) => s.input !== "json") ?? [];
+  const used = new Set<string>();
+  const groups = GROUPS.map((g) => {
+    const items = visible.filter((s) => !used.has(s.key) && g.match(s.key));
+    items.forEach((s) => used.add(s.key));
+    return { ...g, items };
+  }).filter((g) => g.items.length > 0);
 
   return (
-    <form key={version} onSubmit={onSubmit} className="max-w-2xl space-y-5">
-      {!canEdit && (
-        <p className="rounded-xl border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
-          Bạn chỉ có quyền xem. Chỉ quản trị hệ thống mới sửa được cấu hình.
-        </p>
-      )}
-      {settings.filter((s) => s.input !== "json").map((s) => (
-        <label key={s.key} className="block space-y-1 text-sm">
-          <span className="font-medium">{s.label}</span>
-          {s.input === "toggle" ? (
-            <select name={s.key} defaultValue={s.value ?? s.defaultValue} disabled={!canEdit} className={`${inputClass} disabled:opacity-70`}>
-              <option value="true">Bật</option>
-              <option value="false">Tắt</option>
-            </select>
-          ) : (
-            <input
-              name={s.key}
-              type={s.input}
-              defaultValue={s.value ?? ""}
-              placeholder={s.defaultValue ? `Mặc định: ${s.defaultValue}` : "Chưa cấu hình"}
-              disabled={!canEdit}
-              min={s.input === "number" ? 1 : undefined}
-              max={s.input === "number" ? 168 : undefined}
-              className={`${inputClass} disabled:opacity-70`}
-            />
-          )}
-          <span className="block text-xs text-muted">{s.description}</span>
-          {s.updatedAt && (
-            <span className="block text-xs text-muted">
-              Sửa lần cuối {formatDateTime(s.updatedAt)}
-              {s.updatedByName ? ` bởi ${s.updatedByName}` : ""}
-            </span>
-          )}
-        </label>
-      ))}
-      <p className="text-xs text-muted">API key, token và các bí mật khác không lưu ở đây mà nằm trong file .env của máy chủ.</p>
-      {error && <p className={errorClass}>{error}</p>}
-      {canEdit ? (
-        <FormActions>
-          <button type="submit" disabled={pending} className={`${buttonClass} w-auto`}>
-            Lưu cấu hình
-          </button>
-          {saved && <p className="text-sm text-success" role="status">Đã lưu cấu hình.</p>}
-        </FormActions>
-      ) : (
-        saved && <p className="text-sm text-success">Đã lưu cấu hình.</p>
-      )}
-    </form>
+    <DataState loading={!settings} error={loadError} onRetry={retry} hasData={!!settings}>
+      <form key={version} onSubmit={onSubmit} className="max-w-3xl space-y-8">
+        {!canEdit && <Alert tone="info">Bạn chỉ có quyền xem. Chỉ quản trị hệ thống mới sửa được cấu hình.</Alert>}
+        {groups.map((g) => (
+          <Section key={g.title} title={g.title} description={g.description}>
+            <div className="space-y-5">
+              {g.items.map((s) => {
+                const id = `cau-hinh-${s.key.replaceAll(".", "-")}`;
+                const hintId = `${id}-goi-y`;
+                return (
+                  <div key={s.key} className="space-y-1.5">
+                    <label htmlFor={s.input === "media" ? undefined : id} className="block text-sm font-medium">
+                      {s.label}
+                    </label>
+                    {s.input === "media" ? (
+                      <HeroImagePicker name={s.key} value={s.value ?? ""} disabled={!canEdit} describedBy={hintId} />
+                    ) : s.input === "toggle" ? (
+                      <Select id={id} name={s.key} defaultValue={s.value ?? s.defaultValue} disabled={!canEdit} aria-describedby={hintId} className="sm:w-48">
+                        <option value="true">Bật</option>
+                        <option value="false">Tắt</option>
+                      </Select>
+                    ) : (
+                      <Input
+                        id={id}
+                        name={s.key}
+                        type={s.input}
+                        defaultValue={s.value ?? ""}
+                        placeholder={s.defaultValue ? `Mặc định: ${s.defaultValue}` : "Chưa cấu hình"}
+                        disabled={!canEdit}
+                        min={s.input === "number" ? 1 : undefined}
+                        max={s.input === "number" ? 168 : undefined}
+                        aria-describedby={hintId}
+                        className={s.input === "number" || s.input === "time" ? "sm:w-48" : undefined}
+                      />
+                    )}
+                    <p id={hintId} className="text-sm text-muted">
+                      {s.description}
+                      {s.updatedAt && (
+                        <span className="mt-0.5 block text-xs">
+                          Sửa lần cuối {formatDateTime(s.updatedAt)}
+                          {s.updatedByName ? ` bởi ${s.updatedByName}` : ""}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        ))}
+        <p className="text-sm text-muted">API key, token và các bí mật khác không lưu ở đây mà nằm trong file .env của máy chủ.</p>
+        {error && <Alert tone="danger">{error}</Alert>}
+        {canEdit && (
+          <FormActions>
+            <Button type="submit" loading={pending}>
+              Lưu cấu hình
+            </Button>
+          </FormActions>
+        )}
+      </form>
+    </DataState>
   );
 }

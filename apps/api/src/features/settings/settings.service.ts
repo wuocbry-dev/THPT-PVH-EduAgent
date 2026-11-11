@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   SETTING_KEYS,
   SETTING_META,
@@ -11,6 +11,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { RevalidateService } from '../../infrastructure/revalidate/revalidate.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { findPublishedImage } from '../public-site/published-image.js';
 import type { UpdateSettingsInput } from './dto/settings.dto.js';
 
 // F17 – cấu hình hệ thống (bảng system_settings). Xem: system:read (ADMIN, BGH); sửa: chỉ setting:manage (ADMIN).
@@ -35,6 +36,11 @@ export class SettingsService {
     ip?: string,
   ): Promise<SettingDto[]> {
     assertPermission(user, 'setting:manage');
+    // Ảnh banner trang chủ: chỉ nhận ảnh đã công khai trong một bài đã đăng (không lộ ảnh của bài nháp).
+    const hero = input['site.hero_media_id'];
+    if (hero && !(await findPublishedImage(this.prisma, hero))) {
+      throw new BadRequestException('Ảnh banner phải là ảnh nằm trong một bài đã đăng. Hãy chọn ảnh khác trong danh sách.');
+    }
     const current = new Map(
       (
         await this.prisma.systemSetting.findMany({

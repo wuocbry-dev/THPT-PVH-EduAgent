@@ -49,6 +49,7 @@ export const SETTING_KEYS = [
   'school.phone',
   'school.email',
   'school.map_url',
+  'site.hero_media_id',
   'report.daily_time',
   'reminder.hours_before',
   'telegram.review_notify',
@@ -80,7 +81,8 @@ export interface SettingMeta {
   optional: boolean;
   // Kiểu ô nhập trên giao diện.
   // toggle = công tắc bật/tắt, giá trị lưu là 'true' hoặc 'false'.
-  input: 'text' | 'tel' | 'email' | 'url' | 'time' | 'number' | 'toggle' | 'json';
+  // media = chọn một ảnh trong thư viện ảnh của các bài đã đăng (lưu mã media).
+  input: 'text' | 'tel' | 'email' | 'url' | 'time' | 'number' | 'toggle' | 'json' | 'media';
 }
 
 export const SETTING_META: Record<SettingKey, SettingMeta> = {
@@ -118,6 +120,14 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     defaultValue: '',
     optional: true,
     input: 'url',
+  },
+  'site.hero_media_id': {
+    label: 'Ảnh banner trang chủ',
+    description:
+      'Chọn một ảnh trong các bài đã đăng. Để trống thì trang chủ dùng ảnh đại diện của tin mới nhất. Ảnh của bài bị gỡ sẽ tự thôi hiển thị.',
+    defaultValue: '',
+    optional: true,
+    input: 'media',
   },
   'report.daily_time': {
     label: 'Giờ gửi báo cáo ngày',

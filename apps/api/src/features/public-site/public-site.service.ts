@@ -17,6 +17,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { LocalStorageService } from '../../infrastructure/storage/local-storage.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import type { ListPublicPostsQuery } from './dto/public.dto.js';
+import { findPublishedImage } from './published-image.js';
 
 const WITH_RELATIONS = {
   author: { select: { fullName: true } },
@@ -163,9 +164,16 @@ export class PublicSiteService {
   // Chỉ các khóa trong danh sách cho phép; khóa khác của system_settings không bao giờ ra công khai.
   async settings(): Promise<PublicSettingsDto> {
     const rows = await this.prisma.systemSetting.findMany({
-      where: { key: { in: [...PUBLIC_SETTING_KEYS] } },
+      where: { key: { in: [...PUBLIC_SETTING_KEYS, 'site.hero_media_id'] } },
     });
-    return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    const out: PublicSettingsDto = Object.fromEntries(
+      rows.filter((r) => r.key !== 'site.hero_media_id').map((r) => [r.key, r.value]),
+    );
+    // Ảnh banner: chỉ trả URL (không lộ mã media) khi ảnh còn nằm trong một bài đã đăng.
+    const hero = rows.find((r) => r.key === 'site.hero_media_id')?.value;
+    const image = hero ? await findPublishedImage(this.prisma, hero) : null;
+    if (image) out['site.hero_image_url'] = image.url;
+    return out;
   }
 
   // Ảnh/video đại diện và chèn trong các bài đã đăng (media của bài nháp không lộ ra). Chỉ trả file của hệ thống
@@ -191,13 +199,13 @@ export class PublicSiteService {
     if (firstPostOfKey.size === 0) return [];
     const rows = await this.prisma.media.findMany({
       where: { storageKey: { in: [...firstPostOfKey.keys()] }, status: 'READY', kind: { in: ['IMAGE', 'VIDEO'] } },
-      select: { storageKey: true, url: true, kind: true },
+      select: { id: true, storageKey: true, url: true, kind: true },
     });
     const byKey = new Map(rows.map((r) => [r.storageKey, r]));
     const items: GalleryItemDto[] = [];
     for (const [key, post] of firstPostOfKey) {
       const row = byKey.get(key);
-      if (row && row.kind !== 'DOCUMENT') items.push({ url: row.url, kind: row.kind, postSlug: post.slug, postTitle: post.title });
+      if (row && row.kind !== 'DOCUMENT') items.push({ mediaId: row.id.toString(), url: row.url, kind: row.kind, postSlug: post.slug, postTitle: post.title });
       if (items.length >= GALLERY_LIMIT) break;
     }
     return items;

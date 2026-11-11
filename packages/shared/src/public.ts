@@ -57,9 +57,13 @@ export const PUBLIC_SETTING_KEYS = [
   'school.map_url',
 ] as const;
 export type PublicSettingKey = (typeof PUBLIC_SETTING_KEYS)[number];
-export type PublicSettingsDto = Partial<Record<PublicSettingKey, string>>;
+// `site.hero_image_url`: URL ảnh banner trang chủ, API dựng từ khoá site.hero_media_id (không lộ mã media) và chỉ trả khi
+// ảnh còn nằm trong một bài đã đăng.
+export type PublicSettingsDto = Partial<Record<PublicSettingKey | 'site.hero_image_url', string>>;
 
 export interface GalleryItemDto {
+  // Mã media (string): trang Cấu hình dùng để chọn ảnh banner trang chủ.
+  mediaId: string;
   // URL đầy đủ (driver r2) hoặc đường dẫn tương đối so với địa chỉ API, vd. /media/files/<tên>.png (driver local)
   url: string;
   kind: 'IMAGE' | 'VIDEO';

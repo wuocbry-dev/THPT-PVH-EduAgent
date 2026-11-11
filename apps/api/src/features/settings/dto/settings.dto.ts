@@ -31,6 +31,8 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
       .max(500)
       .refine((v) => v.startsWith('https://'), 'Chỉ nhận liên kết https'),
   ),
+  // Mã media của ảnh banner trang chủ; service kiểm tra thêm: ảnh READY nằm trong một bài đã đăng.
+  'site.hero_media_id': optionalOr(z.string().trim().regex(/^\d{1,18}$/, 'Mã ảnh không hợp lệ')),
   'report.daily_time': z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ phải có dạng HH:mm, ví dụ 17:00'),
