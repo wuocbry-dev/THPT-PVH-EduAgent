@@ -7,7 +7,7 @@ export function FormActions({ children, className }: { children: ReactNode; clas
   return (
     <div
       className={cn(
-        "sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/90 px-3 py-2.5 shadow-(--shadow-card) backdrop-blur print:static print:hidden",
+        "sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-border bg-surface/95 px-3 py-2.5 shadow-(--shadow-raised) backdrop-blur print:static print:hidden",
         className,
       )}
     >

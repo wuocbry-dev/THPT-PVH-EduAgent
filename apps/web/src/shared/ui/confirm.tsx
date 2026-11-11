@@ -54,6 +54,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       <Dialog
         open={options !== null}
+        size="sm"
         onClose={() => settle(false)}
         title={options?.title ?? ""}
         description={options?.message}

@@ -20,10 +20,11 @@ interface ToastApi {
 const ToastContext = createContext<ToastApi | null>(null);
 const DURATION_MS = 5000;
 
+// Nền bề mặt + icon màu theo loại (không phủ cả khung màu): dễ đọc ở cả sáng và tối.
 const STYLE: Record<ToastTone, { className: string; Icon: typeof Info }> = {
-  success: { className: "border-success/30 bg-success-soft text-success", Icon: CircleCheck },
-  error: { className: "border-danger/30 bg-danger-soft text-danger", Icon: CircleAlert },
-  info: { className: "border-primary-soft-border bg-primary-soft text-primary", Icon: Info },
+  success: { className: "text-success", Icon: CircleCheck },
+  error: { className: "text-danger", Icon: CircleAlert },
+  info: { className: "text-primary", Icon: Info },
 };
 
 // Thông báo ngắn sau thao tác (lưu, xoá, gửi…). Lỗi của từng ô form vẫn hiện tại chỗ, không đưa vào đây.
@@ -56,15 +57,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={id}
               role={tone === "error" ? "alert" : "status"}
-              className={cn("pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-2xl border px-4 py-3 text-sm shadow-(--shadow-card)", className)}
+              className="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm text-foreground shadow-(--shadow-overlay)"
             >
-              <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <Icon className={cn("mt-0.5 size-4 shrink-0", className)} aria-hidden />
               <p className="flex-1 break-words">{message}</p>
               <button
                 type="button"
                 onClick={() => dismiss(id)}
                 aria-label="Đóng thông báo"
-                className="rounded-full p-0.5 hover:bg-current/10 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+                className="-m-1 grid size-7 place-items-center rounded-full text-muted hover:bg-primary-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
               >
                 <X className="size-3.5" aria-hidden />
               </button>

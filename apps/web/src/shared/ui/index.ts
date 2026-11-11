@@ -1,19 +1,27 @@
-// Bộ component giao diện dùng chung (bước 29). Quy ước bo: thẻ/khung/hộp thoại rounded-2xl, nút/ô nhập rounded-xl,
-// nhãn/chip/avatar rounded-full. Chỉ dùng token màu (globals.css), không viết cứng mã màu.
-export { Alert } from "./alert";
+// Bộ component giao diện dùng chung (hệ thiết kế bước 31). Quy ước bo: thẻ/khung/hộp thoại rounded-2xl, nút/ô nhập
+// rounded-xl, nhãn/chip/avatar rounded-full. Chỉ dùng token màu (globals.css), không viết cứng mã màu.
+// Bố cục trang trong cổng: <PageHeader> (một h1 + đường dẫn vị trí) → các <Section>; dữ liệu đi qua <DataState>
+// (đang tải / lỗi + Thử lại / rỗng có hướng dẫn); thao tác không hoàn tác được hỏi lại bằng useConfirm.
+export { ActionTile, type ActionTileTone } from "./action-tile";
+export { Alert, type AlertTone } from "./alert";
 export { Badge, type BadgeTone } from "./badge";
 export { Breadcrumbs, type Crumb } from "./breadcrumbs";
-export { Button, buttonStyles, type ButtonProps, type ButtonVariant } from "./button";
+export { Button, buttonStyles, type ButtonProps, type ButtonSize, type ButtonVariant } from "./button";
 export { Card, cardClass } from "./card";
-export { cn } from "./cn";
+export { cn, hasUtility } from "./cn";
 export { useConfirm, type ConfirmOptions } from "./confirm";
+export { DataState, ErrorState } from "./data-state";
 export { Dialog } from "./dialog";
 export { EmptyState } from "./empty-state";
+export { Checkbox, errorClass, fieldClass, Input, Select, Textarea } from "./field";
 export { FormActions } from "./form-actions";
-export { errorClass, fieldClass, Input, Select, Textarea } from "./field";
+export { Field, type FieldControlProps } from "./form-field";
+export { PageHeader } from "./page-header";
 export { PasswordInput } from "./password-input";
 export { AppProviders } from "./providers";
+export { Section } from "./section";
 export { Skeleton } from "./skeleton";
 export { Table } from "./table";
+export { Tabs, type TabItem } from "./tabs";
 export { ThemeToggle } from "./theme-toggle";
 export { useToast } from "./toast";

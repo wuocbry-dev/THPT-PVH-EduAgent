@@ -7,6 +7,12 @@ import { cn } from "./cn";
 // Hộp thoại dùng <dialog> gốc mở bằng showModal(): phần còn lại của trang thành inert (focus không ra ngoài được),
 // Esc đóng hộp, có aria-modal. Mở ra thì focus nút có data-autofocus (không có thì phần tử đầu tiên); đóng xong trả focus
 // về phần tử đã mở hộp.
+const SIZES = {
+  sm: "w-[min(26rem,calc(100vw-2rem))]",
+  md: "w-[min(32rem,calc(100vw-2rem))]",
+  lg: "w-[min(56rem,calc(100vw-2rem))]",
+} as const;
+
 export function Dialog({
   open,
   onClose,
@@ -14,6 +20,7 @@ export function Dialog({
   description,
   children,
   footer,
+  size = "md",
   className,
 }: {
   open: boolean;
@@ -22,6 +29,8 @@ export function Dialog({
   description?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
+  // sm: hộp xác nhận; md: biểu mẫu ngắn; lg: biểu mẫu/xem trước dài (phần thân tự cuộn, tiêu đề và nút đứng yên).
+  size?: "sm" | "md" | "lg";
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -65,32 +74,33 @@ export function Dialog({
         if (e.target === ref.current) onClose();
       }}
       className={cn(
-        "m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-border bg-surface p-0 text-foreground shadow-(--shadow-card) backdrop:bg-overlay",
+        "m-auto max-h-[calc(100dvh-2rem)] rounded-2xl border border-border bg-surface p-0 text-foreground shadow-(--shadow-overlay) backdrop:bg-overlay open:flex open:flex-col",
+        SIZES[size],
         className,
       )}
     >
-      <div className="space-y-4 p-5">
-        <div className="flex items-start gap-3">
-          <h2 id={titleId} className="flex-1 text-lg font-semibold text-navy">
-            {title}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng"
-            className="rounded-full p-1 text-muted hover:bg-primary-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        </div>
+      <div className="flex items-start gap-3 border-b border-border px-5 py-4">
+        <h2 id={titleId} className="flex-1 text-lg font-semibold text-navy">
+          {title}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Đóng"
+          className="-mr-1 grid size-9 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-primary-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {description && (
           <div id={descId} className="text-sm whitespace-pre-line text-muted">
             {description}
           </div>
         )}
         {children}
-        {footer && <div className="flex flex-wrap justify-end gap-2 pt-1">{footer}</div>}
       </div>
+      {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-surface-muted px-5 py-3">{footer}</div>}
     </dialog>
   );
 }

@@ -9,6 +9,7 @@ export function Table({
   className,
   wrapperClassName,
   stickyFirstColumn = false,
+  dense = false,
   maxHeight = "70vh",
   label,
   ...props
@@ -16,6 +17,8 @@ export function Table({
   children: ReactNode;
   wrapperClassName?: string;
   stickyFirstColumn?: boolean;
+  // Bảng dày (lưới điểm, thời khoá biểu): ô hẹp hơn.
+  dense?: boolean;
   // Chiều cao tối đa của khung cuộn (thead dính trong khung); "none" cho bảng ngắn không cần cuộn dọc.
   maxHeight?: string;
   // Tên vùng cuộn cho trình đọc màn hình (khung cuộn nhận focus bằng bàn phím để cuộn được).
@@ -32,6 +35,7 @@ export function Table({
       <table
         className={cn("data-table", className)}
         data-sticky-first={stickyFirstColumn || undefined}
+        data-dense={dense || undefined}
         {...props}
       >
         {children}

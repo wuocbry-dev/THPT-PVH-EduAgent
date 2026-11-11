@@ -15,8 +15,6 @@ import { mediaSrc } from "@/shared/lib/media-url";
 import { Button, Dialog, errorClass, Input, Select } from "@/shared/ui";
 import type { GalleryImage } from "./extensions";
 
-const WIDE = "w-[min(56rem,calc(100vw-2rem))]";
-
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block space-y-1 text-sm">
@@ -112,7 +110,7 @@ export function ImageDialog({
 
   if (picking || !image) {
     return (
-      <Dialog open onClose={onClose} title="Chọn ảnh" className={WIDE}>
+      <Dialog open onClose={onClose} title="Chọn ảnh" size="lg">
         <MediaLibrary
           kind="IMAGE"
           onClose={onClose}
@@ -132,7 +130,7 @@ export function ImageDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title={initial ? "Sửa ảnh" : "Chèn ảnh"} className={WIDE}>
+    <Dialog open onClose={onClose} title={initial ? "Sửa ảnh" : "Chèn ảnh"} size="lg">
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-[12rem_1fr]">
         <div className="space-y-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -179,7 +177,7 @@ export function GalleryDialog({ initial, onSubmit, onClose }: { initial?: Galler
 
   if (picking) {
     return (
-      <Dialog open onClose={onClose} title="Chọn ảnh cho album" className={WIDE}>
+      <Dialog open onClose={onClose} title="Chọn ảnh cho album" size="lg">
         <MediaLibrary
           kind="IMAGE"
           multiple
@@ -210,7 +208,7 @@ export function GalleryDialog({ initial, onSubmit, onClose }: { initial?: Galler
   }
 
   return (
-    <Dialog open onClose={onClose} title={initial ? "Sửa album ảnh" : "Album ảnh"} className={WIDE}>
+    <Dialog open onClose={onClose} title={initial ? "Sửa album ảnh" : "Album ảnh"} size="lg">
       <form onSubmit={submit} className="space-y-3">
         <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {images.map((img, i) => (
@@ -258,7 +256,7 @@ export function VideoDialog({ initial, onSubmit, onClose }: { initial?: VideoAtt
   const [video, setVideo] = useState<VideoAttrs | null>(initial ?? null);
   if (!video) {
     return (
-      <Dialog open onClose={onClose} title="Chọn video" className={WIDE}>
+      <Dialog open onClose={onClose} title="Chọn video" size="lg">
         <MediaLibrary kind="VIDEO" onClose={onClose} onSelect={(m) => setVideo({ mediaId: m.id, src: mediaSrc(m.url), caption: "" })} />
       </Dialog>
     );
