@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createCategory, deleteCategory, getCategories, updateCategory } from "../api/categories-api";
 import { flattenCategories, indent } from "../lib/tree";
 import { CategorySelect } from "./category-select";
-import { Button, errorClass, Input, Skeleton, useConfirm } from "@/shared/ui";
+import { Button, errorClass, ErrorState, Input, Skeleton, useConfirm } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -14,6 +14,7 @@ export function CategoryManager() {
   const ask = useConfirm();
   const [categories, setCategories] = useState<CategoryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   // Chuyên mục đang sửa (null = đang thêm mới).
   const [editing, setEditing] = useState<CategoryDto | null>(null);
   const [parentId, setParentId] = useState("");
@@ -22,8 +23,12 @@ export function CategoryManager() {
   useEffect(() => {
     let current = true;
     getCategories()
-      .then((data) => current && setCategories(data))
-      .catch((err) => current && setError(errorText(err)));
+      .then((data) => {
+        if (!current) return;
+        setCategories(data);
+        setLoadError(null);
+      })
+      .catch((err) => current && setLoadError(errorText(err)));
     return () => {
       current = false;
     };
@@ -99,7 +104,7 @@ export function CategoryManager() {
             className="w-24"
  />
         </label>
-        <Button type="submit" full className="w-auto">
+        <Button type="submit">
           {editing ? "Lưu" : "Thêm"}
         </Button>
         {editing && (
@@ -110,6 +115,7 @@ export function CategoryManager() {
       </form>
 
       {error && <p className={errorClass}>{error}</p>}
+      {loadError && <ErrorState message={loadError} onRetry={reload} />}
       {categories === null && !error && <Skeleton />}
 
       {categories && (

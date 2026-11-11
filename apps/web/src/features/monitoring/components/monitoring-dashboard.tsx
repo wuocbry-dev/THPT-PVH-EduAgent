@@ -8,7 +8,7 @@ import { errorText, useData } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { checkNow, getOverview } from "../api/monitoring-api";
 import { HourBars, StatusBadge } from "./charts";
-import { Button, EmptyState, errorClass, Skeleton, Table } from "@/shared/ui";
+import { Button, EmptyState, errorClass, ErrorState, Skeleton, Table } from "@/shared/ui";
 
 const REFRESH_MS = 30_000;
 
@@ -72,7 +72,7 @@ export function MonitoringDashboard() {
     }
   }
 
-  if (error && !data) return <p className={errorClass}>{error}</p>;
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Skeleton />;
   return <Overview data={data} base={base} checking={checking} onCheck={runCheck} actionError={actionError ?? error} />;
 }

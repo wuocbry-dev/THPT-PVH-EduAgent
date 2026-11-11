@@ -16,10 +16,11 @@ import {
   updateClass,
 } from "../api/academic-api";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
+import { Button, errorClass, ErrorState, Input, Select, Table, useConfirm, usePrompt } from "@/shared/ui";
 
 export function ClassSection() {
   const ask = useConfirm();
+  const promptFor = usePrompt();
   const years = useData(listSchoolYears, undefined);
   const grades = useData(listGrades, undefined);
   const teachers = useData(listTeachers, undefined);
@@ -54,11 +55,12 @@ export function ClassSection() {
     });
   }
 
-  const shownError = error ?? classes.error ?? years.error;
 
   return (
     <section className="space-y-4" aria-label="Lớp học">
-      {shownError && <p className={errorClass}>{shownError}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {years.error && <ErrorState message={years.error} onRetry={years.reload} />}
+      {classes.error && <ErrorState message={classes.error} onRetry={classes.reload} />}
 
       <label className="flex flex-wrap items-center gap-2 text-sm">
         <span>Năm học</span>
@@ -128,8 +130,8 @@ export function ClassSection() {
                   <Button
                     
                     variant="secondary" size="sm"
-                    onClick={() => {
-                      const name = prompt("Tên lớp mới:", c.name)?.trim();
+                    onClick={async () => {
+                      const name = await promptFor({ title: "Đổi tên lớp", label: "Tên lớp mới", defaultValue: c.name, required: true, confirmLabel: "Lưu" });
                       if (name && name !== c.name) void run(() => updateClass(c.id, { name }));
                     }}
                   >
@@ -261,7 +263,8 @@ function ClassStudents({
 
   return (
     <div className="space-y-2 rounded-xl border border-border p-2 text-xs">
-      {(error ?? students.error) && <p className={errorClass}>{error ?? students.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {students.error && <ErrorState message={students.error} onRetry={students.reload} />}
       {students.data?.length === 0 && <p className="text-muted">Lớp chưa có học sinh.</p>}
       <ul className="max-h-72 space-y-1 overflow-y-auto">
         {students.data?.map((s) => (

@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { createFixed, deleteFixed, listFixed, saveFrame } from "../api/timetable-api";
 import { errorText, type EditorContext } from "./context";
-import { Button, errorClass, Input, Select, Table, useConfirm, useToast } from "@/shared/ui";
+import { Button, errorClass, ErrorState, Input, Select, Table, TimeInput, useConfirm, useToast } from "@/shared/ui";
 
 // Khung tiết học (BGH và ADMIN sửa được) và tiết cố định (Chào cờ, Sinh hoạt lớp…; chỉ BGH).
 export function FrameTab({ ctx }: { ctx: EditorContext }) {
@@ -57,7 +57,8 @@ export function FrameTab({ ctx }: { ctx: EditorContext }) {
 
   return (
     <section className="space-y-8" aria-label="Khung tiết và tiết cố định">
-      {(error ?? fixed.error) && <p className={errorClass}>{error ?? fixed.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {fixed.error && <ErrorState message={fixed.error} onRetry={fixed.reload} />}
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold">Khung tiết học</h2>
@@ -95,10 +96,10 @@ export function FrameTab({ ctx }: { ctx: EditorContext }) {
                   </Select>
                 </td>
                 <td className="p-1">
-                  <Input type="time" value={p.start} onChange={(e) => update((f) => (f.periods[i]!.start = e.target.value))} className="w-auto" />
+                  <TimeInput dense aria-label={`Bắt đầu tiết ${i + 1}`} value={p.start} onValueChange={(v) => update((f) => (f.periods[i]!.start = v))} />
                 </td>
                 <td className="p-1">
-                  <Input type="time" value={p.end} onChange={(e) => update((f) => (f.periods[i]!.end = e.target.value))} className="w-auto" />
+                  <TimeInput dense aria-label={`Kết thúc tiết ${i + 1}`} value={p.end} onValueChange={(v) => update((f) => (f.periods[i]!.end = v))} />
                 </td>
                 <td className="p-1">
                   <Button size="sm" variant="ghost" onClick={() => update((f) => f.periods.splice(i, 1))}>

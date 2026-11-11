@@ -8,11 +8,11 @@ import {
   type ScoreProgressDto,
 } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
-import { formatDate, formatDateTime } from "@/shared/lib/format";
+import { formatDate, formatDateTime, toIsoDay } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { createAssessment, deleteAssessment, getProgress, getScoreContext, updateAssessment } from "../api/scores-api";
 import { SheetPanel } from "./sheet-panel";
-import { Button, EmptyState, errorClass, Input, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
+import { Button, DateInput, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, useConfirm, usePrompt } from "@/shared/ui";
 // Hạn nhập điểm chọn theo ngày: hết ngày đó theo giờ Việt Nam.
 const endOfDayVn = (date: string) => `${date}T23:59:59+07:00`;
 const loadProgress = (key: string) => {
@@ -26,6 +26,7 @@ type ProgressAssessment = ScoreProgressDto["assessments"][number];
 // xem bảng điểm (chỉ xem) và đặt miễn kiểm tra. BGH không tự nhập điểm.
 export function PrincipalScores() {
   const ask = useConfirm();
+  const promptFor = usePrompt();
   const ctx = useData(getScoreContext, undefined);
   const [semesterId, setSemesterId] = useState<string | null>(null);
   const [type, setType] = useState<AssessmentType | "">("");
@@ -66,16 +67,21 @@ export function PrincipalScores() {
     });
   }
 
-  function onDeadline(a: ProgressAssessment) {
-    const current = a.entryDeadline ? new Date(a.entryDeadline).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) : "";
-    const value = window.prompt(`Hạn nhập điểm của ${a.code} (YYYY-MM-DD, để trống = không có hạn):`, current);
+  async function onDeadline(a: ProgressAssessment) {
+    const value = await promptFor({
+      title: `Hạn nhập điểm của ${a.code}`,
+      label: "Hạn nhập điểm",
+      hint: "Để trống nếu không đặt hạn.",
+      kind: "date",
+      defaultValue: a.entryDeadline ? toIsoDay(a.entryDeadline) : "",
+      confirmLabel: "Lưu hạn",
+    });
     if (value === null) return;
     const trimmed = value.trim();
-    if (trimmed && !/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return setError("Ngày phải có dạng YYYY-MM-DD");
     void run(() => updateAssessment(a.id, { entryDeadline: trimmed ? endOfDayVn(trimmed) : null }));
   }
 
-  if (ctx.error) return <p className={errorClass}>{ctx.error}</p>;
+  if (ctx.error) return <ErrorState message={ctx.error} onRetry={ctx.reload} />;
   if (!ctx.data) return <Skeleton />;
   if (!ctx.data.schoolYearId) return <EmptyState>Chưa có năm học hiện hành.</EmptyState>;
 
@@ -117,7 +123,8 @@ export function PrincipalScores() {
         </label>
       </div>
 
-      {(error ?? progress.error) && <p className={errorClass}>{error ?? progress.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {progress.error && <ErrorState message={progress.error} onRetry={progress.reload} />}
 
       {totals && (
         <p className="text-sm">
@@ -225,11 +232,11 @@ export function PrincipalScores() {
         </label>
         <label className="space-y-1 text-sm">
           <span>Ngày thi</span>
-          <Input name="testDate" type="date" required className="w-auto" />
+          <DateInput name="testDate" required className="w-auto" />
         </label>
         <label className="space-y-1 text-sm">
           <span>Hạn nhập điểm (tuỳ chọn)</span>
-          <Input name="deadline" type="date" className="w-auto" />
+          <DateInput name="deadline" className="w-auto" />
         </label>
         <label className="space-y-1 text-sm">
           <span>Mã đợt (để trống = tự sinh)</span>

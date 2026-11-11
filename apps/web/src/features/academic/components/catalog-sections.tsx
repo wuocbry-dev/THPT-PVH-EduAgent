@@ -17,7 +17,7 @@ import {
   updateSubject,
 } from "../api/academic-api";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
+import { Button, errorClass, ErrorState, Input, Select, Table, useConfirm, usePrompt } from "@/shared/ui";
 
 // Chạy một thao tác, báo lỗi tiếng Việt từ API và tải lại danh sách khi xong.
 function useRunner(reload: () => void) {
@@ -36,6 +36,7 @@ function useRunner(reload: () => void) {
 
 export function DepartmentSection() {
   const ask = useConfirm();
+  const promptFor = usePrompt();
   const departments = useData(listDepartments, undefined);
   const { error, run } = useRunner(departments.reload);
 
@@ -50,7 +51,8 @@ export function DepartmentSection() {
 
   return (
     <section className="space-y-4" aria-label="Tổ chuyên môn">
-      {(error ?? departments.error) && <p className={errorClass}>{error ?? departments.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {departments.error && <ErrorState message={departments.error} onRetry={departments.reload} />}
       <ul className="space-y-2 text-sm">
         {departments.data?.map((d) => (
           <li key={d.id} className="flex flex-wrap items-center gap-3">
@@ -58,8 +60,8 @@ export function DepartmentSection() {
             <Button
               
               variant="secondary" size="sm"
-              onClick={() => {
-                const name = prompt("Tên tổ mới:", d.name)?.trim();
+              onClick={async () => {
+                const name = await promptFor({ title: "Đổi tên tổ", label: "Tên tổ mới", defaultValue: d.name, required: true, confirmLabel: "Lưu" });
                 if (name && name !== d.name) void run(() => updateDepartment(d.id, name));
               }}
             >
@@ -86,6 +88,7 @@ export function DepartmentSection() {
 
 export function SubjectSection() {
   const ask = useConfirm();
+  const promptFor = usePrompt();
   const subjects = useData(listSubjects, undefined);
   const departments = useData(listDepartments, undefined);
   const { error, run } = useRunner(subjects.reload);
@@ -107,7 +110,8 @@ export function SubjectSection() {
 
   return (
     <section className="space-y-4" aria-label="Môn học">
-      {(error ?? subjects.error) && <p className={errorClass}>{error ?? subjects.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {subjects.error && <ErrorState message={subjects.error} onRetry={subjects.reload} />}
       <Table>
         <thead className="border-b border-border">
           <tr>
@@ -156,8 +160,8 @@ export function SubjectSection() {
                 <Button
                   
                   variant="secondary" size="sm"
-                  onClick={() => {
-                    const name = prompt("Tên môn mới:", s.name)?.trim();
+                  onClick={async () => {
+                    const name = await promptFor({ title: "Đổi tên môn", label: "Tên môn mới", defaultValue: s.name, required: true, confirmLabel: "Lưu" });
                     if (name && name !== s.name) void run(() => updateSubject(s.id, { name }));
                   }}
                 >
@@ -211,6 +215,7 @@ export function SubjectSection() {
 
 export function RoomSection() {
   const ask = useConfirm();
+  const promptFor = usePrompt();
   const rooms = useData(listRooms, undefined);
   const { error, run } = useRunner(rooms.reload);
 
@@ -227,7 +232,8 @@ export function RoomSection() {
   return (
     <section className="space-y-4" aria-label="Phòng bộ môn">
       <p className="text-sm text-muted">Chỉ phòng bộ môn (Tin học, thí nghiệm, nhà/sân thể chất…), không quản lý từng phòng học thường.</p>
-      {(error ?? rooms.error) && <p className={errorClass}>{error ?? rooms.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {rooms.error && <ErrorState message={rooms.error} onRetry={rooms.reload} />}
       <ul className="space-y-2 text-sm">
         {rooms.data?.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center gap-3">
@@ -236,8 +242,8 @@ export function RoomSection() {
             <Button
               
               variant="secondary" size="sm"
-              onClick={() => {
-                const name = prompt("Tên phòng mới:", r.name)?.trim();
+              onClick={async () => {
+                const name = await promptFor({ title: "Đổi tên phòng", label: "Tên phòng mới", defaultValue: r.name, required: true, confirmLabel: "Lưu" });
                 if (name && name !== r.name) void run(() => updateRoom(r.id, { name }));
               }}
             >

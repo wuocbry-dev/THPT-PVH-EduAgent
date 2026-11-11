@@ -6,7 +6,7 @@ import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { getAgentStats, setAgentSwitch } from "../api/monitoring-api";
 import { HourBars } from "./charts";
-import { EmptyState, errorClass, Skeleton, Table, useConfirm } from "@/shared/ui";
+import { EmptyState, errorClass, ErrorState, Skeleton, Table, useConfirm } from "@/shared/ui";
 
 const REFRESH_MS = 60_000;
 const DAYS = [7, 14, 30] as const;
@@ -33,7 +33,7 @@ export function AgentMonitor() {
     return () => clearInterval(timer);
   }, [reload]);
 
-  if (error && !data) return <p className={errorClass}>{error}</p>;
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Skeleton />;
   return <AgentStats data={data} days={days} onDays={setDays} reload={reload} />;
 }

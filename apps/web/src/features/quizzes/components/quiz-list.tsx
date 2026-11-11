@@ -8,7 +8,7 @@ import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { listAvailable, startAttempt } from "../api/quizzes-api";
-import { Button, Skeleton, useConfirm } from "@/shared/ui";
+import { Button, EmptyState, ErrorState, Skeleton, useConfirm } from "@/shared/ui";
 
 const scoreText = (s: number | null) => (s === null ? "đang làm" : `${s.toLocaleString("vi-VN")} điểm`);
 
@@ -77,9 +77,9 @@ export function useStartQuiz() {
 
 // Danh sách bài ôn tập em được làm (đúng khối/lớp), kèm lịch sử các lần làm.
 export function QuizList() {
-  const { data, error } = useData(listAvailable, undefined);
+  const { data, error, reload } = useData(listAvailable, undefined);
   const { start, busy, error: startError } = useStartQuiz();
-  if (error) return <p className="text-sm text-danger">{error}</p>;
+  if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Skeleton />;
   return (
     <div className="space-y-4">
@@ -88,7 +88,7 @@ export function QuizList() {
       </p>
       {startError && <p className="text-sm text-danger">{startError}</p>}
       {data.length === 0 ? (
-        <p className="text-sm text-muted">Hiện chưa có bài ôn tập nào cho lớp em.</p>
+        <EmptyState title="Hiện chưa có bài ôn tập nào cho lớp em.">Khi thầy cô giao bài ôn tập, bài sẽ hiện ở đây.</EmptyState>
       ) : (
         <ul className="space-y-3">
           {data.map((q) => (

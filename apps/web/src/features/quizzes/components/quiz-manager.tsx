@@ -14,7 +14,7 @@ import { errorText, useData } from "@/shared/lib/use-data";
 
 import { createQuiz, deleteQuiz, getFormOptions, getQuiz, getQuizStats, listManaged, setQuizStatus, updateQuiz, type QuizInput } from "../api/quizzes-api";
 import { QuizQuestions } from "./quiz-questions";
-import { Button, buttonStyles, EmptyState, errorClass, FormActions, Input, Select, Skeleton, Tabs, Textarea, useConfirm } from "@/shared/ui";
+import { Button, buttonStyles, EmptyState, errorClass, FormActions, Input, Select, Skeleton, Tabs, Textarea, useConfirm, ErrorState } from "@/shared/ui";
 const STATUS_STYLE: Record<QuizStatus, string> = {
   DRAFT: "border border-border bg-surface-muted text-muted",
   PUBLISHED: "bg-success-soft text-success",
@@ -28,7 +28,7 @@ export function QuizManager() {
   const list = useData(listManaged, scope);
   const [open, setOpen] = useState<string | "new" | null>(null);
 
-  if (options.error) return <p className={errorClass}>{options.error}</p>;
+  if (options.error) return <ErrorState message={options.error} onRetry={options.reload} />;
   if (!options.data) return <Skeleton />;
   if (open) {
     return (
@@ -63,7 +63,7 @@ export function QuizManager() {
           ))}
         </div>
       )}
-      {list.error && <p className={errorClass}>{list.error}</p>}
+      {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
       {!list.data ? (
         <Skeleton />
       ) : list.data.length === 0 ? (
@@ -99,7 +99,7 @@ function QuizEditor({ id, options, onClose, onCreated }: { id: string | null; op
   const [tab, setTab] = useState<"cau-hoi" | "cai-dat" | "thong-ke">("cai-dat");
   const [error, setError] = useState<string | null>(null);
   const current = quiz ?? loaded.data;
-  if (id && !current) return loaded.error ? <p className={errorClass}>{loaded.error}</p> : <Skeleton />;
+  if (id && !current) return loaded.error ? <ErrorState message={loaded.error} onRetry={loaded.reload} /> : <Skeleton />;
 
   async function status(next: QuizStatus) {
     if (!current) return;
@@ -334,8 +334,8 @@ function QuizSettings({ quiz, options, onSaved }: { quiz: QuizEditDto | null; op
 }
 
 function QuizStats({ id }: { id: string }) {
-  const { data, error } = useData(getQuizStats, id);
-  if (error) return <p className={errorClass}>{error}</p>;
+  const { data, error, reload } = useData(getQuizStats, id);
+  if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Skeleton />;
   const labels = ["0–2", "2–4", "4–6", "6–8", "8–10"];
   const max = Math.max(1, ...data.distribution);

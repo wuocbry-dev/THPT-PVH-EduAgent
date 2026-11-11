@@ -9,7 +9,7 @@ import { errorText, useData } from "@/shared/lib/use-data";
 import { accessItem, deleteItem, getFormOptions, listSubmissions, submitItem } from "../api/library-api";
 import { itemPath } from "./library-card";
 import { LibraryItemForm } from "./library-item-form";
-import { Button, buttonStyles, Skeleton, useConfirm, useToast } from "@/shared/ui";
+import { Button, buttonStyles, EmptyState, ErrorState, Skeleton, useConfirm, useToast } from "@/shared/ui";
 
 export const STATUS_STYLE: Record<LibraryStatus, string> = {
   DRAFT: "border border-border bg-surface-muted text-muted",
@@ -58,7 +58,7 @@ export function LibrarySubmissions() {
     }
   }
 
-  if (options.error) return <p className="text-sm text-danger">{options.error}</p>;
+  if (options.error) return <ErrorState message={options.error} onRetry={options.reload} />;
   if (!options.data || !list.data) return <Skeleton />;
   return (
     <div className="space-y-4">
@@ -85,7 +85,7 @@ export function LibrarySubmissions() {
       {error && <p className="text-sm text-danger">{error}</p>}
 
       {list.data.length === 0 ? (
-        <p className="text-sm text-muted">Bạn chưa gửi tài liệu nào.</p>
+        <EmptyState title="Bạn chưa gửi tài liệu nào.">Bấm gửi tài liệu mới; thủ thư duyệt xong thì tài liệu lên thư viện số.</EmptyState>
       ) : (
         <ul className="divide-y divide-border rounded-2xl bg-surface border border-border">
           {list.data.map((item) => {

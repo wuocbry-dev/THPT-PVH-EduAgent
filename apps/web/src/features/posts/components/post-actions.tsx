@@ -2,8 +2,9 @@
 
 import type { PostDto } from "@pvh/shared";
 import { useState } from "react";
+import { fromDateTimeLocal } from "@/shared/lib/format";
 import { deletePost, runPostAction } from "../api/posts-api";
-import { Button, errorClass, Input, Textarea, useConfirm } from "@/shared/ui";
+import { Button, DateTimeInput, errorClass, Textarea, useConfirm } from "@/shared/ui";
 
 interface Props {
   post: PostDto;
@@ -50,7 +51,7 @@ export function PostActions({ post, onChanged, onDeleted }: Props) {
   };
 
   // datetime-local trả giờ địa phương (không kèm múi giờ); đổi sang ISO UTC để gửi lên server.
-  const publishAtIso = () => (value ? new Date(value).toISOString() : "");
+  const publishAtIso = () => (value ? fromDateTimeLocal(value) : "");
 
   async function confirmDelete() {
     const permanent = post.status !== "DRAFT";
@@ -153,7 +154,7 @@ export function PostActions({ post, onChanged, onDeleted }: Props) {
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span>Thời điểm đăng</span>
-            <Input type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)}  />
+            <DateTimeInput aria-label="Thời điểm đăng" value={value} onValueChange={setValue} />
           </label>
           <Button
             

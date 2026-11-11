@@ -7,7 +7,7 @@ import { reissueActivationCode, SlipSheet } from "@/features/roster";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { getMyAcademicClient, listClassStudents } from "../api/academic-api";
-import { Button, buttonStyles, EmptyState, errorClass, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
+import { Button, buttonStyles, EmptyState, errorClass, Select, Skeleton, Table, useConfirm, ErrorState } from "@/shared/ui";
 
 const smallButton = buttonStyles({ variant: "secondary", size: "sm" });
 const STATUS: Record<ClassStudentDto["status"], string> = { ACTIVE: "Đã kích hoạt", PENDING: "Chờ kích hoạt", LOCKED: "Đang bị khoá" };
@@ -40,7 +40,7 @@ export function HomeroomClass() {
     }
   }
 
-  if (me.error) return <p className={errorClass}>{me.error}</p>;
+  if (me.error) return <ErrorState message={me.error} onRetry={me.reload} />;
   if (!me.data) return <Skeleton />;
   const classes = me.data.homeroomClasses;
   if (classes.length === 0)
@@ -73,7 +73,7 @@ export function HomeroomClass() {
         </Link>
       </div>
 
-      {students.error && <p className={errorClass}>{students.error}</p>}
+      {students.error && <ErrorState message={students.error} onRetry={students.reload} />}
       {error && <p className={errorClass}>{error}</p>}
       {students.data && (
         <section className="space-y-2 print:hidden" aria-label="Danh sách lớp">

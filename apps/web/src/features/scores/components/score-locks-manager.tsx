@@ -2,14 +2,14 @@
 
 import { ASSESSMENT_TYPE_NAMES, ASSESSMENT_TYPES, type ScoreFormula, type ScoreLockDto } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
+import { toIsoDay } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { getScoreFormula, getScoreLocks, setScoreDeadline, setScoreFormula, setScoreLock } from "../api/scores-api";
 import { deadlineText } from "./score-views";
-import { Button, EmptyState, errorClass, Input, Select, Skeleton, useConfirm, useToast } from "@/shared/ui";
+import { Button, DateInput, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, useConfirm, useToast } from "@/shared/ui";
 
 // Hạn chọn theo ngày: hết ngày đó theo giờ Việt Nam.
 const endOfDayVn = (date: string) => `${date}T23:59:59+07:00`;
-const vnDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) : "");
 
 function SemesterLocks({ s, onChange }: { s: ScoreLockDto; onChange: (action: () => Promise<ScoreLockDto[]>) => void }) {
   const ask = useConfirm();
@@ -30,14 +30,11 @@ function SemesterLocks({ s, onChange }: { s: ScoreLockDto; onChange: (action: ()
             <li key={type} className="flex flex-wrap items-center gap-2 text-sm">
               <span className="w-28">{ASSESSMENT_TYPE_NAMES[type]}</span>
               <span className="text-muted">Hạn hiện tại: {deadlineText(current)}</span>
-              <Input
-                type="date"
+              <DateInput
                 aria-label={`Hạn nhập điểm ${ASSESSMENT_TYPE_NAMES[type]}`}
-                defaultValue={vnDate(current)}
+                defaultValue={current ? toIsoDay(current) : ""}
                 className="w-auto"
-                onChange={(e) =>
-                  e.target.value && onChange(() => setScoreDeadline({ semesterId: s.semesterId, type, deadline: endOfDayVn(e.target.value) }))
-                }
+                onValueChange={(day) => day && onChange(() => setScoreDeadline({ semesterId: s.semesterId, type, deadline: endOfDayVn(day) }))}
               />
               {current && (
                 <Button variant="secondary" size="sm" onClick={() => onChange(() => setScoreDeadline({ semesterId: s.semesterId, type, deadline: null }))}>
@@ -108,7 +105,7 @@ function FormulaEditor() {
     }
   }
 
-  if (formula.error) return <p className={errorClass}>{formula.error}</p>;
+  if (formula.error) return <ErrorState message={formula.error} onRetry={formula.reload} />;
   if (!formula.data) return <Skeleton />;
   const f = formula.data;
   const min = (max: number) => f.regularMin.find((r) => r.maxPeriodsPerWeek === max)?.count ?? f.regularMinOther;
@@ -175,7 +172,8 @@ export function ScoreLocksManager() {
           Qua hạn (hoặc khi học kỳ đã khoá sổ) giáo viên không sửa điểm trực tiếp được; muốn sửa phải gửi đề nghị điều chỉnh kèm lý do để
           Ban giám hiệu duyệt. Hạn riêng đặt cho từng đợt thi được ưu tiên hơn hạn chung ở đây.
         </p>
-        {(error ?? locks.error) && <p className={errorClass}>{error ?? locks.error}</p>}
+        {error && <p className={errorClass}>{error}</p>}
+      {locks.error && <ErrorState message={locks.error} onRetry={locks.reload} />}
         {locks.data?.length === 0 && <EmptyState>Chưa có năm học hiện hành.</EmptyState>}
         {locks.data?.map((s) => <SemesterLocks key={s.semesterId} s={s} onChange={change} />)}
       </section>

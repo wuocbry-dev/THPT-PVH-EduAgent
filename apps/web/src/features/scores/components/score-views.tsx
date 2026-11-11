@@ -132,7 +132,7 @@ export function ClassSummaryTable({ s, onStudent }: { s: ClassSummaryDto; onStud
         Lớp <strong>{s.className}</strong> · {s.periodName} – {s.schoolYearName} · chỉ điểm đã công bố
       </p>
       {s.subjects.length === 0 ? (
-        <p className="text-sm text-muted">Lớp chưa có môn nào có điểm.</p>
+        <EmptyState>Lớp chưa có môn nào có điểm.</EmptyState>
       ) : (
         <Table stickyFirstColumn>
           <thead className="border-b border-border">

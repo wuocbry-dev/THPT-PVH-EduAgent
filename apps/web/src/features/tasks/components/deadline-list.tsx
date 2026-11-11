@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/lib/format";
 import { getDeadlines } from "../api/get-deadlines";
 import { EmptyState } from "@/shared/ui";
 
@@ -19,7 +20,7 @@ export async function DeadlineList() {
           </span>
           <span className={`text-sm ${task.overdue ? "font-semibold text-danger" : "text-muted"}`}>
             {task.overdue ? "Quá hạn · " : ""}
-            {new Date(task.dueAt).toLocaleString("vi-VN")}
+            {formatDateTime(task.dueAt)}
           </span>
         </li>
       ))}

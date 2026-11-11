@@ -12,7 +12,7 @@ import {
 import { AdjustmentForm, type AdjustmentTarget } from "./adjustment-form";
 import { AdjustmentList } from "./adjustment-list";
 import { GradebookTable } from "./score-views";
-import { Button, EmptyState, errorClass, Select, Skeleton } from "@/shared/ui";
+import { Button, EmptyState, errorClass, Select, Skeleton, ErrorState } from "@/shared/ui";
 
 // Loader nhận khoá dạng chuỗi (ổn định cho useData); khoá rỗng = chưa chọn.
 const loadGradebook = (key: string) => {
@@ -44,7 +44,7 @@ export function TeacherGradebook() {
     }
   }
 
-  if (ctx.error) return <p className={errorClass}>{ctx.error}</p>;
+  if (ctx.error) return <ErrorState message={ctx.error} onRetry={ctx.reload} />;
   if (!ctx.data) return <Skeleton />;
   if (!ctx.data.schoolYearId) return <EmptyState>Chưa có năm học hiện hành.</EmptyState>;
   const { semesters } = ctx.data;
@@ -89,8 +89,8 @@ export function TeacherGradebook() {
             </Button>
           )}
         </div>
-        {pairs.length === 0 && <p className="text-sm text-muted">Bạn chưa được phân công lớp–môn tính điểm nào trong học kỳ này.</p>}
-        {gradebook.error && <p className={errorClass}>{gradebook.error}</p>}
+        {pairs.length === 0 && <EmptyState>Bạn chưa được phân công lớp–môn tính điểm nào trong học kỳ này.</EmptyState>}
+        {gradebook.error && <ErrorState message={gradebook.error} onRetry={gradebook.reload} />}
         {gradebook.data && (
           <>
             {gradebook.data.canRequestAdjustment && (
@@ -122,7 +122,7 @@ export function TeacherGradebook() {
         <h2 id="de-nghi-cua-toi" className="text-xl font-semibold">
           Đề nghị điều chỉnh của tôi
         </h2>
-        {mine.error && <p className={errorClass}>{mine.error}</p>}
+        {mine.error && <ErrorState message={mine.error} onRetry={mine.reload} />}
         {mine.data && (
           <AdjustmentList
             items={mine.data}

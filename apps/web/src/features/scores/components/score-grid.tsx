@@ -16,7 +16,7 @@ import { errorText } from "@/shared/lib/use-data";
 import { publishScores, saveScores, setExemption } from "../api/scores-api";
 import { ScoreImport } from "./score-import";
 import { useUnsavedWarning } from "./use-unsaved-warning";
-import { Button, errorClass, Table, useConfirm } from "@/shared/ui";
+import { Button, errorClass, Table, useConfirm, usePrompt } from "@/shared/ui";
 
 const AUTOSAVE_MS = 2000;
 // Ô trong lưới điểm: cùng kiểu ô nhập dùng chung (cỡ dense), giữ thẻ input vì viền đỏ/ghi chú đổi theo từng dòng.
@@ -62,6 +62,7 @@ export function ScoreGrid({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const ask = useConfirm();
+  const promptFor = usePrompt();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -144,10 +145,12 @@ export function ScoreGrid({
 
   async function onExempt(row: ScoreRowDto) {
     const exempt = row.status !== "EXEMPT";
-    const note = exempt ? window.prompt(`Lý do miễn kiểm tra cho ${row.fullName}:`)?.trim() : "Bỏ miễn";
+    const note = exempt
+      ? await promptFor({ title: `Miễn kiểm tra cho ${row.fullName}`, label: "Lý do miễn", kind: "textarea", required: true, confirmLabel: "Miễn kiểm tra" })
+      : "Bỏ miễn";
     if (exempt && !note) return;
     try {
-      onSheet(await setExemption(sheet.assessment.id, sheet.classId, row.studentId, { exempt, note }));
+      onSheet(await setExemption(sheet.assessment.id, sheet.classId, row.studentId, { exempt, note: note ?? undefined }));
     } catch (err) {
       setError(errorText(err));
     }

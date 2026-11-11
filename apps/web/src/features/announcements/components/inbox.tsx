@@ -6,7 +6,7 @@ import { useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { getInbox, markRead } from "../api/announcements-api";
-import { Badge, Button, EmptyState, errorClass, Skeleton } from "@/shared/ui";
+import { Badge, Button, EmptyState, errorClass, Skeleton, ErrorState } from "@/shared/ui";
 
 const readBody = (item: InboxItemDto) =>
   item.kind === "ANNOUNCEMENT" ? { announcementIds: [item.id] } : { notificationIds: [item.id] };
@@ -64,7 +64,7 @@ export function Inbox({ limit, moreHref }: { limit?: number; moreHref?: string }
     }
   }
 
-  if (inbox.error) return <p className={errorClass}>{inbox.error}</p>;
+  if (inbox.error) return <ErrorState message={inbox.error} onRetry={inbox.reload} />;
   if (!inbox.data) return <Skeleton />;
   const items = limit ? inbox.data.items.slice(0, limit) : inbox.data.items;
   return (

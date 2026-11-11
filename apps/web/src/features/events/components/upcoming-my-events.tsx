@@ -5,7 +5,7 @@ import Link from "next/link";
 import { formatDateTime } from "@/shared/lib/format";
 import { useData } from "@/shared/lib/use-data";
 import { listEvents } from "../api/events-api";
-import { errorClass, Skeleton } from "@/shared/ui";
+import { Skeleton, ErrorState } from "@/shared/ui";
 
 // 60 ngày tới, tính từ lúc mở trang.
 const loadUpcoming = (days: number) => {
@@ -16,7 +16,7 @@ const loadUpcoming = (days: number) => {
 // Sự kiện sắp tới trong cổng: toàn trường và sự kiện đúng đối tượng của người xem (khối/lớp/nhân sự).
 export function UpcomingMyEvents({ limit, href }: { limit: number; href: string }) {
   const events = useData(loadUpcoming, 60);
-  if (events.error) return <p className={errorClass}>{events.error}</p>;
+  if (events.error) return <ErrorState message={events.error} onRetry={events.reload} />;
   if (!events.data) return <Skeleton />;
   const items = events.data.slice(0, limit);
   return (

@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { createVersion, deleteVersion, listUnavailability, publishVersion } from "../api/timetable-api";
 import { errorText, type EditorContext } from "./context";
-import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
+import { Button, DateInput, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
 
 const fmt = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : "—");
 const today = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
@@ -141,7 +141,7 @@ export function VersionsTab({ ctx }: { ctx: EditorContext }) {
           </p>
           <label className="block space-y-1 text-sm">
             <span>Ngày hiệu lực</span>
-            <Input type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} className="w-auto" />
+            <DateInput value={date} min={today()} onValueChange={setDate} required className="w-auto" />
           </label>
           <div className="flex gap-2">
             <Button onClick={onPublish} >

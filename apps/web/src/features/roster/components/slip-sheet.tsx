@@ -1,8 +1,8 @@
 "use client";
 
 import type { AccountSlipDto } from "@pvh/shared";
+import { formatDate } from "@/shared/lib/format";
 
-const fmt = (iso: string) => new Date(iso).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
 // Phiếu tài khoản để in: mỗi lớp một trang, mỗi học sinh một phiếu. Mã kích hoạt chỉ có trong dữ liệu vừa phát hành
 // (hệ thống chỉ lưu bản băm), nên phiếu không dựng lại được sau khi rời trang.
@@ -39,7 +39,7 @@ export function SlipSheet({ slips }: { slips: AccountSlipDto[] }) {
                   Mã kích hoạt: <span className="font-mono text-base font-bold tracking-wider">{s.activationCode}</span>
                 </p>
                 <p className="text-xs text-muted">
-                  Dùng một lần, hết hạn {fmt(s.expiresAt)}. Vào <span className="font-mono">{origin}/kich-hoat</span>, nhập mã đăng nhập, mã
+                  Dùng một lần, hết hạn {formatDate(s.expiresAt)}. Vào <span className="font-mono">{origin}/kich-hoat</span>, nhập mã đăng nhập, mã
                   kích hoạt và đặt mật khẩu mới.
                 </p>
               </article>

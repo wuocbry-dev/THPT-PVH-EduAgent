@@ -4,7 +4,7 @@ import { AUDIT_CHANNEL_NAMES, AUDIT_CHANNELS, type AuditFiltersDto, type AuditLo
 import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { getAuditFilters, listAuditLogs, type AuditFilters } from "../api/audit-api";
-import { Button, errorClass, Input, Select, Skeleton, Table } from "@/shared/ui";
+import { Button, DateTimeInput, errorClass, ErrorState, Input, Select, Skeleton, Table } from "@/shared/ui";
 
 const EMPTY: AuditFilters = { userId: "", channel: "", action: "", from: "", to: "" };
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -19,6 +19,7 @@ export function AuditLogViewer() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -37,9 +38,9 @@ export function AuditLogViewer() {
         if (!current) return;
         setItems(page.items);
         setNextCursor(page.nextCursor);
-        setError(null);
+        setLoadError(null);
       })
-      .catch((err) => current && setError(errorText(err)));
+      .catch((err) => current && setLoadError(errorText(err)));
     return () => {
       current = false;
     };
@@ -112,11 +113,11 @@ export function AuditLogViewer() {
         </label>
         <label className={label}>
           <span className="block">Từ</span>
-          <Input type="datetime-local" value={draft.from} onChange={(e) => set({ from: e.target.value })} className="w-auto" />
+          <DateTimeInput aria-label="Từ" value={draft.from} onValueChange={(from) => set({ from })} />
         </label>
         <label className={label}>
           <span className="block">Đến</span>
-          <Input type="datetime-local" value={draft.to} onChange={(e) => set({ to: e.target.value })} className="w-auto" />
+          <DateTimeInput aria-label="Đến" value={draft.to} onValueChange={(to) => set({ to })} />
         </label>
         <Button type="submit" >
           Lọc
@@ -135,7 +136,8 @@ export function AuditLogViewer() {
       </form>
 
       {error && <p className={errorClass}>{error}</p>}
-      {items === null && !error && <Skeleton />}
+      {loadError && <ErrorState message={loadError} onRetry={() => setFilters((f) => ({ ...f }))} />}
+      {items === null && !error && !loadError && <Skeleton />}
 
       {items && (
         <>

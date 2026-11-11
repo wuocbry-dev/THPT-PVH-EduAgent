@@ -4,7 +4,7 @@ import { CONTACT_STATUS_NAMES, CONTACT_STATUSES, type ContactDto, type ContactSt
 import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { CONTACTS_PAGE_SIZE, listContacts, updateContactStatus, type ContactList } from "../api/contacts-api";
-import { Button, errorClass, Select, Skeleton } from "@/shared/ui";
+import { Button, EmptyState, errorClass, ErrorState, Select, Skeleton } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -14,6 +14,8 @@ export function ContactManager() {
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<ContactList | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -21,13 +23,13 @@ export function ContactManager() {
       .then((data) => {
         if (!current) return;
         setResult(data);
-        setError(null);
+        setLoadError(null);
       })
-      .catch((err) => current && setError(errorText(err)));
+      .catch((err) => current && setLoadError(errorText(err)));
     return () => {
       current = false;
     };
-  }, [status, page]);
+  }, [status, page, version]);
 
   async function changeStatus(contact: ContactDto, next: ContactStatus) {
     setError(null);
@@ -61,6 +63,7 @@ export function ContactManager() {
       </Select>
 
       {error && <p className={errorClass}>{error}</p>}
+      {loadError && <ErrorState message={loadError} onRetry={() => setVersion((v) => v + 1)} />}
       {result === null && !error && <Skeleton />}
 
       {result && (
@@ -91,7 +94,11 @@ export function ContactManager() {
                 <p className="whitespace-pre-wrap text-sm">{contact.message}</p>
               </li>
             ))}
-            {result.items.length === 0 && <li className="text-sm text-muted">Không có liên hệ nào.</li>}
+            {result.items.length === 0 && (
+              <li>
+                <EmptyState title="Không có liên hệ nào.">Liên hệ khách gửi từ trang Liên hệ sẽ hiện ở đây.</EmptyState>
+              </li>
+            )}
           </ul>
           <div className="flex items-center gap-4 text-sm">
             <Button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} variant="ghost">

@@ -3,7 +3,7 @@
 import { ROLE_NAMES, type Permission, type Role, type RolesOverviewDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
 import { getRoles, updateRolePermissions } from "../api/users-api";
-import { Button, errorClass, Skeleton, Table, useToast } from "@/shared/ui";
+import { Button, errorClass, ErrorState, Skeleton, Table, useToast } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -15,19 +15,21 @@ export function RoleMatrix() {
   const [saving, setSaving] = useState<Role | null>(null);
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let current = true;
     getRoles()
       .then((data) => current && setOverview(data))
-      .catch((err) => current && setError(errorText(err)));
+      .catch((err) => current && setLoadError(errorText(err)));
     return () => {
       current = false;
     };
-  }, []);
+  }, [version]);
 
   if (!overview) {
-    return error ? <p className={errorClass}>{error}</p> : <Skeleton />;
+    return loadError ? <ErrorState message={loadError} onRetry={() => setVersion((v) => v + 1)} /> : <Skeleton />;
   }
 
   const saved = (role: Role) => overview.roles.find((r) => r.code === role)?.permissions ?? [];

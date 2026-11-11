@@ -18,7 +18,7 @@ import {
 import { itemPath } from "./library-card";
 import { LibraryItemForm } from "./library-item-form";
 import { previewItem, smallButton, StatusBadge } from "./library-submissions";
-import { Button, EmptyState, errorClass, Input, Select, Skeleton, Tabs, useConfirm } from "@/shared/ui";
+import { Button, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Tabs, useConfirm, usePrompt } from "@/shared/ui";
 
 export type LibraryTab = "duyet" | "kho" | "danh-muc" | "thong-ke";
 const TAB_NAMES: Record<LibraryTab, string> = { duyet: "Hàng chờ duyệt", kho: "Kho tài liệu", "danh-muc": "Danh mục", "thong-ke": "Thống kê" };
@@ -43,16 +43,20 @@ export function LibraryManager({ tabs = ["duyet", "kho", "danh-muc", "thong-ke"]
 const queueQuery = { scope: "all" as const, status: "PENDING_REVIEW" as const };
 
 function ReviewQueue() {
+  const promptFor = usePrompt();
   const list = useData(listSubmissions, queueQuery);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   async function act(item: LibraryItemDto, action: "approve" | "reject") {
-    const reason = action === "reject" ? prompt(`Lý do từ chối "${item.title}" (người gửi sẽ thấy):`)?.trim() : undefined;
+    const reason =
+      action === "reject"
+        ? await promptFor({ title: `Từ chối "${item.title}"`, label: "Lý do từ chối", hint: "Người gửi sẽ thấy lý do này.", kind: "textarea", required: true, confirmLabel: "Từ chối", tone: "danger" })
+        : undefined;
     if (action === "reject" && !reason) return;
     setError(null);
     try {
-      await reviewItem(item.id, action, reason);
+      await reviewItem(item.id, action, reason ?? undefined);
       setMessage(action === "approve" ? `Đã duyệt đăng "${item.title}".` : `Đã từ chối "${item.title}".`);
       list.reload();
     } catch (err) {
@@ -60,7 +64,7 @@ function ReviewQueue() {
     }
   }
 
-  if (list.error) return <p className={errorClass}>{list.error}</p>;
+  if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />;
   if (!list.data) return <Skeleton />;
   return (
     <div className="space-y-3">
@@ -158,7 +162,7 @@ function Catalog() {
         </Button>
       </form>
       {error && <p className={errorClass}>{error}</p>}
-      {list.error && <p className={errorClass}>{list.error}</p>}
+      {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
       {!list.data ? (
         <Skeleton />
       ) : list.data.length === 0 ? (
@@ -243,7 +247,7 @@ function Categories() {
     }
   }
 
-  if (list.error) return <p className={errorClass}>{list.error}</p>;
+  if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />;
   if (!list.data) return <Skeleton />;
   const current = list.data.find((c) => c.id === editing);
   const roots = list.data.filter((c) => !c.parentId && c.id !== editing);
@@ -298,8 +302,8 @@ function Categories() {
 }
 
 function Stats() {
-  const { data, error } = useData(getStats, undefined);
-  if (error) return <p className={errorClass}>{error}</p>;
+  const { data, error, reload } = useData(getStats, undefined);
+  if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Skeleton />;
   const tiles: [string, number][] = [
     ["Hôm nay", data.views.today],

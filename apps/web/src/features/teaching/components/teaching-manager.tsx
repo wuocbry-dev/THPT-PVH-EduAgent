@@ -18,7 +18,7 @@ import type { TeachingContext } from "./context";
 import { QuotaView } from "./quota-view";
 import { SummaryView } from "./summary-view";
 import { TeacherView } from "./teacher-view";
-import { errorClass, Select, Skeleton, Tabs } from "@/shared/ui";
+import { ErrorState, Select, Skeleton, Tabs } from "@/shared/ui";
 
 const TABS = [
   { id: "class", label: "Theo lớp" },
@@ -111,7 +111,16 @@ export function TeachingManager({ readOnly = false }: { readOnly?: boolean }) {
 
       <Tabs label="Phân công giảng dạy" items={TABS.map(({ id, label }) => ({ id, label }))} value={tab} onChange={setTab} />
 
-      {error && <p className={errorClass}>{error}</p>}
+      {error && (
+        <ErrorState
+          message={error}
+          onRetry={() => {
+            years.reload();
+            subjects.reload();
+            data.reload();
+          }}
+        />
+      )}
       {!ctx && !error && <Skeleton />}
       {ctx && tab === "class" && <ClassView key={ctx.scope.schoolYearId} ctx={ctx} />}
       {ctx && tab === "teacher" && <TeacherView ctx={ctx} />}

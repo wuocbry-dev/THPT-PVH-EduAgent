@@ -12,7 +12,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { mediaSrc } from "@/shared/lib/media-url";
 
 import { deleteMedia, listMedia, uploadMedia } from "../api/media-api";
-import { Button, EmptyState, errorClass, FileInput, Skeleton, Tabs, useConfirm } from "@/shared/ui";
+import { Button, EmptyState, errorClass, ErrorState, FileInput, Skeleton, Tabs, useConfirm } from "@/shared/ui";
 
 // Thư viện chỉ có ảnh và video; tệp đính kèm (PDF, Office) có vùng riêng trong form soạn bài.
 type VisualKind = "IMAGE" | "VIDEO";
@@ -41,6 +41,8 @@ export function MediaLibrary({ kind, onSelect, multiple = false, onSelectMany, o
   const [items, setItems] = useState<MediaDto[] | null>(null);
   const [filter, setFilter] = useState<VisualKind | "ALL">(kind ?? "ALL");
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
   const [progress, setProgress] = useState<number | null>(null);
   const [picked, setPicked] = useState<MediaDto[]>([]);
 
@@ -52,12 +54,16 @@ export function MediaLibrary({ kind, onSelect, multiple = false, onSelectMany, o
   useEffect(() => {
     let current = true;
     listMedia(filter === "ALL" ? undefined : filter)
-      .then((data) => current && setItems(data))
-      .catch((err) => current && setError(errorText(err)));
+      .then((data) => {
+        if (!current) return;
+        setItems(data);
+        setLoadError(null);
+      })
+      .catch((err) => current && setLoadError(errorText(err)));
     return () => {
       current = false;
     };
-  }, [filter]);
+  }, [filter, version]);
 
   const accept = [
     ...(kind !== "VIDEO" ? MEDIA_IMAGE_MIME_TYPES : []),
@@ -119,6 +125,7 @@ export function MediaLibrary({ kind, onSelect, multiple = false, onSelectMany, o
         </div>
       )}
       {error && <p className={errorClass}>{error}</p>}
+      {loadError && <ErrorState message={loadError} onRetry={() => setVersion((v) => v + 1)} />}
       {!kind && (
         <Tabs
           label="Lọc theo loại"

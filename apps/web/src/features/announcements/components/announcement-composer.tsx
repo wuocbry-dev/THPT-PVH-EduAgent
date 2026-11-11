@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { createAnnouncement, deleteAnnouncement, getAnnouncementTargets, listSentAnnouncements } from "../api/announcements-api";
-import { Button, buttonStyles, EmptyState, errorClass, FormActions, Input, Select, Skeleton, Textarea, useConfirm, useToast } from "@/shared/ui";
+import { Button, buttonStyles, DateInput, EmptyState, errorClass, ErrorState, FormActions, Input, Select, Skeleton, Textarea, useConfirm, useToast } from "@/shared/ui";
 
 // Nội dung gõ dạng văn bản thường: mỗi đoạn (cách nhau bằng dòng trống) thành một <p>, xuống dòng thành <br>.
 // Ký tự HTML được thoát; máy chủ vẫn làm sạch lại lần nữa.
@@ -55,7 +55,7 @@ export function AnnouncementComposer() {
     }
   }
 
-  if (targets.error) return <p className={errorClass}>{targets.error}</p>;
+  if (targets.error) return <ErrorState message={targets.error} onRetry={targets.reload} />;
   if (!targets.data) return <Skeleton />;
   const t = targets.data;
   const audiences: Audience[] = t.manageAll ? ["SCHOOL", "GRADE", "CLASS", "TEACHERS"] : ["CLASS"];
@@ -114,7 +114,7 @@ export function AnnouncementComposer() {
           <div className="flex flex-wrap items-end gap-4 text-sm">
             <label className="space-y-1">
               <span>Hiển thị đến hết ngày (tuỳ chọn)</span>
-              <Input name="expiresAt" type="date" className="w-auto" />
+              <DateInput name="expiresAt" className="w-auto" />
             </label>
             <label className="flex items-center gap-2 pb-2">
               <input name="pinned" type="checkbox" /> Ghim lên đầu
@@ -133,7 +133,7 @@ export function AnnouncementComposer() {
         <h3 id="da-gui" className="font-semibold">
           {t.manageAll ? "Thông báo đã gửi (toàn trường)" : "Thông báo tôi đã gửi"}
         </h3>
-        {sent.error && <p className={errorClass}>{sent.error}</p>}
+        {sent.error && <ErrorState message={sent.error} onRetry={sent.reload} />}
         {sent.data?.length === 0 && <EmptyState>Chưa có thông báo nào.</EmptyState>}
         <ul className="space-y-2">
           {sent.data?.map((a) => (

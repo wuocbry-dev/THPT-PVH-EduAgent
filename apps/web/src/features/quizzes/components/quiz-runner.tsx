@@ -7,7 +7,7 @@ import { ApiError } from "@/shared/lib/api-client";
 import { errorText } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { getAttempt, saveAnswer, submitAttempt } from "../api/quizzes-api";
-import { Button, Skeleton, useConfirm } from "@/shared/ui";
+import { Button, ErrorState, Skeleton, useConfirm } from "@/shared/ui";
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -102,7 +102,7 @@ export function QuizRunner({ attemptId }: { attemptId: string }) {
     }
   }
 
-  if (error && !attempt) return <p className="text-sm text-danger">{error}</p>;
+  if (error && !attempt) return <ErrorState message={error} onRetry={() => void load()} />;
   if (!attempt) return <Skeleton label="Đang tải bài…" />;
 
   if (!running) return <QuizResult attempt={attempt} back={`${base}/trac-nghiem`} />;

@@ -3,15 +3,15 @@
 import { POST_STATUS_NAMES, POST_STATUSES, type PostDto, type PostStatus } from "@pvh/shared";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { formatDateTime } from "@/shared/lib/format";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { CategorySelect } from "@/features/categories";
 
 import { listManagePosts } from "../api/posts-api";
 import { PostStatusBadge } from "./post-status-badge";
-import { errorClass, Select, Skeleton, Table } from "@/shared/ui";
+import { EmptyState, ErrorState, Select, Skeleton, Table } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const formatDate = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
 // Danh sách bài viết trong CMS, lọc theo trạng thái và chuyên mục.
 export function PostManager() {
@@ -20,6 +20,7 @@ export function PostManager() {
   const [categoryId, setCategoryId] = useState("");
   const [posts, setPosts] = useState<PostDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -33,7 +34,7 @@ export function PostManager() {
     return () => {
       current = false;
     };
-  }, [status, categoryId]);
+  }, [status, categoryId, version]);
 
   return (
     <div className="space-y-4">
@@ -58,7 +59,7 @@ export function PostManager() {
         </Link>
       </div>
 
-      {error && <p className={errorClass}>{error}</p>}
+      {error && <ErrorState message={error} onRetry={() => setVersion((v) => v + 1)} />}
       {posts === null && !error && <Skeleton />}
 
       {posts && (
@@ -90,17 +91,17 @@ export function PostManager() {
                 </td>
                 <td className="py-2">
                   {post.publishedAt
-                    ? formatDate(post.publishedAt)
+                    ? formatDateTime(post.publishedAt)
                     : post.publishAt
-                      ? `Hẹn ${formatDate(post.publishAt)}`
+                      ? `Hẹn ${formatDateTime(post.publishAt)}`
                       : "—"}
                 </td>
               </tr>
             ))}
             {posts.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-4 text-muted">
-                  Không có bài viết phù hợp.
+                <td colSpan={5} className="py-2">
+                  <EmptyState title="Không có bài viết phù hợp." className="border-0">Đổi trạng thái/chuyên mục đang lọc, hoặc bấm Viết bài mới.</EmptyState>
                 </td>
               </tr>
             )}

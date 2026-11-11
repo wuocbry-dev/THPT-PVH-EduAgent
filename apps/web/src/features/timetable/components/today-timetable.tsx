@@ -2,14 +2,15 @@
 
 import { TIMETABLE_DAY_NAMES } from "@pvh/shared";
 import Link from "next/link";
+import { formatIsoDay } from "@/shared/lib/format";
 import { useData } from "@/shared/lib/use-data";
 import { getMyWeek } from "../api/timetable-api";
-import { errorClass, Skeleton } from "@/shared/ui";
+import { Skeleton, ErrorState } from "@/shared/ui";
 
 // Hôm nay học (dạy) gì: lấy tuần hiện tại từ thời khoá biểu đã công bố có hiệu lực, chỉ hiện ngày hôm nay.
 export function TodayTimetable({ href }: { href: string }) {
   const week = useData(getMyWeek, "");
-  if (week.error) return <p className={errorClass}>{week.error}</p>;
+  if (week.error) return <ErrorState message={week.error} onRetry={week.reload} />;
   if (!week.data) return <Skeleton />;
   const { today, days, frame } = week.data;
   const day = days.find((d) => d.date === today);
@@ -19,7 +20,7 @@ export function TodayTimetable({ href }: { href: string }) {
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted">
-        {day ? TIMETABLE_DAY_NAMES[day.day] : "Hôm nay"} · {new Date(`${today}T00:00:00`).toLocaleDateString("vi-VN")}
+        {day ? TIMETABLE_DAY_NAMES[day.day] : "Hôm nay"} · {formatIsoDay(today)}
       </p>
       {slots.length === 0 ? (
         <p className="text-sm">Hôm nay không có tiết học nào trên thời khoá biểu.</p>

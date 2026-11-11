@@ -6,7 +6,7 @@ import { useData } from "@/shared/lib/use-data";
 
 import { downloadExport, getSlots, getStats } from "../api/timetable-api";
 import { errorText, type EditorContext } from "./context";
-import { Button, EmptyState, errorClass, Select, Table } from "@/shared/ui";
+import { Button, EmptyState, errorClass, Select, Table, ErrorState } from "@/shared/ui";
 
 type Mode = "class" | "teacher" | "room";
 
@@ -81,7 +81,8 @@ export function ViewsTab({ ctx }: { ctx: EditorContext }) {
 
   return (
     <section className="space-y-3" aria-label="Xem lịch">
-      {(error ?? slots.error) && <p className={errorClass}>{error ?? slots.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {slots.error && <ErrorState message={slots.error} onRetry={slots.reload} />}
       <div className="flex flex-wrap items-end gap-3 print:hidden">
         <label className="space-y-1 text-sm">
           <span>Xem theo</span>

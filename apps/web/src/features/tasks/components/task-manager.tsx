@@ -21,7 +21,7 @@ import {
   type TaskFilters,
 } from "../api/tasks-api";
 import { TaskForm } from "./task-form";
-import { Button, errorClass, Input, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
+import { Button, DateInput, EmptyState, errorClass, ErrorState, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
 
 type Editing = { mode: "create" } | { mode: "edit"; task: TaskDto } | null;
 
@@ -36,6 +36,7 @@ export function TaskManager() {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [tasks, setTasks] = useState<TaskDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [version, setVersion] = useState(0);
 
@@ -53,7 +54,7 @@ export function TaskManager() {
           if (current) setAssignees(list);
         }
       })
-      .catch((err) => current && setError(errorText(err)));
+      .catch((err) => current && setLoadError(errorText(err)));
     return () => {
       current = false;
     };
@@ -65,9 +66,9 @@ export function TaskManager() {
       .then((data) => {
         if (!current) return;
         setTasks(data);
-        setError(null);
+        setLoadError(null);
       })
-      .catch((err) => current && setError(errorText(err)));
+      .catch((err) => current && setLoadError(errorText(err)));
     return () => {
       current = false;
     };
@@ -135,11 +136,11 @@ export function TaskManager() {
           </label>
           <label className="space-y-1 text-xs">
             <span className="block">Hạn từ ngày</span>
-            <Input type="date" value={filters.dueFrom} onChange={(e) => setFilter({ dueFrom: e.target.value })} className="w-auto" />
+            <DateInput value={filters.dueFrom} onValueChange={(dueFrom) => setFilter({ dueFrom })} className="w-auto" />
           </label>
           <label className="space-y-1 text-xs">
             <span className="block">đến ngày</span>
-            <Input type="date" value={filters.dueTo} onChange={(e) => setFilter({ dueTo: e.target.value })} className="w-auto" />
+            <DateInput value={filters.dueTo} onValueChange={(dueTo) => setFilter({ dueTo })} className="w-auto" />
           </label>
           <Button onClick={() => setFilters(EMPTY_FILTERS)} variant="secondary">
             Xóa lọc
@@ -166,6 +167,7 @@ export function TaskManager() {
       )}
 
       {error && <p className={errorClass}>{error}</p>}
+      {loadError && <ErrorState message={loadError} onRetry={reload} />}
       {tasks === null && !error && <Skeleton />}
 
       {tasks && (
@@ -232,8 +234,8 @@ export function TaskManager() {
             })}
             {tasks.length === 0 && (
               <tr>
-                <td colSpan={canAssign ? 6 : 5} className="py-4 text-muted">
-                  Không có công việc nào.
+                <td colSpan={canAssign ? 6 : 5} className="py-2">
+                  <EmptyState title="Không có công việc nào." className="border-0">{canAssign ? "Đổi bộ lọc hoặc bấm Giao việc mới." : "Khi có việc được giao, việc sẽ hiện ở đây."}</EmptyState>
                 </td>
               </tr>
             )}

@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { fromDateTimeLocal, toDateTimeLocal } from "@/shared/lib/format";
 import { createEvent, deleteEvent, getEventTargets, updateEvent } from "../api/events-api";
-import { Button, errorClass, Input, Select, useConfirm } from "@/shared/ui";
+import { Button, DateTimeInput, errorClass, Input, Select, useConfirm } from "@/shared/ui";
 
 interface Props {
   // Có `event` thì là sửa, không thì là thêm mới với giờ gợi ý `defaultStart` (datetime-local).
@@ -111,28 +111,16 @@ export function EventForm({ event, defaultStart, onSaved, onCancel }: Props) {
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block space-y-1 text-sm">
           <span>Bắt đầu</span>
-          <Input
-            name="startAt"
-            type="datetime-local"
-            defaultValue={event ? toDateTimeLocal(event.startAt) : defaultStart}
-            required
-            
- />
+          <DateTimeInput name="startAt" aria-label="Bắt đầu" defaultValue={event ? toDateTimeLocal(event.startAt) : defaultStart} required />
         </label>
         <label className="block space-y-1 text-sm">
           <span>Kết thúc</span>
-          <Input
-            name="endAt"
-            type="datetime-local"
-            defaultValue={event ? toDateTimeLocal(event.endAt) : undefined}
-            required
-            
- />
+          <DateTimeInput name="endAt" aria-label="Kết thúc" defaultValue={event ? toDateTimeLocal(event.endAt) : undefined} required />
         </label>
       </div>
       {error && <p className={errorClass}>{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending} full className="w-auto">
+        <Button type="submit" disabled={pending}>
           {event ? "Lưu thay đổi" : "Thêm sự kiện"}
         </Button>
         <Button onClick={onCancel} variant="secondary">

@@ -24,7 +24,7 @@ import {
   type UserFilters,
 } from "../api/users-api";
 import { UserForm } from "./user-form";
-import { Button, buttonStyles, errorClass, Input, Select, Skeleton, Table, useConfirm, useToast } from "@/shared/ui";
+import { Button, buttonStyles, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, useConfirm, usePrompt, useToast } from "@/shared/ui";
 
 type Editing = { mode: "create" } | { mode: "edit"; user: UserDto } | null;
 
@@ -33,11 +33,13 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 
 export function UserManager() {
   const ask = useConfirm();
+  const promptFor = usePrompt();
   const toast = useToast();
   const base = usePortalBase();
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [result, setResult] = useState<UserListDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
   // Phiếu vừa cấp lại: mã kích hoạt chỉ có ở đây, đóng panel là mất.
@@ -51,9 +53,9 @@ export function UserManager() {
       .then((data) => {
         if (!current) return;
         setResult(data);
-        setError(null);
+        setLoadError(null);
       })
-      .catch((err) => current && setError(errorText(err)));
+      .catch((err) => current && setLoadError(errorText(err)));
     return () => {
       current = false;
     };
@@ -92,7 +94,16 @@ export function UserManager() {
   }
 
   async function resetPassword(user: UserDto) {
-    const newPassword = prompt(`Mật khẩu mới cho ${user.fullName} (ít nhất ${PASSWORD_MIN_LENGTH} ký tự):`);
+    const newPassword = await promptFor({
+      title: `Đặt lại mật khẩu cho ${user.fullName}`,
+      message: "Mọi phiên đăng nhập của người này sẽ bị đăng xuất.",
+      label: "Mật khẩu mới",
+      hint: `Ít nhất ${PASSWORD_MIN_LENGTH} ký tự.`,
+      kind: "password",
+      required: true,
+      minLength: PASSWORD_MIN_LENGTH,
+      confirmLabel: "Đặt lại mật khẩu",
+    });
     if (!newPassword) return;
     try {
       await resetUserPassword(user.id, newPassword);
@@ -170,6 +181,7 @@ export function UserManager() {
       )}
 
       {error && <p className={errorClass}>{error}</p>}
+      {loadError && <ErrorState message={loadError} onRetry={reload} />}
 
       {slip && (
         <section className="space-y-3 rounded-xl border border-warning/40 p-4 print:border-0 print:p-0" aria-label="Phiếu tài khoản mới">
@@ -242,8 +254,8 @@ export function UserManager() {
                 ))}
                 {result.items.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-4 text-muted">
-                      Không có người dùng phù hợp.
+                    <td colSpan={8} className="py-2">
+                      <EmptyState title="Không có người dùng phù hợp." className="border-0">Thử bỏ bớt điều kiện lọc hoặc tìm theo mã/email khác.</EmptyState>
                     </td>
                   </tr>
                 )}

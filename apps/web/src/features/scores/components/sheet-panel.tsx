@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { getSheet } from "../api/scores-api";
 import { ScoreGrid } from "./score-grid";
-import { errorClass, Skeleton } from "@/shared/ui";
+import { Skeleton, ErrorState } from "@/shared/ui";
 
 const loadSheet = (key: string) => {
   const [assessmentId, classId] = key.split(":") as [string, string];
@@ -28,7 +28,7 @@ export function SheetPanel({
   const [local, setLocal] = useState<ScoreSheetDto | null>(null);
   const sheet = local ?? loaded.data;
 
-  if (loaded.error) return <p className={errorClass}>{loaded.error}</p>;
+  if (loaded.error) return <ErrorState message={loaded.error} onRetry={loaded.reload} />;
   if (!sheet) return <Skeleton label="Đang tải bảng điểm…" />;
   return (
     <ScoreGrid

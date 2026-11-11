@@ -4,7 +4,7 @@ import { TASK_PRIORITIES, TASK_PRIORITY_NAMES, type TaskAssigneeDto, type TaskDt
 import { useState, type FormEvent } from "react";
 import { fromDateTimeLocal, toDateTimeLocal } from "@/shared/lib/format";
 import { createTask, updateTask } from "../api/tasks-api";
-import { Button, Input, Select, Textarea, errorClass } from "@/shared/ui";
+import { Button, DateTimeInput, errorClass, Input, Select, Textarea } from "@/shared/ui";
 
 interface Props {
   // Có `task` thì là sửa, không thì là giao việc mới.
@@ -80,17 +80,11 @@ export function TaskForm({ task, assignees, onSaved, onCancel }: Props) {
       </div>
       <label className="block space-y-1 text-sm">
         <span>Hạn chót</span>
-        <Input
-          name="dueAt"
-          type="datetime-local"
-          defaultValue={task ? toDateTimeLocal(task.dueAt) : ""}
-          required
-          
- />
+        <DateTimeInput name="dueAt" aria-label="Hạn chót" defaultValue={task ? toDateTimeLocal(task.dueAt) : ""} required />
       </label>
       {error && <p className={errorClass}>{error}</p>}
       <div className="flex gap-2">
-        <Button type="submit" disabled={pending} full className="w-auto">
+        <Button type="submit" disabled={pending}>
           {task ? "Lưu thay đổi" : "Giao việc"}
         </Button>
         <Button onClick={onCancel} variant="secondary">

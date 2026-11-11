@@ -8,7 +8,7 @@ import { FrameTab } from "./frame-tab";
 import { GridTab } from "./grid-tab";
 import { VersionsTab } from "./versions-tab";
 import { ViewsTab } from "./views-tab";
-import { Select, Skeleton, Tabs, errorClass } from "@/shared/ui";
+import { Select, Skeleton, Tabs, ErrorState } from "@/shared/ui";
 
 const TABS = [
   { id: "grid", label: "Xếp lịch theo lớp" },
@@ -35,7 +35,7 @@ export function TimetableManager({ readOnly = false }: { readOnly?: boolean }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("grid");
   const [versionId, setVersionId] = useState("");
 
-  if (data.error) return <p className={errorClass}>{data.error}</p>;
+  if (data.error) return <ErrorState message={data.error} onRetry={data.reload} />;
   if (!data.data) return <Skeleton />;
   const d = data.data;
   // Mặc định: bản nháp mới nhất, không có thì bản công bố mới nhất.

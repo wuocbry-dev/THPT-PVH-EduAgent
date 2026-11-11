@@ -1,5 +1,6 @@
 import type { AuditFiltersDto, AuditLogPageDto } from "@pvh/shared";
 import { api } from "@/shared/lib/api-client";
+import { fromDateTimeLocal } from "@/shared/lib/format";
 
 export interface AuditFilters {
   userId: string;
@@ -17,8 +18,8 @@ export function listAuditLogs(filters: AuditFilters, cursor?: string) {
   if (filters.userId) params.set("userId", filters.userId);
   if (filters.channel) params.set("channel", filters.channel);
   if (filters.action.trim()) params.set("action", filters.action.trim());
-  if (filters.from) params.set("from", new Date(filters.from).toISOString());
-  if (filters.to) params.set("to", new Date(filters.to).toISOString());
+  if (filters.from) params.set("from", fromDateTimeLocal(filters.from));
+  if (filters.to) params.set("to", fromDateTimeLocal(filters.to));
   if (cursor) params.set("cursor", cursor);
   return api<AuditLogPageDto>(`/audit-logs?${params}`);
 }

@@ -11,9 +11,12 @@ import {
   updateSchoolYear,
 } from "../api/academic-api";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
+import { Button, DateInput, errorClass, ErrorState, Input, Select, Table, useConfirm } from "@/shared/ui";
 
 const fmt = (iso: string) => iso.split("-").reverse().join("/");
+
+// Chưa có năm học nào thì không gọi API (tránh 400 khi thiếu schoolYearId).
+const loadSemesters = (schoolYearId: string) => (schoolYearId ? listSemesters(schoolYearId) : Promise.resolve([]));
 
 export function SchoolYearSection() {
   const ask = useConfirm();
@@ -21,7 +24,7 @@ export function SchoolYearSection() {
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const activeId = selected ?? years.data?.find((y) => y.isCurrent)?.id ?? years.data?.[0]?.id ?? "";
-  const semesters = useData(listSemesters, activeId);
+  const semesters = useData(loadSemesters, activeId);
 
   async function run(action: () => Promise<unknown>, after: () => void = years.reload) {
     setError(null);
@@ -62,12 +65,13 @@ export function SchoolYearSection() {
     }, semesters.reload);
   }
 
-  const shownError = error ?? years.error ?? semesters.error;
   const taken = new Set(semesters.data?.map((s) => s.number));
 
   return (
     <section className="space-y-6" aria-label="Năm học và học kỳ">
-      {shownError && <p className={errorClass}>{shownError}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {years.error && <ErrorState message={years.error} onRetry={years.reload} />}
+      {semesters.error && <ErrorState message={semesters.error} onRetry={semesters.reload} />}
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold">Năm học</h2>
@@ -122,11 +126,11 @@ export function SchoolYearSection() {
           </label>
           <label className="space-y-1 text-sm">
             <span>Bắt đầu</span>
-            <Input name="startDate" type="date" required className="w-auto" />
+            <DateInput name="startDate" required className="w-auto" />
           </label>
           <label className="space-y-1 text-sm">
             <span>Kết thúc</span>
-            <Input name="endDate" type="date" required className="w-auto" />
+            <DateInput name="endDate" required className="w-auto" />
           </label>
           <Button type="submit" >
             Thêm năm học
@@ -171,11 +175,11 @@ export function SchoolYearSection() {
               </label>
               <label className="space-y-1 text-sm">
                 <span>Bắt đầu</span>
-                <Input name="startDate" type="date" required className="w-auto" />
+                <DateInput name="startDate" required className="w-auto" />
               </label>
               <label className="space-y-1 text-sm">
                 <span>Kết thúc</span>
-                <Input name="endDate" type="date" required className="w-auto" />
+                <DateInput name="endDate" required className="w-auto" />
               </label>
               <Button type="submit" >
                 Thêm học kỳ

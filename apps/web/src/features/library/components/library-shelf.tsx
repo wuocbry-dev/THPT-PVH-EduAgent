@@ -6,7 +6,7 @@ import { formatDateTime } from "@/shared/lib/format";
 import { useData } from "@/shared/lib/use-data";
 import { getMine } from "../api/library-api";
 import { CardGrid } from "./library-card";
-import { Skeleton } from "@/shared/ui";
+import { ErrorState, Skeleton } from "@/shared/ui";
 
 const progressNote = (item: LibraryShelfItemDto) => {
   if (item.position === null) return undefined;
@@ -16,8 +16,8 @@ const progressNote = (item: LibraryShelfItemDto) => {
 
 // Tủ sách trong cổng: tài liệu yêu thích và lịch sử đọc (đọc tiếp đúng chỗ).
 export function LibraryShelf() {
-  const { data, error } = useData(getMine, undefined);
-  if (error) return <p className="text-sm text-danger">{error}</p>;
+  const { data, error, reload } = useData(getMine, undefined);
+  if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Skeleton />;
   return (
     <div className="space-y-8">

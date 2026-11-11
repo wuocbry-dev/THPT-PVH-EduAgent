@@ -4,6 +4,7 @@ import type { CreatePostRequest, PostAttachmentDto, PostDto } from "@pvh/shared"
 import { Eye } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { formatDateTime } from "@/shared/lib/format";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { CategorySelect } from "@/features/categories";
 import { MediaLibrary } from "@/features/media";
@@ -14,10 +15,9 @@ import { PostActions } from "./post-actions";
 import { PostStatusBadge } from "./post-status-badge";
 import { RichTextEditor } from "./rich-text-editor";
 import { PostArticle, type ArticleData } from "./view/post-article";
-import { Button, Dialog, errorClass, FormActions, Input, Skeleton, Textarea } from "@/shared/ui";
+import { Button, Dialog, errorClass, ErrorState, FormActions, Input, Skeleton, Textarea } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const formatTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
 const articleOf = (post: PostDto): ArticleData => ({
   ...post,
@@ -28,6 +28,7 @@ const articleOf = (post: PostDto): ArticleData => ({
 export function PostEditor({ postId }: { postId?: string }) {
   const [post, setPost] = useState<PostDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!postId) return;
@@ -38,10 +39,20 @@ export function PostEditor({ postId }: { postId?: string }) {
     return () => {
       current = false;
     };
-  }, [postId]);
+  }, [postId, version]);
 
   if (postId && !post) {
-    return error ? <p className={errorClass}>{error}</p> : <Skeleton />;
+    return error ? (
+      <ErrorState
+        message={error}
+        onRetry={() => {
+          setError(null);
+          setVersion((v) => v + 1);
+        }}
+      />
+    ) : (
+      <Skeleton />
+    );
   }
   // key: nạp lại form khi bài đổi (vd. sau khi lưu hoặc chuyển trạng thái).
   return <PostForm key={post ? `${post.id}-${post.status}` : "new"} post={post} onPost={setPost} />;
@@ -116,8 +127,8 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
             {post.source === "TELEGRAM" && (
               <span className="rounded-xl bg-primary-soft px-1.5 py-0.5 text-xs text-primary">Tạo qua Telegram</span>
             )}
-            {post.publishAt && <span>Hẹn đăng: {formatTime(post.publishAt)}</span>}
-            {post.publishedAt && <span>Đã đăng: {formatTime(post.publishedAt)}</span>}
+            {post.publishAt && <span>Hẹn đăng: {formatDateTime(post.publishAt)}</span>}
+            {post.publishedAt && <span>Đã đăng: {formatDateTime(post.publishedAt)}</span>}
           </div>
           {post.status === "REJECTED" && post.rejectReason && (
             <p className="rounded-xl border border-danger/40 bg-danger-soft p-3 text-sm text-danger">
@@ -216,7 +227,7 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
           <AttachmentsField value={attachments} onChange={setAttachments} />
           {error && <p className={errorClass}>{error}</p>}
           <FormActions>
-            <Button type="submit" disabled={pending} full className="w-auto">
+            <Button type="submit" disabled={pending}>
               {post ? "Lưu thay đổi" : "Lưu nháp"}
             </Button>
             <Button type="button" variant="secondary" onClick={() => setPreviewing(true)}>

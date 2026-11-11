@@ -3,11 +3,11 @@
 import { audienceLabel, type AuthMeDto, type EventDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
 import { api } from "@/shared/lib/api-client";
-import { formatDateTime, toDateTimeLocal } from "@/shared/lib/format";
+import { formatDateTime } from "@/shared/lib/format";
 import { listEvents } from "../api/events-api";
 import { eventsOnDay, monthGrid, WEEKDAYS } from "../lib/calendar";
 import { EventForm } from "./event-form";
-import { Button, errorClass, Skeleton } from "@/shared/ui";
+import { Button, ErrorState, Skeleton } from "@/shared/ui";
 
 type Editing = { mode: "create"; start: string } | { mode: "edit"; event: EventDto } | null;
 
@@ -64,7 +64,7 @@ export function EventCalendar() {
 
   // Giờ gợi ý khi thêm sự kiện vào một ngày: 08:00.
   const startOf = (date: Date) =>
-    toDateTimeLocal(new Date(date.getFullYear(), date.getMonth(), date.getDate(), 8, 0).toISOString());
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}T08:00`;
 
   const monthEvents = (events ?? []).filter((e) => {
     const start = new Date(cursor.year, cursor.month, 1);
@@ -119,7 +119,7 @@ export function EventCalendar() {
         />
       )}
 
-      {error && <p className={errorClass}>{error}</p>}
+      {error && <ErrorState message={error} onRetry={() => setVersion((v) => v + 1)} />}
       {events === null && !error && <Skeleton />}
 
       {events && (

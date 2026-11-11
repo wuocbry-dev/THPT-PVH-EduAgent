@@ -2,13 +2,13 @@
 
 import { useData } from "@/shared/lib/use-data";
 import { getMyTeaching } from "../api/teaching-api";
-import { errorClass, Skeleton, Table } from "@/shared/ui";
+import { EmptyState, ErrorState, Skeleton, Table } from "@/shared/ui";
 
 // Cổng giáo viên: "Lớp tôi dạy" (lớp, môn, số tiết/tuần, sĩ số) — chỉ phân công của chính mình.
 export function MyClasses() {
-  const { data, error } = useData(getMyTeaching, undefined);
+  const { data, error, reload } = useData(getMyTeaching, undefined);
 
-  if (error) return <p className={errorClass}>{error}</p>;
+  if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Skeleton />;
 
   return (
@@ -17,7 +17,7 @@ export function MyClasses() {
         Năm học {data.schoolYearName ?? "—"}: đang dạy <strong>{data.totalPeriods}</strong> tiết/tuần, định mức {data.weeklyQuota} tiết/tuần.
       </p>
       {data.items.length === 0 ? (
-        <p className="text-sm text-muted">Bạn chưa được phân công lớp nào. Liên hệ Ban giám hiệu nếu cần.</p>
+        <EmptyState>Bạn chưa được phân công lớp nào. Liên hệ Ban giám hiệu nếu cần.</EmptyState>
       ) : (
         <Table>
           <thead className="border-b border-border">

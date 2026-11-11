@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { getMyUnavailability, getMyWeek, saveMyUnavailability } from "../api/timetable-api";
 import { WeekGrid } from "./week-grid";
-import { Button, errorClass, Skeleton, Table, useToast } from "@/shared/ui";
+import { Button, errorClass, Skeleton, Table, useToast, ErrorState } from "@/shared/ui";
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -15,7 +15,7 @@ export function MyTimetable({ withUnavailability = false }: { withUnavailability
   const [date, setDate] = useState("");
   const week = useData(getMyWeek, date);
 
-  if (week.error) return <p className={errorClass}>{week.error}</p>;
+  if (week.error) return <ErrorState message={week.error} onRetry={week.reload} />;
   if (!week.data) return <Skeleton />;
   const current = week.data;
 

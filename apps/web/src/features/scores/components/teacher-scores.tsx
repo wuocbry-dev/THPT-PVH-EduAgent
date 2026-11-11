@@ -2,13 +2,12 @@
 
 import { ASSESSMENT_CLASS_STATUS_NAMES, ASSESSMENT_TYPE_NAMES, type AssessmentDto, type ScoreTeachingPairDto } from "@pvh/shared";
 import { useCallback, useRef, useState, type FormEvent } from "react";
-import { formatDate } from "@/shared/lib/format";
+import { formatDate, vnToday } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { createAssessment, deleteAssessment, getScoreContext, listAssessments } from "../api/scores-api";
 import { SheetPanel } from "./sheet-panel";
 import { UNSAVED_MESSAGE } from "./use-unsaved-warning";
-import { Button, EmptyState, errorClass, Input, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
-const vnToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+import { Button, DateInput, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
 const pairKey = (p: { classId: string; subjectId: string }) => `${p.classId}:${p.subjectId}`;
 const loadAssessments = (key: string) => {
   const [semesterId, classId, subjectId] = key.split(":");
@@ -74,7 +73,7 @@ export function TeacherScores() {
     }
   }
 
-  if (ctx.error) return <p className={errorClass}>{ctx.error}</p>;
+  if (ctx.error) return <ErrorState message={ctx.error} onRetry={ctx.reload} />;
   if (!ctx.data) return <Skeleton />;
   if (!ctx.data.schoolYearId) return <EmptyState>Chưa có năm học hiện hành.</EmptyState>;
 
@@ -114,9 +113,10 @@ export function TeacherScores() {
       </div>
 
       {pairs.length === 0 && (
-        <p className="text-sm text-muted">Học kỳ này bạn chưa được phân công môn tính điểm nào. Liên hệ Ban giám hiệu nếu cần.</p>
+        <EmptyState>Học kỳ này bạn chưa được phân công môn tính điểm nào. Liên hệ Ban giám hiệu nếu cần.</EmptyState>
       )}
-      {(error ?? assessments.error) && <p className={errorClass}>{error ?? assessments.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {assessments.error && <ErrorState message={assessments.error} onRetry={assessments.reload} />}
 
       {pair && (
         <>
@@ -186,7 +186,7 @@ export function TeacherScores() {
             <span className="w-full text-sm font-medium">Tạo đợt kiểm tra thường xuyên (mã tự sinh)</span>
             <label className="space-y-1 text-sm">
               <span>Ngày kiểm tra</span>
-              <Input name="testDate" type="date" required defaultValue={vnToday()} className="w-auto" />
+              <DateInput name="testDate" required defaultValue={vnToday()} className="w-auto" />
             </label>
             <label className="space-y-1 text-sm">
               <span>Mô tả (tuỳ chọn)</span>

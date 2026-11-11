@@ -5,12 +5,13 @@ import { useState } from "react";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { approveAdjustment, listAdjustments, rejectAdjustment } from "../api/scores-api";
 import { AdjustmentList } from "./adjustment-list";
-import { Button, errorClass, Select, useConfirm } from "@/shared/ui";
+import { Button, errorClass, ErrorState, Select, useConfirm, usePrompt } from "@/shared/ui";
 
 // Cổng BGH: duyệt hoặc từ chối (bắt buộc lý do) đề nghị điều chỉnh điểm sau hạn. Duyệt thì điểm mới được ghi kèm lịch sử
 // (người đề nghị, người duyệt, lý do); nếu điểm đã đổi sau khi gửi đề nghị thì hệ thống từ chối áp dụng.
 export function AdjustmentReview() {
   const ask = useConfirm();
+  const promptFor = usePrompt();
   const [status, setStatus] = useState<ScoreAdjustmentStatus | "">("PENDING");
   const list = useData(listAdjustments, status);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +39,8 @@ export function AdjustmentReview() {
           ))}
         </Select>
       </label>
-      {(error ?? list.error) && <p className={errorClass}>{error ?? list.error}</p>}
+      {error && <p className={errorClass}>{error}</p>}
+      {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
       {list.data && (
         <AdjustmentList
           items={list.data}
@@ -58,8 +60,8 @@ export function AdjustmentReview() {
                 <Button
                   
                   variant="secondary" size="sm"
-                  onClick={() => {
-                    const note = window.prompt("Lý do từ chối:")?.trim();
+                  onClick={async () => {
+                    const note = await promptFor({ title: "Từ chối đề nghị điều chỉnh", label: "Lý do từ chối", hint: "Giáo viên gửi đề nghị sẽ thấy lý do này.", kind: "textarea", required: true, confirmLabel: "Từ chối", tone: "danger" });
                     if (note) void run(() => rejectAdjustment(a.id, note));
                   }}
                 >

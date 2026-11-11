@@ -1,6 +1,7 @@
 "use client";
 
 import { ALERT_KIND_NAMES, ROLE_NAMES, USER_STATUS_NAMES, type BulkUserAction, type BulkUserActionResultDto, type UserDto } from "@pvh/shared";
+import { ShieldCheck } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
@@ -21,7 +22,7 @@ import {
   searchUsers,
   unblock,
 } from "../api/monitoring-api";
-import { Button, EmptyState, errorClass, Input, Select, Skeleton, Table, Tabs, useConfirm } from "@/shared/ui";
+import { Button, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, Tabs, useConfirm } from "@/shared/ui";
 
 // Bước 28: hai mục menu cùng dùng trang này. "Lỗi và hàng đợi" (nhóm Hệ thống) và "Bảo mật và đăng nhập" (nhóm Tài khoản).
 export type MonitoringSection = "system" | "security";
@@ -97,11 +98,14 @@ function AlertsTab() {
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={!open} onChange={(e) => setOpen(!e.target.checked)} /> Xem cả cảnh báo đã đóng
       </label>
-      {(error || action.error) && <p className={errorClass}>{error ?? action.error}</p>}
+      {action.error && <p className={errorClass}>{action.error}</p>}
+      {error && <ErrorState message={error} onRetry={reload} />}
       {!data ? (
         <Skeleton />
       ) : data.length === 0 ? (
-        <p className="text-sm text-muted">{open ? "Không có cảnh báo nào đang mở." : "Chưa có cảnh báo nào."}</p>
+        <EmptyState icon={ShieldCheck} title={open ? "Không có cảnh báo nào đang mở." : "Chưa có cảnh báo nào."}>
+          Hệ thống tự mở cảnh báo khi dịch vụ lỗi hoặc chạm ngưỡng.
+        </EmptyState>
       ) : (
         <ul className="space-y-2">
           {data.map((a) => (
@@ -137,7 +141,8 @@ function ErrorsTab() {
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={resolved} onChange={(e) => setResolved(e.target.checked)} /> Xem nhóm đã xử lý
       </label>
-      {(error || action.error) && <p className={errorClass}>{error ?? action.error}</p>}
+      {action.error && <p className={errorClass}>{action.error}</p>}
+      {error && <ErrorState message={error} onRetry={reload} />}
       {!data ? (
         <Skeleton />
       ) : data.length === 0 ? (
@@ -184,7 +189,8 @@ function JobsTab() {
   return (
     <section className="space-y-3">
       <p className="text-sm text-muted">Job thất bại hẳn (đã hết lượt thử) đang lưu trong từng hàng đợi. Chạy lại khi đã khắc phục nguyên nhân.</p>
-      {(error || action.error) && <p className={errorClass}>{error ?? action.error}</p>}
+      {action.error && <p className={errorClass}>{action.error}</p>}
+      {error && <ErrorState message={error} onRetry={reload} />}
       {!data ? (
         <Skeleton />
       ) : data.length === 0 ? (
@@ -231,7 +237,7 @@ function JobsTab() {
 function SecurityTab() {
   const { data, error, reload } = useData(getSecurity, undefined);
   const action = useAction(reload);
-  if (error && !data) return <p className={errorClass}>{error}</p>;
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Skeleton />;
   return (
     <div className="space-y-6">
@@ -344,7 +350,9 @@ function SessionsTab({ initialUserId }: { initialUserId: string | null }) {
           Tìm
         </Button>
       </form>
-      {(users.error || sessions.error || action.error) && <p className={errorClass}>{users.error ?? sessions.error ?? action.error}</p>}
+      {action.error && <p className={errorClass}>{action.error}</p>}
+      {users.error && <ErrorState message={users.error} onRetry={users.reload} />}
+      {sessions.error && <ErrorState message={sessions.error} onRetry={sessions.reload} />}
 
       {users.data && (
         <section className="space-y-2">
