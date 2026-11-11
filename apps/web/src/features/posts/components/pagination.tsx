@@ -1,4 +1,6 @@
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { buttonStyles } from "@/shared/ui";
 
 interface Props {
   basePath: string;
@@ -16,27 +18,36 @@ function href(basePath: string, params: Props["params"], page: number) {
   return query ? `${basePath}?${query}` : basePath;
 }
 
+// Phân trang bằng liên kết thường (không cần JavaScript), giữ nguyên bộ lọc.
 export function Pagination({ basePath, page, totalPages, params }: Props) {
   if (totalPages <= 1) return null;
-  const linkClass = "rounded-xl border border-border-strong px-3 py-1.5 text-sm hover:bg-primary-soft";
+  const linkClass = buttonStyles({ variant: "secondary", size: "sm" });
   return (
     <nav aria-label="Phân trang" className="flex items-center justify-center gap-3">
       {page > 1 ? (
         <Link href={href(basePath, params, page - 1)} className={linkClass} rel="prev">
-          ← Trang trước
+          <ChevronLeft className="size-4" aria-hidden />
+          Trang trước
         </Link>
       ) : (
-        <span className={`${linkClass} pointer-events-none opacity-40`}>← Trang trước</span>
+        <span aria-disabled="true" className={linkClass}>
+          <ChevronLeft className="size-4" aria-hidden />
+          Trang trước
+        </span>
       )}
-      <span className="text-sm">
+      <span className="text-sm text-muted tabular-nums">
         Trang {page}/{totalPages}
       </span>
       {page < totalPages ? (
         <Link href={href(basePath, params, page + 1)} className={linkClass} rel="next">
-          Trang sau →
+          Trang sau
+          <ChevronRight className="size-4" aria-hidden />
         </Link>
       ) : (
-        <span className={`${linkClass} pointer-events-none opacity-40`}>Trang sau →</span>
+        <span aria-disabled="true" className={linkClass}>
+          Trang sau
+          <ChevronRight className="size-4" aria-hidden />
+        </span>
       )}
     </nav>
   );

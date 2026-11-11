@@ -1,0 +1,63 @@
+"use client";
+
+import { ImageOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { cn, hasUtility } from "./cn";
+
+// Ảnh bìa/ảnh đại diện có ảnh thay thế: không có ảnh, hoặc ảnh tải lỗi (vd. kho R2 đổi địa chỉ, tệp đã xoá) thì hiện
+// khung giấy ô li + nhãn (tên chuyên mục, loại tài liệu…) thay vì biểu tượng ảnh vỡ của trình duyệt.
+// `className` đặt tỉ lệ/kích thước khung (vd. "aspect-video w-full"); ảnh luôn phủ kín khung (object-cover).
+export function CoverImage({
+  src,
+  alt = "",
+  label,
+  className,
+  loading = "lazy",
+  compact = false,
+}: {
+  src?: string | null;
+  alt?: string;
+  // Chữ trên ảnh thay thế (vd. tên chuyên mục). Bỏ trống thì chỉ có nền ô li.
+  label?: string | null;
+  className?: string;
+  loading?: "lazy" | "eager";
+  // Khung nhỏ (ảnh thu nhỏ trong danh sách): chữ nhỏ, không icon.
+  compact?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const img = useRef<HTMLImageElement>(null);
+
+  // Ảnh tải ngay (eager) có thể hỏng TRƯỚC khi React gắn onError lúc hydrate: kiểm tra lại một lần khi đã gắn vào trang.
+  useEffect(() => {
+    const el = img.current;
+    if (el && el.complete && el.naturalWidth === 0) setFailed(true);
+  }, [src]);
+
+  if (src && !failed) {
+    return (
+      // Ảnh từ API/R2 khác nguồn gốc; không dùng next/image để khỏi phải khai báo remotePatterns.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img ref={img} src={src} alt={alt} loading={loading} onError={() => setFailed(true)} className={cn("bg-primary-soft object-cover", className)} />
+    );
+  }
+
+  return (
+    <span
+      role={alt ? "img" : undefined}
+      aria-label={alt || undefined}
+      aria-hidden={alt ? undefined : true}
+      className={cn(
+        "relative flex items-center justify-center overflow-hidden bg-primary-soft text-navy",
+        // Ảnh giữ tỉ lệ gốc (không đặt aspect/h): khung thay thế mượn tỉ lệ 16:9 để không xẹp.
+        !hasUtility(className, "aspect-", "h-", "size-") && "aspect-video",
+        className,
+      )}
+    >
+      <span aria-hidden className="paper-grid absolute inset-0 [mask-image:none]" />
+      <span className="relative flex flex-col items-center gap-1.5 px-3 text-center">
+        {!compact && failed && <ImageOff className="size-5 text-muted" aria-hidden />}
+        {label && <span className={cn("font-semibold text-balance", compact ? "line-clamp-2 text-[0.6875rem] leading-tight" : "text-sm")}>{label}</span>}
+      </span>
+    </span>
+  );
+}

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { mediaSrc } from "@/shared/lib/media-url";
+import { CoverImage } from "@/shared/ui";
 import { AttachmentList, type AttachmentItem } from "./attachment-list";
 import { RichContent } from "./rich-content";
 
@@ -18,14 +19,12 @@ export function PostArticle({ post, meta, before }: { post: ArticleData; meta?: 
   return (
     <article className="space-y-4">
       {before}
-      <h1 className="text-3xl font-bold leading-tight text-navy">{post.title}</h1>
+      <h1 className="text-3xl font-bold tracking-tight text-navy sm:text-4xl">{post.title}</h1>
       {meta && <p className="text-sm text-muted">{meta}</p>}
-      {post.summary && <p className="text-lg font-semibold leading-relaxed">{post.summary}</p>}
+      {post.summary && <p className="text-lg leading-relaxed font-semibold text-foreground">{post.summary}</p>}
       {post.thumbnailUrl && (
         <figure className="space-y-2">
-          {/* Ảnh từ API khác nguồn gốc; không dùng next/image để khỏi phải khai báo remotePatterns. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={mediaSrc(post.thumbnailUrl)} alt={post.thumbnailCaption ?? post.title} className="w-full rounded-2xl" />
+          <CoverImage src={mediaSrc(post.thumbnailUrl)} alt={post.thumbnailCaption ?? post.title} label="Không tải được ảnh" loading="eager" className="w-full rounded-2xl" />
           {post.thumbnailCaption && <figcaption className="text-center text-sm italic text-muted">{post.thumbnailCaption}</figcaption>}
         </figure>
       )}

@@ -1,8 +1,10 @@
+import { Search } from "lucide-react";
 import Link from "next/link";
 import { flattenCategories, indent } from "@/features/categories";
 import { getPublicCategories, getPublicPosts, searchPublicPosts } from "../api/public-posts";
 import { NewsCard } from "./news-card";
 import { Pagination } from "./pagination";
+import { Alert, Button, chipStyles, EmptyState, Input } from "@/shared/ui";
 
 const PAGE_SIZE = 9;
 
@@ -30,21 +32,21 @@ export async function NewsBrowser({ searchParams, basePath, fixedCategory, empty
   ]);
   const totalPages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
   const params = { category: fixedCategory ? undefined : category, q };
-  const tabClass = (active: boolean) =>
-    `rounded-full border px-3 py-1 text-sm ${active ? "border-primary bg-primary text-primary-foreground" : "border-border-strong hover:bg-primary-soft"}`;
+  const tabClass = (active: boolean) => chipStyles(active);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!fixedCategory && (
-          <nav aria-label="Chuyên mục" className="flex flex-wrap gap-2">
-            <Link href={q ? `${basePath}?q=${encodeURIComponent(q)}` : basePath} className={tabClass(!category)}>
+          <nav aria-label="Chuyên mục" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin] sm:flex-wrap sm:overflow-visible">
+            <Link href={q ? `${basePath}?q=${encodeURIComponent(q)}` : basePath} aria-current={!category ? "page" : undefined} className={tabClass(!category)}>
               Tất cả
             </Link>
             {flattenCategories(categories).map(({ category: c, depth }) => (
               <Link
                 key={c.id}
                 href={`${basePath}?category=${c.slug}${q ? `&q=${encodeURIComponent(q)}` : ""}`}
+                aria-current={category === c.slug ? "page" : undefined}
                 className={tabClass(category === c.slug)}
               >
                 {indent(depth)}
@@ -56,18 +58,19 @@ export async function NewsBrowser({ searchParams, basePath, fixedCategory, empty
         {/* Form GET: tìm kiếm không cần JavaScript. */}
         <form action={basePath} method="get" role="search" className="flex w-full gap-2 sm:w-auto">
           {category && !fixedCategory && <input type="hidden" name="category" value={category} />}
-          <input
+          <Input
             type="search"
             name="q"
             defaultValue={q}
             maxLength={100}
-            placeholder="Tìm kiếm bài viết"
+            placeholder="Tìm theo tiêu đề, nội dung"
             aria-label="Tìm kiếm bài viết"
-            className="w-full rounded-xl border border-border-strong bg-transparent px-3 py-2 text-sm sm:w-64"
+            className="min-w-0 flex-1 sm:w-72 sm:flex-none"
           />
-          <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground">
+          <Button type="submit" className="h-11">
+            <Search className="size-4" aria-hidden />
             Tìm
-          </button>
+          </Button>
         </form>
       </div>
 
@@ -78,11 +81,23 @@ export async function NewsBrowser({ searchParams, basePath, fixedCategory, empty
       )}
 
       {result === null ? (
-        <p className="rounded-xl border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
-          Không tải được danh sách bài viết lúc này, vui lòng thử lại sau.
-        </p>
+        <Alert tone="warning" title="Không tải được danh sách bài viết">
+          Máy chủ đang bận hoặc mất kết nối. Hãy tải lại trang sau ít phút.
+        </Alert>
       ) : result.items.length === 0 ? (
-        <p className="text-muted">{q ? "Không tìm thấy bài viết phù hợp." : emptyText}</p>
+        <EmptyState
+          icon={q ? Search : undefined}
+          title={q ? "Không tìm thấy bài viết phù hợp" : emptyText}
+          action={
+            q ? (
+              <Link href={category && !fixedCategory ? `${basePath}?category=${category}` : basePath} className="text-sm font-medium text-primary underline">
+                Xoá từ khoá và xem tất cả
+              </Link>
+            ) : undefined
+          }
+        >
+          {q ? "Thử từ khoá ngắn hơn hoặc bỏ dấu." : undefined}
+        </EmptyState>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {result.items.map((post) => (

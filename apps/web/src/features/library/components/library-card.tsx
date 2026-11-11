@@ -1,23 +1,16 @@
-import { LIBRARY_KIND_NAMES, type LibraryCardDto, type LibraryKind } from "@pvh/shared";
+import { LIBRARY_KIND_NAMES, type LibraryCardDto } from "@pvh/shared";
 import Link from "next/link";
 import { mediaSrc } from "@/shared/lib/media-url";
-
-export const KIND_ICON: Record<LibraryKind, string> = { PDF: "📖", AUDIO: "🎧", VIDEO: "🎬" };
+import { CoverImage } from "@/shared/ui";
 
 export const itemPath = (slug: string) => `/thu-vien/tai-lieu/${slug}`;
 
-// Thẻ tài liệu: bìa (hoặc biểu tượng theo loại), tên, tác giả, mô tả ngắn. Không có link file (đọc phải vào trang tài liệu).
+// Thẻ tài liệu: bìa (không có/lỗi thì ảnh thay thế ô li + loại tài liệu), tên, tác giả, mô tả ngắn. Không có link file (đọc phải vào trang tài liệu).
 export function LibraryCard({ item, note }: { item: LibraryCardDto; note?: string }) {
   return (
-    <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-background">
+    <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-(--shadow-card)">
       <Link href={itemPath(item.slug)} className="block" tabIndex={-1} aria-hidden>
-        {item.coverUrl ? (
-          // Ảnh từ API khác nguồn gốc; không dùng next/image để khỏi phải khai báo remotePatterns.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={mediaSrc(item.coverUrl)} alt="" loading="lazy" className="aspect-[3/4] w-full bg-primary-soft object-cover" />
-        ) : (
-          <div className="flex aspect-[3/4] w-full items-center justify-center bg-primary-soft text-5xl">{KIND_ICON[item.kind]}</div>
-        )}
+        <CoverImage src={item.coverUrl ? mediaSrc(item.coverUrl) : null} label={LIBRARY_KIND_NAMES[item.kind]} className="aspect-[3/4] w-full" />
       </Link>
       <div className="flex flex-1 flex-col gap-1 p-3">
         <p className="text-xs text-muted">

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { sendContact } from "../api/contacts-api";
+import { Alert, Button, Input, Textarea } from "@/shared/ui";
 
 // F07 – form liên hệ. Có ô ẩn `website` chống bot; server giới hạn tần suất theo IP.
 export function ContactForm() {
@@ -38,26 +38,26 @@ export function ContactForm() {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block space-y-1 text-sm">
+        <label className="block space-y-1.5 text-sm font-medium">
           <span>Họ và tên *</span>
-          <input name="fullName" required maxLength={120} autoComplete="name" className={inputClass} />
+          <Input name="fullName" required maxLength={120} autoComplete="name" />
         </label>
-        <label className="block space-y-1 text-sm">
+        <label className="block space-y-1.5 text-sm font-medium">
           <span>Số điện thoại</span>
-          <input name="phone" type="tel" maxLength={20} autoComplete="tel" className={inputClass} />
+          <Input name="phone" type="tel" maxLength={20} autoComplete="tel" />
         </label>
       </div>
-      <label className="block space-y-1 text-sm">
+      <label className="block space-y-1.5 text-sm font-medium">
         <span>Email (cần email hoặc số điện thoại để nhà trường phản hồi)</span>
-        <input name="email" type="email" maxLength={150} autoComplete="email" className={inputClass} />
+        <Input name="email" type="email" maxLength={150} autoComplete="email" />
       </label>
-      <label className="block space-y-1 text-sm">
+      <label className="block space-y-1.5 text-sm font-medium">
         <span>Tiêu đề *</span>
-        <input name="subject" required maxLength={200} className={inputClass} />
+        <Input name="subject" required maxLength={200} />
       </label>
-      <label className="block space-y-1 text-sm">
+      <label className="block space-y-1.5 text-sm font-medium">
         <span>Nội dung * (ít nhất 10 ký tự)</span>
-        <textarea name="message" required minLength={10} maxLength={5000} rows={6} className={inputClass} />
+        <Textarea name="message" required minLength={10} maxLength={5000} rows={6} />
       </label>
       {/* Ô ẩn chống bot: người thật không thấy và không điền. */}
       <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
@@ -66,11 +66,11 @@ export function ContactForm() {
           <input name="website" tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      {error && <p className={errorClass} role="alert">{error}</p>}
-      {done && <p className="text-sm text-success" role="status">{done}</p>}
-      <button type="submit" disabled={pending} className="w-full rounded-xl bg-primary px-6 py-2 font-medium text-primary-foreground disabled:opacity-50 sm:w-auto">
+      {error && <Alert tone="danger">{error}</Alert>}
+      {done && <Alert tone="success">{done}</Alert>}
+      <Button type="submit" loading={pending} full className="sm:w-auto">
         {pending ? "Đang gửi…" : "Gửi liên hệ"}
-      </button>
+      </Button>
     </form>
   );
 }

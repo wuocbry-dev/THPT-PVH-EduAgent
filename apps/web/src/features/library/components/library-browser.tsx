@@ -1,5 +1,7 @@
 import { LIBRARY_KIND_NAMES, LIBRARY_KINDS, type LibraryKind } from "@pvh/shared";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
+import { Alert, Button, buttonStyles, chipStyles, EmptyState, Input, Section } from "@/shared/ui";
 import { getLibraryHome, getLibraryList, PAGE_SIZE, type LibraryQuery } from "../api/public-library";
 import { CardGrid } from "./library-card";
 
@@ -13,8 +15,7 @@ function href(params: LibraryQuery) {
   return query ? `${BASE}?${query}` : BASE;
 }
 
-const chip = (active: boolean) =>
-  `rounded-full border px-3 py-1 text-sm ${active ? "border-primary bg-primary text-primary-foreground" : "border-border-strong hover:bg-primary-soft"}`;
+const chip = (active: boolean) => chipStyles(active);
 
 // Trang chủ thư viện số: tìm kiếm (không dấu), danh mục, loại, mới thêm, đọc nhiều, danh sách có phân trang.
 // Khách thấy tài liệu toàn trường (có cache); người đăng nhập thấy thêm tài liệu dành cho khối/lớp mình hoặc cho nhân sự.
@@ -39,37 +40,43 @@ export async function LibraryBrowser({ searchParams }: { searchParams: Promise<R
       <form action={BASE} method="get" role="search" className="flex gap-2">
         {category && <input type="hidden" name="category" value={category} />}
         {kind && <input type="hidden" name="kind" value={kind} />}
-        <input
+        <Input
           type="search"
           name="q"
           defaultValue={q}
           maxLength={100}
           placeholder="Tìm sách, tác giả, chủ đề… (gõ không dấu cũng được)"
           aria-label="Tìm trong thư viện"
-          className="w-full rounded-xl border border-border-strong bg-transparent px-3 py-2 text-sm"
+          className="min-w-0 flex-1"
         />
-        <button type="submit" className="shrink-0 rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground">
+        <Button type="submit" className="h-11">
+          <Search className="size-4" aria-hidden />
           Tìm
-        </button>
+        </Button>
       </form>
 
-      <nav aria-label="Danh mục thư viện" className="space-y-2">
-        <div className="flex flex-wrap gap-2">
-          <Link href={href({ q, kind })} className={chip(!category)}>
+      <nav aria-label="Danh mục thư viện" className="space-y-3">
+        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin] sm:flex-wrap sm:overflow-visible">
+          <Link href={href({ q, kind })} aria-current={!category ? "page" : undefined} className={chip(!category)}>
             Tất cả danh mục
           </Link>
           {home?.categories
             .filter((c) => !c.parentId)
             .map((c) => (
-              <Link key={c.id} href={href({ q, kind, category: c.slug })} className={chip(category === c.slug)}>
+              <Link
+                key={c.id}
+                href={href({ q, kind, category: c.slug })}
+                aria-current={category === c.slug ? "page" : undefined}
+                className={chip(category === c.slug)}
+              >
                 {c.name}
-                {c.itemCount > 0 && <span className="ml-1 text-muted">({c.itemCount})</span>}
+                {c.itemCount > 0 && <span className="tabular-nums opacity-80">({c.itemCount})</span>}
               </Link>
             ))}
         </div>
-        <div className="flex flex-wrap gap-2 text-sm">
+        <div className="flex flex-wrap gap-2">
           {LIBRARY_KINDS.map((k) => (
-            <Link key={k} href={href({ q, category, kind: kind === k ? undefined : k })} className={chip(kind === k)}>
+            <Link key={k} href={href({ q, category, kind: kind === k ? undefined : k })} aria-current={kind === k ? "page" : undefined} className={chip(kind === k)}>
               {LIBRARY_KIND_NAMES[k]}
             </Link>
           ))}
@@ -79,61 +86,70 @@ export async function LibraryBrowser({ searchParams }: { searchParams: Promise<R
       {!filtered && home && (
         <>
           {home.newest.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="text-xl font-semibold">Mới thêm</h2>
+            <Section title="Mới thêm">
               <CardGrid items={home.newest} />
-            </section>
+            </Section>
           )}
           {home.mostRead.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <h2 className="text-xl font-semibold">Đọc nhiều</h2>
-                <Link href={href({ sort: "popular" })} className="text-sm underline">
+            <Section
+              title="Đọc nhiều"
+              actions={
+                <Link href={href({ sort: "popular" })} className="text-sm font-medium text-primary hover:underline">
                   Xem tất cả
                 </Link>
-              </div>
+              }
+            >
               <CardGrid items={home.mostRead} />
-            </section>
+            </Section>
           )}
         </>
       )}
 
-      <section className="space-y-3">
-        <h2 className="text-xl font-semibold">{q ? `Kết quả cho “${q}”` : sort === "popular" ? "Đọc nhiều nhất" : "Tất cả tài liệu"}</h2>
+      <Section title={q ? `Kết quả cho “${q}”` : sort === "popular" ? "Đọc nhiều nhất" : "Tất cả tài liệu"} description={list && list.items.length > 0 ? `${list.total} tài liệu` : undefined}>
         {list === null ? (
-          <p className="rounded-xl border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
-            Không tải được thư viện lúc này, vui lòng thử lại sau.
-          </p>
+          <Alert tone="warning" title="Không tải được thư viện">
+            Máy chủ đang bận hoặc mất kết nối. Hãy tải lại trang sau ít phút.
+          </Alert>
         ) : list.items.length === 0 ? (
-          <p className="text-muted">{filtered ? "Không tìm thấy tài liệu phù hợp." : "Thư viện chưa có tài liệu nào."}</p>
+          <EmptyState
+            title={filtered ? "Không tìm thấy tài liệu phù hợp" : "Thư viện chưa có tài liệu nào"}
+            action={
+              filtered ? (
+                <Link href={BASE} className="text-sm font-medium text-primary underline">
+                  Bỏ lọc và xem tất cả
+                </Link>
+              ) : undefined
+            }
+          >
+            {filtered ? "Thử từ khoá khác hoặc chọn danh mục khác." : undefined}
+          </EmptyState>
         ) : (
-          <>
-            <p className="text-sm text-muted">{list.total} tài liệu</p>
-            <CardGrid items={list.items} />
-          </>
+          <CardGrid items={list.items} />
         )}
         {totalPages > 1 && (
-          <nav aria-label="Phân trang" className="flex items-center justify-center gap-3 text-sm">
+          <nav aria-label="Phân trang" className="flex items-center justify-center gap-3">
             {page > 1 && (
-              <Link href={href({ ...query, page: page - 1 })} rel="prev" className="rounded-xl border border-border-strong px-3 py-1.5">
-                ← Trang trước
+              <Link href={href({ ...query, page: page - 1 })} rel="prev" className={buttonStyles({ variant: "secondary", size: "sm" })}>
+                <ChevronLeft className="size-4" aria-hidden />
+                Trang trước
               </Link>
             )}
-            <span>
+            <span className="text-sm text-muted tabular-nums">
               Trang {page}/{totalPages}
             </span>
             {page < totalPages && (
-              <Link href={href({ ...query, page: page + 1 })} rel="next" className="rounded-xl border border-border-strong px-3 py-1.5">
-                Trang sau →
+              <Link href={href({ ...query, page: page + 1 })} rel="next" className={buttonStyles({ variant: "secondary", size: "sm" })}>
+                Trang sau
+                <ChevronRight className="size-4" aria-hidden />
               </Link>
             )}
           </nav>
         )}
-      </section>
+      </Section>
 
       <p className="text-sm text-muted">
         Đọc, nghe, xem tài liệu cần đăng nhập bằng tài khoản của trường. Xem thêm{" "}
-        <Link href="/thu-vien/anh" className="underline">
+        <Link href="/thu-vien/anh" className="font-medium text-primary underline">
           thư viện ảnh hoạt động
         </Link>
         .

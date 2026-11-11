@@ -2,25 +2,27 @@ import type { PublicPostSummaryDto } from "@pvh/shared";
 import Link from "next/link";
 import { formatDate } from "@/shared/lib/format";
 import { mediaSrc } from "@/shared/lib/media-url";
+import { CoverImage } from "@/shared/ui";
 
-// Thẻ tin: ảnh đại diện (nếu có), chuyên mục, tiêu đề, trích đoạn, ngày đăng.
+// Thẻ tin: ảnh đại diện (không có hoặc ảnh lỗi thì ảnh thay thế giấy ô li + tên chuyên mục), chuyên mục, ngày đăng,
+// tiêu đề, trích đoạn. Cả thẻ bấm được (liên kết ở tiêu đề phủ cả thẻ), thẻ nhích lên nhẹ khi rê chuột.
 export function NewsCard({ post }: { post: PublicPostSummaryDto }) {
   return (
-    <article className="flex flex-col overflow-hidden rounded-2xl border border-border bg-background">
-      {post.thumbnailUrl ? (
-        // Ảnh từ API khác nguồn gốc; không dùng next/image để khỏi phải khai báo remotePatterns.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={mediaSrc(post.thumbnailUrl)} alt="" loading="lazy" className="aspect-video w-full object-cover" />
-      ) : (
-        <div className="aspect-video w-full bg-primary-soft" aria-hidden />
-      )}
+    <article className="group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-(--shadow-card) transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-primary-soft-border hover:shadow-(--shadow-raised) focus-within:ring-2 focus-within:ring-accent">
+      <div className="overflow-hidden">
+        <CoverImage
+          src={post.thumbnailUrl ? mediaSrc(post.thumbnailUrl) : null}
+          label={post.categoryName ?? "Tin tức"}
+          className="aspect-video w-full transition-transform duration-300 group-hover:scale-[1.02]"
+        />
+      </div>
       <div className="flex flex-1 flex-col gap-2 p-4">
-        <p className="text-xs text-muted">
-          {post.categoryName && <span className="mr-2 font-medium text-navy">{post.categoryName}</span>}
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+          {post.categoryName && <span className="font-semibold text-primary">{post.categoryName}</span>}
           <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
         </p>
-        <h3 className="font-semibold leading-snug">
-          <Link href={`/tin-tuc/${post.slug}`} className="hover:underline">
+        <h3 className="text-lg leading-snug font-semibold text-navy">
+          <Link href={`/tin-tuc/${post.slug}`} className="after:absolute after:inset-0 focus-visible:outline-none">
             {post.title}
           </Link>
         </h3>

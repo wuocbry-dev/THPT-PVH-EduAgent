@@ -2,6 +2,7 @@ import type { PublicPostSummaryDto } from "@pvh/shared";
 import Link from "next/link";
 import { formatDate } from "@/shared/lib/format";
 import { mediaSrc } from "@/shared/lib/media-url";
+import { CoverImage } from "@/shared/ui";
 
 // Bài liên quan cuối trang (tối đa 5 bài cùng chuyên mục, do API chọn), có ảnh nhỏ.
 export function RelatedPosts({ posts }: { posts: PublicPostSummaryDto[] }) {
@@ -11,19 +12,14 @@ export function RelatedPosts({ posts }: { posts: PublicPostSummaryDto[] }) {
       <h2 id="bai-lien-quan" className="text-lg font-semibold text-navy">
         Bài liên quan
       </h2>
-      <ul className="divide-y divide-border rounded-2xl border border-border bg-surface shadow-sm">
+      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface shadow-(--shadow-card)">
         {posts.map((p) => (
           <li key={p.id}>
-            <Link href={`/tin-tuc/${p.slug}`} className="flex items-center gap-3 p-3 hover:bg-primary-soft">
-              {p.thumbnailUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={mediaSrc(p.thumbnailUrl)} alt="" loading="lazy" className="aspect-video w-24 shrink-0 rounded-xl object-cover" />
-              ) : (
-                <span aria-hidden className="aspect-video w-24 shrink-0 rounded-xl bg-primary-soft" />
-              )}
+            <Link href={`/tin-tuc/${p.slug}`} className="flex items-center gap-3 p-3 transition-colors duration-150 hover:bg-surface-muted focus-visible:bg-surface-muted focus-visible:outline-none">
+              <CoverImage src={p.thumbnailUrl ? mediaSrc(p.thumbnailUrl) : null} label={p.categoryName} compact className="aspect-video w-24 shrink-0 rounded-xl" />
               <span className="min-w-0">
-                <span className="line-clamp-2 font-medium leading-snug">{p.title}</span>
-                <time dateTime={p.publishedAt} className="text-xs text-muted">
+                <span className="line-clamp-2 font-medium leading-snug text-foreground">{p.title}</span>
+                <time dateTime={p.publishedAt} className="mt-0.5 block text-xs text-muted">
                   {formatDate(p.publishedAt)}
                 </time>
               </span>

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { LibraryQuizzes } from "@/features/quizzes";
 import { formatDate } from "@/shared/lib/format";
 import { mediaSrc } from "@/shared/lib/media-url";
-import { KIND_ICON } from "./library-card";
+import { CoverImage } from "@/shared/ui";
 import { LibraryReader } from "./library-reader";
 
 const sizeText = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
@@ -36,14 +36,13 @@ export function LibraryItemView({ item }: { item: LibraryItemDto }) {
         </Link>
       </p>
       <div className="grid gap-6 md:grid-cols-[220px_1fr]">
-        {item.coverUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={mediaSrc(item.coverUrl)} alt={`Bìa: ${item.title}`} className="mx-auto w-32 rounded-xl border border-border sm:w-48 md:w-full" />
-        ) : (
-          <div className="mx-auto flex aspect-[3/4] w-32 items-center justify-center rounded-xl bg-primary-soft text-5xl sm:w-48 sm:text-6xl md:w-full" aria-hidden>
-            {KIND_ICON[item.kind]}
-          </div>
-        )}
+        <CoverImage
+          src={item.coverUrl ? mediaSrc(item.coverUrl) : null}
+          alt={item.coverUrl ? `Bìa: ${item.title}` : ""}
+          label={LIBRARY_KIND_NAMES[item.kind]}
+          loading="eager"
+          className="mx-auto aspect-[3/4] w-32 rounded-xl border border-border sm:w-48 md:w-full"
+        />
         <div className="min-w-0 space-y-4">
           <h1 className="text-2xl font-bold leading-tight">{item.title}</h1>
           {item.description && <p className="whitespace-pre-line opacity-90">{item.description}</p>}

@@ -1,5 +1,6 @@
 export { getSiteSettings } from "./api/get-site-settings";
 export { AboutContent } from "./components/about-content";
+export { HomePage } from "./components/home-page";
 export { ContactInfo } from "./components/contact-info";
 export { Loading, PageShell } from "./components/page-shell";
 export { LogoPlaceholder } from "./components/logo-placeholder";
