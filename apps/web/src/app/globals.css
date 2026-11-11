@@ -42,6 +42,9 @@
   --hero-from: #075985;
   --hero-to: #0c3b5e;
   --hero-foreground: #ffffff;
+  /* Dải navy đậm (chân trang công khai): tách rõ khỏi nền ở cả hai chế độ. */
+  --band: #0c3b5e;
+  --band-foreground: #ffffff;
   /* Giấy ô li: ô lớn 32px, 3 dòng kẻ mảnh bên trong như vở học sinh. Rất nhạt để không tranh với chữ. */
   --paper-line: rgb(3 105 161 / 0.05);
   --paper-line-strong: rgb(3 105 161 / 0.1);
@@ -79,6 +82,8 @@
   --hero-from: #0c3b5e;
   --hero-to: #0a1321;
   --hero-foreground: #f0f8ff;
+  --band: #0f2b47;
+  --band-foreground: #e9f3fc;
   --paper-line: rgb(56 189 248 / 0.04);
   --paper-line-strong: rgb(56 189 248 / 0.08);
   --paper-margin: rgb(251 113 133 / 0.14);
@@ -112,6 +117,8 @@
   --color-hero-from: var(--hero-from);
   --color-hero-to: var(--hero-to);
   --color-hero-foreground: var(--hero-foreground);
+  --color-band: var(--band);
+  --color-band-foreground: var(--band-foreground);
   /* Bóng: thẻ trong cổng gần như phẳng (viền là chính); bóng rõ chỉ cho lớp nổi (hộp thoại, thông báo, ngăn kéo). */
   --shadow-card: 0 1px 2px var(--shadow-color);
   --shadow-raised: 0 1px 2px var(--shadow-color), 0 6px 20px var(--shadow-color);

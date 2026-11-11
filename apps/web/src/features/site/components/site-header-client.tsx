@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { buttonStyles, cn, ThemeToggle } from "@/shared/ui";
-import { isActiveHref, navLinkClass, PUBLIC_NAV } from "./public-nav";
+import { ACCOUNT_LINKS, isActiveHref, navLinkClass, PUBLIC_NAV } from "./public-nav";
 
 // Vỏ <header> dính: thêm bóng khi trang đã cuộn.
 export function HeaderShadow({ children }: { children: ReactNode }) {
@@ -19,8 +19,8 @@ export function HeaderShadow({ children }: { children: ReactNode }) {
   return (
     <header
       className={cn(
-        "sticky top-0 z-40 border-b bg-background/80 backdrop-blur transition-shadow duration-200 print:static",
-        scrolled ? "border-border shadow-(--shadow-card)" : "border-transparent",
+        "sticky top-0 z-40 border-b bg-surface/90 backdrop-blur transition-[border-color,box-shadow] duration-200 print:static",
+        scrolled ? "border-border shadow-(--shadow-card)" : "border-border/60",
       )}
     >
       {children}
@@ -29,12 +29,12 @@ export function HeaderShadow({ children }: { children: ReactNode }) {
 }
 
 // Menu có tô mục đang mở (đọc usePathname: đặt trong <Suspense>).
-export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+export function NavLinks({ onNavigate, vertical = false }: { onNavigate?: () => void; vertical?: boolean }) {
   const pathname = usePathname();
   return PUBLIC_NAV.map((item) => {
     const active = isActiveHref(item.href, pathname);
     return (
-      <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={navLinkClass(active)} onClick={onNavigate}>
+      <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={navLinkClass(active, vertical)} onClick={onNavigate}>
         {item.label}
       </Link>
     );
@@ -62,7 +62,7 @@ export function MobileNav() {
         aria-haspopup="dialog"
         aria-controls="menu-dien-thoai"
         onClick={open}
-        className="rounded-xl p-2 text-navy hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+        className="grid size-10 place-items-center rounded-xl text-navy hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
       >
         <Menu className="size-5" aria-hidden />
       </button>
@@ -78,7 +78,7 @@ export function MobileNav() {
         onClick={(e) => {
           if (e.target === dialog.current) close();
         }}
-        className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-72 max-w-[85vw] border-l border-border bg-surface p-0 text-foreground shadow-(--shadow-card) backdrop:bg-overlay"
+        className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-72 max-w-[85vw] border-l border-border bg-surface p-0 text-foreground shadow-(--shadow-overlay) backdrop:bg-overlay"
       >
         <div className="flex h-full flex-col gap-4 p-4">
           <div className="flex items-center justify-between">
@@ -87,7 +87,7 @@ export function MobileNav() {
               type="button"
               aria-label="Đóng menu"
               onClick={close}
-              className="rounded-full p-1.5 text-muted hover:bg-primary-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+              className="grid size-9 place-items-center rounded-full text-muted hover:bg-primary-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
             >
               <X className="size-4" aria-hidden />
             </button>
@@ -95,12 +95,12 @@ export function MobileNav() {
           <nav aria-label="Menu chính (điện thoại)" className="flex flex-col gap-0.5">
             <Suspense
               fallback={PUBLIC_NAV.map((item) => (
-                <Link key={item.href} href={item.href} className={navLinkClass(false)} onClick={close}>
+                <Link key={item.href} href={item.href} className={navLinkClass(false, true)} onClick={close}>
                   {item.label}
                 </Link>
               ))}
             >
-              <NavLinks onNavigate={close} />
+              <NavLinks onNavigate={close} vertical />
             </Suspense>
           </nav>
           <div className="mt-auto space-y-3 border-t border-border pt-4">
@@ -109,6 +109,12 @@ export function MobileNav() {
               <LogIn className="size-4" aria-hidden />
               Đăng nhập
             </Link>
+            <p className="text-center text-sm text-muted">
+              Lần đầu dùng?{" "}
+              <Link href={ACCOUNT_LINKS[1].href} className="font-medium text-primary underline" onClick={close}>
+                {ACCOUNT_LINKS[1].label}
+              </Link>
+            </p>
           </div>
         </div>
       </dialog>

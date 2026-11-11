@@ -4,6 +4,7 @@ export { ContactInfo } from "./components/contact-info";
 export { Loading, PageShell } from "./components/page-shell";
 export { LogoPlaceholder } from "./components/logo-placeholder";
 export { SiteFooter } from "./components/site-footer";
+export { ACCOUNT_LINKS, PUBLIC_CONTAINER } from "./components/public-nav";
 export { PUBLIC_NAV, SiteHeader } from "./components/site-header";
 export {
   CATEGORY_ADMISSION,

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { SiteFooter, SiteHeader } from "@/features/site";
+import { PUBLIC_CONTAINER, SiteFooter, SiteHeader } from "@/features/site";
 
 export default function PublicLayout({ children }: LayoutProps<"/">) {
   return (
@@ -11,10 +11,10 @@ export default function PublicLayout({ children }: LayoutProps<"/">) {
         Bỏ qua điều hướng
       </a>
       <SiteHeader />
-      <main id="noi-dung" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 focus:outline-none">
+      <main id="noi-dung" tabIndex={-1} className={`${PUBLIC_CONTAINER} flex-1 py-8 focus:outline-none`}>
         {children}
       </main>
-      <Suspense fallback={<div className="mt-12 h-40 bg-navy" aria-hidden />}>
+      <Suspense fallback={<div className="mt-16 h-64 bg-band" aria-hidden />}>
         <SiteFooter />
       </Suspense>
     </>
