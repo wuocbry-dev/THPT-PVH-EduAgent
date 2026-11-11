@@ -3,7 +3,8 @@
 import { PASSWORD_MIN_LENGTH, ROLE_NAMES, ROLES, type Role, type UserDto } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { createUser, updateUser } from "../api/users-api";
-import { buttonClass, errorClass, inputClass } from "@/shared/ui/form-styles";
+import { Button, Input, errorClass } from "@/shared/ui";
+
 
 interface Props {
   // Có `user` thì là sửa, không thì là tạo mới.
@@ -58,28 +59,28 @@ export function UserForm({ user, onSaved, onCancel }: Props) {
         <>
           <label className="block space-y-1 text-sm">
             <span>Email</span>
-            <input name="email" type="email" required className={inputClass} />
+            <Input name="email" type="email" required />
           </label>
           <label className="block space-y-1 text-sm">
             <span>Mật khẩu ban đầu (ít nhất {PASSWORD_MIN_LENGTH} ký tự)</span>
-            <input
+            <Input
               name="password"
               type="password"
               autoComplete="new-password"
               minLength={PASSWORD_MIN_LENGTH}
               required
-              className={inputClass}
-            />
+              
+ />
           </label>
         </>
       )}
       <label className="block space-y-1 text-sm">
         <span>Họ tên</span>
-        <input name="fullName" defaultValue={user?.fullName} required className={inputClass} />
+        <Input name="fullName" defaultValue={user?.fullName} required />
       </label>
       <label className="block space-y-1 text-sm">
         <span>Số điện thoại</span>
-        <input name="phone" defaultValue={user?.phone ?? ""} className={inputClass} />
+        <Input name="phone" defaultValue={user?.phone ?? ""} />
       </label>
       <fieldset className="space-y-1 text-sm">
         <legend>Vai trò</legend>
@@ -92,12 +93,12 @@ export function UserForm({ user, onSaved, onCancel }: Props) {
       </fieldset>
       {error && <p className={errorClass}>{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={pending || roles.length === 0} className={buttonClass}>
+        <Button type="submit" disabled={pending || roles.length === 0} full>
           {user ? "Lưu thay đổi" : "Tạo người dùng"}
-        </button>
-        <button type="button" onClick={onCancel} className="rounded-xl border border-border-strong px-4 py-2">
+        </Button>
+        <Button onClick={onCancel} variant="secondary">
           Hủy
-        </button>
+        </Button>
       </div>
     </form>
   );

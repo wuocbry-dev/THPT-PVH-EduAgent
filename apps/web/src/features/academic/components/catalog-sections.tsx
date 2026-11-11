@@ -2,7 +2,6 @@
 
 import { GRADING_TYPE_NAMES, GRADING_TYPES, type GradingType } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import {
   createDepartment,
   createRoom,
@@ -18,10 +17,7 @@ import {
   updateSubject,
 } from "../api/academic-api";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Table, useConfirm } from "@/shared/ui";
-
-const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm";
-const submitButton = "rounded-xl bg-primary px-4 py-2 text-primary-foreground";
+import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
 
 // Chạy một thao tác, báo lỗi tiếng Việt từ API và tải lại danh sách khi xong.
 function useRunner(reload: () => void) {
@@ -59,30 +55,30 @@ export function DepartmentSection() {
         {departments.data?.map((d) => (
           <li key={d.id} className="flex flex-wrap items-center gap-3">
             <span className="min-w-56 font-medium">{d.name}</span>
-            <button
-              type="button"
-              className={smallButton}
+            <Button
+              
+              variant="secondary" size="sm"
               onClick={() => {
                 const name = prompt("Tên tổ mới:", d.name)?.trim();
                 if (name && name !== d.name) void run(() => updateDepartment(d.id, name));
               }}
             >
               Đổi tên
-            </button>
-            <button type="button" className={smallButton} onClick={async () => (await ask(`Xóa ${d.name}?`)) && run(() => deleteDepartment(d.id))}>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={async () => (await ask(`Xóa ${d.name}?`)) && run(() => deleteDepartment(d.id))}>
               Xóa
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
       <form onSubmit={onAdd} className="flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-sm">
           <span>Tên tổ chuyên môn</span>
-          <input name="name" required maxLength={100} className={`${inputClass} w-64`} />
+          <Input name="name" required maxLength={100} className="w-64" />
         </label>
-        <button type="submit" className={submitButton}>
+        <Button type="submit" >
           Thêm tổ
-        </button>
+        </Button>
       </form>
     </section>
   );
@@ -128,11 +124,11 @@ export function SubjectSection() {
               <td className="py-2 pr-4 font-mono">{s.code}</td>
               <td className="py-2 pr-4">{s.name}</td>
               <td className="py-2 pr-4">
-                <select
+                <Select
                   aria-label={`Tổ của môn ${s.name}`}
                   value={s.departmentId ?? ""}
                   onChange={(e) => run(() => updateSubject(s.id, { departmentId: e.target.value || null }))}
-                  className={`${inputClass} w-56`}
+                  className="w-56"
                 >
                   <option value="">— Chưa có —</option>
                   {departments.data?.map((d) => (
@@ -140,36 +136,36 @@ export function SubjectSection() {
                       {d.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </td>
               <td className="py-2 pr-4">
-                <select
+                <Select
                   aria-label={`Cách đánh giá môn ${s.name}`}
                   value={s.gradingType}
                   onChange={(e) => run(() => updateSubject(s.id, { gradingType: e.target.value as GradingType }))}
-                  className={`${inputClass} w-36`}
+                  className="w-36"
                 >
                   {GRADING_TYPES.map((g) => (
                     <option key={g} value={g}>
                       {GRADING_TYPE_NAMES[g]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </td>
               <td className="py-2"><div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={smallButton}
+                <Button
+                  
+                  variant="secondary" size="sm"
                   onClick={() => {
                     const name = prompt("Tên môn mới:", s.name)?.trim();
                     if (name && name !== s.name) void run(() => updateSubject(s.id, { name }));
                   }}
                 >
                   Đổi tên
-                </button>
-                <button type="button" className={smallButton} onClick={async () => (await ask(`Xóa môn ${s.name}?`)) && run(() => deleteSubject(s.id))}>
+                </Button>
+                <Button variant="secondary" size="sm" onClick={async () => (await ask(`Xóa môn ${s.name}?`)) && run(() => deleteSubject(s.id))}>
                   Xóa
-                </button>
+                </Button>
               </div></td>
             </tr>
           ))}
@@ -178,36 +174,36 @@ export function SubjectSection() {
       <form onSubmit={onAdd} className="flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-sm">
           <span>Mã môn</span>
-          <input name="code" required maxLength={20} className={`${inputClass} w-28`} />
+          <Input name="code" required maxLength={20} className="w-28" />
         </label>
         <label className="space-y-1 text-sm">
           <span>Tên môn</span>
-          <input name="name" required maxLength={100} className={`${inputClass} w-56`} />
+          <Input name="name" required maxLength={100} className="w-56" />
         </label>
         <label className="space-y-1 text-sm">
           <span>Tổ chuyên môn</span>
-          <select name="departmentId" className={`${inputClass} w-56`}>
+          <Select name="departmentId" className="w-56">
             <option value="">— Chưa có —</option>
             {departments.data?.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-1 text-sm">
           <span>Đánh giá</span>
-          <select name="gradingType" className={`${inputClass} w-36`}>
+          <Select name="gradingType" className="w-36">
             {GRADING_TYPES.map((g) => (
               <option key={g} value={g}>
                 {GRADING_TYPE_NAMES[g]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
-        <button type="submit" className={submitButton}>
+        <Button type="submit" >
           Thêm môn
-        </button>
+        </Button>
       </form>
     </section>
   );
@@ -237,34 +233,34 @@ export function RoomSection() {
           <li key={r.id} className="flex flex-wrap items-center gap-3">
             <span className="min-w-56 font-medium">{r.name}</span>
             <span className="min-w-28 text-muted">{r.kind ?? ""}</span>
-            <button
-              type="button"
-              className={smallButton}
+            <Button
+              
+              variant="secondary" size="sm"
               onClick={() => {
                 const name = prompt("Tên phòng mới:", r.name)?.trim();
                 if (name && name !== r.name) void run(() => updateRoom(r.id, { name }));
               }}
             >
               Đổi tên
-            </button>
-            <button type="button" className={smallButton} onClick={async () => (await ask(`Xóa ${r.name}?`)) && run(() => deleteRoom(r.id))}>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={async () => (await ask(`Xóa ${r.name}?`)) && run(() => deleteRoom(r.id))}>
               Xóa
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
       <form onSubmit={onAdd} className="flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-sm">
           <span>Tên phòng</span>
-          <input name="name" required maxLength={100} className={`${inputClass} w-64`} />
+          <Input name="name" required maxLength={100} className="w-64" />
         </label>
         <label className="space-y-1 text-sm">
           <span>Loại (tuỳ chọn)</span>
-          <input name="kind" maxLength={50} placeholder="Tin học, Thí nghiệm…" className={`${inputClass} w-48`} />
+          <Input name="kind" maxLength={50} placeholder="Tin học, Thí nghiệm…" className="w-48" />
         </label>
-        <button type="submit" className={submitButton}>
+        <Button type="submit" >
           Thêm phòng
-        </button>
+        </Button>
       </form>
     </section>
   );

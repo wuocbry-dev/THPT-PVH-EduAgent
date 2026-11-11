@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { MonitoringDashboard } from "@/features/monitoring";
+import { PageHeader } from "@/shared/ui";
 
 export const metadata: Metadata = { title: "Tổng quan hệ thống" };
 
@@ -7,7 +8,7 @@ export const metadata: Metadata = { title: "Tổng quan hệ thống" };
 export default function AdminHomePage() {
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Tổng quan hệ thống</h1>
+      <PageHeader title="Tổng quan hệ thống" />
       <MonitoringDashboard />
     </div>
   );

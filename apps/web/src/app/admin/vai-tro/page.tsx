@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { RoleMatrix } from "@/features/users";
+import { PageHeader } from "@/shared/ui";
 
 export const metadata: Metadata = { title: "Vai trò và quyền" };
 
 export default function RolesPage() {
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Vai trò và quyền</h1>
+    <div className="space-y-6">
+      <PageHeader title="Vai trò và quyền" />
       <RoleMatrix />
     </div>
   );

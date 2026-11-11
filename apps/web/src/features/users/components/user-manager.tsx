@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { reissueActivationCode, SlipSheet } from "@/features/roster";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
-import { inputClass, errorClass } from "@/shared/ui/form-styles";
+
 import {
   listClassOptions,
   listUsers,
@@ -24,7 +24,7 @@ import {
   type UserFilters,
 } from "../api/users-api";
 import { UserForm } from "./user-form";
-import { Skeleton, Table, useConfirm, useToast } from "@/shared/ui";
+import { Button, buttonStyles, errorClass, Input, Select, Skeleton, Table, useConfirm, useToast } from "@/shared/ui";
 
 type Editing = { mode: "create" } | { mode: "edit"; user: UserDto } | null;
 
@@ -119,42 +119,42 @@ export function UserManager() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
         <form onSubmit={onSearch} className="flex flex-wrap items-end gap-2">
-          <input name="q" placeholder="Tìm theo tên, email hoặc mã" className={`${inputClass} w-60`} />
-          <select name="status" defaultValue="" className={`${inputClass} w-auto`}>
+          <Input name="q" placeholder="Tìm theo tên, email hoặc mã" className="w-60" />
+          <Select name="status" defaultValue="" className="w-auto">
             <option value="">Mọi trạng thái</option>
             {USER_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {USER_STATUS_NAMES[s]}
               </option>
             ))}
-          </select>
-          <select name="role" defaultValue="" className={`${inputClass} w-auto`}>
+          </Select>
+          <Select name="role" defaultValue="" className="w-auto">
             <option value="">Mọi vai trò</option>
             {ROLES.map((r) => (
               <option key={r} value={r}>
                 {ROLE_NAMES[r]}
               </option>
             ))}
-          </select>
-          <select name="classId" defaultValue="" className={`${inputClass} w-auto`} aria-label="Lọc theo lớp">
+          </Select>
+          <Select name="classId" defaultValue="" className="w-auto" aria-label="Lọc theo lớp">
             <option value="">Mọi lớp</option>
             {classes.map((c) => (
               <option key={c.id} value={c.id}>
                 Lớp {c.name}
               </option>
             ))}
-          </select>
-          <button type="submit" className="rounded-xl border border-border-strong px-4 py-2">
+          </Select>
+          <Button type="submit" variant="secondary">
             Lọc
-          </button>
+          </Button>
         </form>
-        <button
-          type="button"
+        <Button
+          
           onClick={() => setEditing({ mode: "create" })}
-          className="rounded-xl bg-primary px-4 py-2 text-primary-foreground"
+          
         >
           Thêm người dùng
-        </button>
+        </Button>
       </div>
 
       {editing && (
@@ -178,12 +178,12 @@ export function UserManager() {
           </p>
           <SlipSheet slips={[slip]} />
           <div className="flex gap-2 print:hidden">
-            <button type="button" onClick={() => window.print()} className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+            <Button onClick={() => window.print()} >
               In phiếu
-            </button>
-            <button type="button" onClick={() => setSlip(null)} className="rounded-xl border border-border-strong px-4 py-2">
+            </Button>
+            <Button onClick={() => setSlip(null)} variant="secondary">
               Đóng
-            </button>
+            </Button>
           </div>
         </section>
       )}
@@ -217,24 +217,24 @@ export function UserManager() {
                       {USER_STATUS_NAMES[user.status]}
                     </td>
                     <td className="py-2">
-                      <div className="flex flex-wrap gap-x-3 gap-y-1">
-                      <button type="button" className="underline" onClick={() => setEditing({ mode: "edit", user })}>
+                      <div className="flex flex-wrap items-center gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => setEditing({ mode: "edit", user })}>
                         Sửa
-                      </button>
-                      <button type="button" className="underline" onClick={() => toggleLock(user)}>
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => toggleLock(user)}>
                         {user.status === "LOCKED" ? "Mở khóa" : "Khóa"}
-                      </button>
-                      <button type="button" className="underline" onClick={() => resetPassword(user)}>
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => resetPassword(user)}>
                         Đặt lại mật khẩu
-                      </button>
+                      </Button>
                       {/* Bước 26: xem/thu hồi phiên, buộc đăng xuất ở trang Bảo mật và đăng nhập. */}
-                      <Link className="underline" href={`${base}/giam-sat?tab=phien&user=${user.id}`}>
+                      <Link className={buttonStyles({ variant: "ghost", size: "sm" })} href={`${base}/giam-sat?tab=phien&user=${user.id}`}>
                         Phiên đăng nhập
                       </Link>
                       {user.code && user.status !== "LOCKED" && (
-                        <button type="button" className="underline" onClick={() => reissue(user)}>
+                        <Button size="sm" variant="ghost" onClick={() => reissue(user)}>
                           Cấp lại mã kích hoạt
-                        </button>
+                        </Button>
                       )}
                       </div>
                     </td>
@@ -250,25 +250,25 @@ export function UserManager() {
               </tbody>
             </Table>
             <div className="flex items-center gap-4 text-sm print:hidden">
-              <button
-                type="button"
+              <Button
+                
                 disabled={filters.page <= 1}
                 onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
-                className="underline disabled:opacity-40"
+                variant="ghost"
               >
                 Trang trước
-              </button>
+              </Button>
               <span>
                 Trang {filters.page}/{totalPages} · {result.total} người dùng
               </span>
-              <button
-                type="button"
+              <Button
+                
                 disabled={filters.page >= totalPages}
                 onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
-                className="underline disabled:opacity-40"
+                variant="ghost"
               >
                 Trang sau
-              </button>
+              </Button>
             </div>
           </>
         )

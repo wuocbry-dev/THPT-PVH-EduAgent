@@ -6,7 +6,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import {
   bulkUserAction,
   getSecurity,
@@ -22,7 +21,7 @@ import {
   searchUsers,
   unblock,
 } from "../api/monitoring-api";
-import { EmptyState, Skeleton, Table, useConfirm } from "@/shared/ui";
+import { Button, EmptyState, errorClass, Input, Select, Skeleton, Table, Tabs, useConfirm } from "@/shared/ui";
 
 // Bước 28: hai mục menu cùng dùng trang này. "Lỗi và hàng đợi" (nhóm Hệ thống) và "Bảo mật và đăng nhập" (nhóm Tài khoản).
 export type MonitoringSection = "system" | "security";
@@ -36,8 +35,6 @@ const TABS = [
   { id: "phien", label: "Phiên đăng nhập", section: "security" },
 ] as const satisfies readonly { id: string; label: string; section: MonitoringSection }[];
 type TabId = (typeof TABS)[number]["id"];
-
-const smallButton = "rounded-xl border border-border-strong px-2 py-1 text-sm hover:bg-primary-soft disabled:opacity-50";
 const th = "py-1 pr-3 font-normal";
 
 // Thao tác: chạy rồi tải lại; lỗi hiện ngay dưới nút.
@@ -80,30 +77,14 @@ export function MonitoringCenter({ section }: { section: MonitoringSection }) {
   }, [requested, section, base, params, router]);
 
   return (
-    <div className="space-y-4">
-      <div role="tablist" aria-label="Mục giám sát" className="flex flex-wrap gap-2">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => select(t.id)}
-            className={`rounded-xl px-3 py-1.5 text-sm ${tab === t.id ? "bg-primary text-primary-foreground" : "border border-border-strong"}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel">
-        {tab === "canh-bao" && <AlertsTab />}
-        {tab === "loi" && <ErrorsTab />}
-        {tab === "hang-doi" && <JobsTab />}
-        {tab === "bao-mat" && <SecurityTab />}
-        {/* key: mở từ trang Người dùng với ?user= khác thì dựng lại thẻ với người đó. */}
-        {tab === "phien" && <SessionsTab key={params.get("user") ?? ""} initialUserId={params.get("user")} />}
-      </div>
-    </div>
+    <Tabs label="Mục giám sát" items={tabs.map(({ id, label }) => ({ id, label }))} value={tab} onChange={select}>
+      {tab === "canh-bao" && <AlertsTab />}
+      {tab === "loi" && <ErrorsTab />}
+      {tab === "hang-doi" && <JobsTab />}
+      {tab === "bao-mat" && <SecurityTab />}
+      {/* key: mở từ trang Người dùng với ?user= khác thì dựng lại thẻ với người đó. */}
+      {tab === "phien" && <SessionsTab key={params.get("user") ?? ""} initialUserId={params.get("user")} />}
+    </Tabs>
   );
 }
 
@@ -132,9 +113,9 @@ function AlertsTab() {
               <p className="font-medium">{a.title}</p>
               {a.detail && <p className="break-words text-muted">{a.detail}</p>}
               {!a.resolvedAt && (
-                <button type="button" className={smallButton} disabled={action.busy} onClick={() => action.run(() => resolveAlert(a.id))}>
+                <Button variant="secondary" size="sm" disabled={action.busy} onClick={() => action.run(() => resolveAlert(a.id))}>
                   Đánh dấu đã xử lý
-                </button>
+                </Button>
               )}
             </li>
           ))}
@@ -183,9 +164,9 @@ function ErrorsTab() {
                 <td className="whitespace-nowrap py-1 pr-3">{formatDateTime(e.lastSeenAt)}</td>
                 <td className="py-1">
                   {!e.resolvedAt && (
-                    <button type="button" className={smallButton} disabled={action.busy} onClick={() => action.run(() => resolveError(e.id))}>
+                    <Button variant="secondary" size="sm" disabled={action.busy} onClick={() => action.run(() => resolveError(e.id))}>
                       Đã xử lý
-                    </button>
+                    </Button>
                   )}
                 </td>
               </tr>
@@ -229,14 +210,14 @@ function JobsTab() {
                 <td className="py-1 pr-3 text-right">{j.attemptsMade}</td>
                 <td className="whitespace-nowrap py-1 pr-3">{j.failedAt ? formatDateTime(j.failedAt) : "–"}</td>
                 <td className="py-1">
-                  <button
-                    type="button"
-                    className={smallButton}
+                  <Button
+                    
+                    variant="secondary" size="sm"
                     disabled={action.busy}
                     onClick={() => action.run(() => retryJob(j.queue, j.id), `Chạy lại job ${j.name} của hàng đợi ${j.queue}?`)}
                   >
                     Chạy lại
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}
@@ -268,14 +249,14 @@ function SecurityTab() {
                 <span className="text-muted">
                   {b.count} lần sai · còn {Math.ceil(b.retryAfterSec / 60)} phút
                 </span>
-                <button
-                  type="button"
-                  className={smallButton}
+                <Button
+                  
+                  variant="secondary" size="sm"
                   disabled={action.busy}
                   onClick={() => action.run(() => unblock(b), `Gỡ chặn ${b.id}?`)}
                 >
                   Gỡ chặn
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -357,11 +338,11 @@ function SessionsTab({ initialUserId }: { initialUserId: string | null }) {
       >
         <label className="space-y-1 text-sm">
           <span>Tìm người dùng (tên, email, mã)</span>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} className={`${inputClass} w-64 max-w-full`} />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} className="w-64 max-w-full" />
         </label>
-        <button type="submit" className={smallButton}>
+        <Button type="submit" variant="secondary" size="sm">
           Tìm
-        </button>
+        </Button>
       </form>
       {(users.error || sessions.error || action.error) && <p className={errorClass}>{users.error ?? sessions.error ?? action.error}</p>}
 
@@ -402,25 +383,25 @@ function SessionsTab({ initialUserId }: { initialUserId: string | null }) {
                     <span>{s.userAgent ?? "Thiết bị không rõ"}</span>
                     <span className="font-mono text-xs text-muted">{s.ip ?? "IP không rõ"}</span>
                     <span className="text-muted">từ {formatDateTime(s.createdAt)}</span>
-                    <button
-                      type="button"
-                      className={smallButton}
+                    <Button
+                      
+                      variant="secondary" size="sm"
                       disabled={action.busy}
                       onClick={() => action.run(() => revokeSession(userId, s.id), "Thu hồi phiên này?")}
                     >
                       Thu hồi
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
-              <button
-                type="button"
-                className={smallButton}
+              <Button
+                
+                variant="secondary" size="sm"
                 disabled={action.busy}
                 onClick={() => action.run(() => logoutAll(userId), "Buộc đăng xuất mọi phiên của người này?")}
               >
                 Buộc đăng xuất mọi phiên
-              </button>
+              </Button>
             </>
           )}
         </section>
@@ -449,9 +430,9 @@ function UserRow({
       <span className="text-muted">{user.email ?? user.code}</span>
       <span className="text-muted">{user.roles.map((r) => ROLE_NAMES[r]).join(", ")}</span>
       <span className={user.status === "LOCKED" ? "text-danger" : "text-muted"}>{USER_STATUS_NAMES[user.status]}</span>
-      <button type="button" className="underline" onClick={onSelect}>
+      <Button variant="ghost" onClick={onSelect}>
         Xem phiên
-      </button>
+      </Button>
     </li>
   );
 }
@@ -485,18 +466,18 @@ function BulkForm({ userIds, onDone }: { userIds: string[]; onDone: () => void }
       <div className="flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-sm">
           <span>Thao tác</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value as BulkUserAction)} className={`${inputClass} w-auto`}>
+          <Select value={kind} onChange={(e) => setKind(e.target.value as BulkUserAction)} className="w-auto">
             <option value="logout">Buộc đăng xuất</option>
             <option value="lock">Khoá tài khoản</option>
-          </select>
+          </Select>
         </label>
         <label className="space-y-1 text-sm">
           <span>Mật khẩu của bạn (xác nhận)</span>
-          <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${inputClass} w-56 max-w-full`} />
+          <Input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-56 max-w-full" />
         </label>
-        <button type="submit" disabled={busy || !password} className="rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">
+        <Button type="submit" disabled={busy || !password} >
           {busy ? "Đang thực hiện…" : "Thực hiện"}
-        </button>
+        </Button>
       </div>
       {error && <p className={errorClass}>{error}</p>}
       {result && (

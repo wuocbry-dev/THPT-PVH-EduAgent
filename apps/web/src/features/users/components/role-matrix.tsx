@@ -2,9 +2,8 @@
 
 import { ROLE_NAMES, type Permission, type Role, type RolesOverviewDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
-import { errorClass } from "@/shared/ui/form-styles";
 import { getRoles, updateRolePermissions } from "../api/users-api";
-import { Skeleton, Table, useToast } from "@/shared/ui";
+import { Button, errorClass, Skeleton, Table, useToast } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -103,14 +102,13 @@ export function RoleMatrix() {
             <td />
             {overview.roles.map((r) => (
               <td key={r.code} className="px-3 py-3 text-center">
-                <button
-                  type="button"
+                <Button
                   disabled={!dirty(r.code) || saving !== null}
                   onClick={() => save(r.code)}
-                  className="rounded-xl bg-primary px-3 py-1 text-primary-foreground disabled:opacity-40"
+                  size="sm"
                 >
                   Lưu
-                </button>
+                </Button>
               </td>
             ))}
           </tr>

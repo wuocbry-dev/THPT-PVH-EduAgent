@@ -2,10 +2,9 @@
 
 import { ROSTER_MAX_BYTES, type RosterConfirmDto, type RosterKind, type RosterPreviewDto, type RosterRowStatus } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { confirmRoster, downloadTemplate, previewRoster } from "../api/roster-api";
 import { SlipSheet } from "./slip-sheet";
-import { Table } from "@/shared/ui";
+import { Button, FileInput, Select, Table, errorClass } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -64,38 +63,36 @@ export function RosterImport() {
         <form onSubmit={onPreview} className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span>Danh sách</span>
-            <select
+            <Select
               value={kind}
               onChange={(e) => {
                 setKind(e.target.value as RosterKind);
                 setPreview(null);
               }}
-              className={`${inputClass} w-auto`}
+              className="w-auto"
             >
               <option value="STUDENT">Học sinh</option>
               <option value="TEACHER">Giáo viên</option>
-            </select>
+            </Select>
           </label>
-          <label className="space-y-1 text-sm">
-            <span>File Excel (.xlsx, tối đa 2 MB, 3000 dòng)</span>
-            <input
-              name="file"
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              required
-              className={inputClass}
-            />
-          </label>
-          <button type="submit" disabled={pending} className="rounded-xl bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">
+          <FileInput
+            label="File Excel (.xlsx, tối đa 2 MB, 3000 dòng)"
+            buttonLabel="Chọn file Excel"
+            name="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            required
+            className="min-w-64 flex-1"
+          />
+          <Button type="submit" disabled={pending}>
             {pending && !preview ? "Đang đọc file…" : "Xem trước"}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            
             onClick={() => downloadTemplate(kind).catch((err) => setError(errorText(err)))}
-            className="rounded-xl border border-border-strong px-4 py-2"
+            variant="secondary"
           >
             Tải file mẫu
-          </button>
+          </Button>
         </form>
 
         <p className="max-w-3xl text-sm text-muted">
@@ -152,14 +149,14 @@ export function RosterImport() {
               </tbody>
             </Table>
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
+              <Button
+                
                 onClick={onConfirm}
                 disabled={pending || preview.ok === 0}
-                className="rounded-xl bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50"
-              >
+                
+ >
                 {pending ? "Đang tạo tài khoản…" : `Xác nhận tạo ${preview.ok} tài khoản`}
-              </button>
+              </Button>
               {preview.errors + preview.skipped > 0 && (
                 <span className="text-sm text-muted">Các dòng lỗi và dòng bỏ qua sẽ không được tạo.</span>
               )}
@@ -178,13 +175,13 @@ export function RosterImport() {
                   <strong>Mã kích hoạt chỉ hiện một lần ngay bây giờ</strong> và không xem lại được. Hãy in phiếu hoặc lưu thành PDF trước khi
                   rời trang. Mất phiếu thì cấp lại mã ở trang Người dùng.
                 </p>
-                <button
-                  type="button"
+                <Button
+                  
                   onClick={() => window.print()}
-                  className="rounded-xl bg-primary px-4 py-2 text-primary-foreground"
+                  
                 >
                   In phiếu tài khoản
-                </button>
+                </Button>
               </>
             )}
           </section>

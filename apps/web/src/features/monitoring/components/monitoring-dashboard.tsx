@@ -6,10 +6,9 @@ import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
-import { errorClass } from "@/shared/ui/form-styles";
 import { checkNow, getOverview } from "../api/monitoring-api";
 import { HourBars, StatusBadge } from "./charts";
-import { EmptyState, Skeleton, Table } from "@/shared/ui";
+import { Button, EmptyState, errorClass, Skeleton, Table } from "@/shared/ui";
 
 const REFRESH_MS = 30_000;
 
@@ -99,14 +98,14 @@ function Overview({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <button
-          type="button"
+        <Button
+          
           onClick={onCheck}
           disabled={checking}
-          className="rounded-xl bg-primary px-3 py-1.5 text-primary-foreground disabled:opacity-60"
-        >
+          size="sm"
+ >
           {checking ? "Đang kiểm tra…" : "Kiểm tra ngay"}
-        </button>
+        </Button>
         <span className="text-muted">Tự làm mới mỗi 30 giây</span>
         <span className="text-muted">
           Cảnh báo Telegram: <strong>{data.alertsEnabled ? "đang bật" : "đang tắt"}</strong> (

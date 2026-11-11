@@ -2,7 +2,7 @@
 
 import { CLASS_SESSION_NAMES, CLASS_SESSIONS, GENDER_NAMES, USER_STATUS_NAMES, type ClassSessions } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
+
 import {
   createClass,
   deleteClass,
@@ -16,9 +16,7 @@ import {
   updateClass,
 } from "../api/academic-api";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Table, useConfirm } from "@/shared/ui";
-
-const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm";
+import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
 
 export function ClassSection() {
   const ask = useConfirm();
@@ -64,14 +62,14 @@ export function ClassSection() {
 
       <label className="flex flex-wrap items-center gap-2 text-sm">
         <span>Năm học</span>
-        <select value={yearId} onChange={(e) => setSelectedYear(e.target.value)} className={`${inputClass} w-auto`}>
+        <Select value={yearId} onChange={(e) => setSelectedYear(e.target.value)} className="w-auto">
           {years.data?.map((y) => (
             <option key={y.id} value={y.id}>
               {y.name}
               {y.isCurrent ? " (hiện hành)" : ""}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
 
       <Table>
@@ -93,11 +91,11 @@ export function ClassSection() {
               <td className="py-2 pr-4">{c.gradeLevel}</td>
               <td className="py-2 pr-4">{c.subjectCombo ?? ""}</td>
               <td className="py-2 pr-4">
-                <select
+                <Select
                   aria-label={`Chủ nhiệm lớp ${c.name}`}
                   value={c.homeroomTeacherId ?? ""}
                   onChange={(e) => run(() => updateClass(c.id, { homeroomTeacherId: e.target.value || null }))}
-                  className={`${inputClass} w-48`}
+                  className="w-48"
                 >
                   <option value="">— Chưa có —</option>
                   {teachers.data?.map((t) => (
@@ -105,45 +103,45 @@ export function ClassSection() {
                       {t.fullName} ({t.teacherCode})
                     </option>
                   ))}
-                </select>
+                </Select>
               </td>
               <td className="py-2 pr-4">{c.studentCount}</td>
               <td className="py-2 pr-4">
-                <select
+                <Select
                   aria-label={`Buổi học lớp ${c.name}`}
                   value={c.sessions}
                   onChange={(e) => run(() => updateClass(c.id, { sessions: e.target.value as ClassSessions }))}
-                  className={`${inputClass} w-40`}
+                  className="w-40"
                 >
                   {CLASS_SESSIONS.map((x) => (
                     <option key={x} value={x}>
                       {CLASS_SESSION_NAMES[x]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </td>
               <td className="space-y-2 py-2">
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className={smallButton} onClick={() => setOpenClass(openClass === c.id ? null : c.id)}>
+                  <Button variant="secondary" size="sm" onClick={() => setOpenClass(openClass === c.id ? null : c.id)}>
                     {openClass === c.id ? "Ẩn học sinh" : "Xem học sinh"}
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButton}
+                  </Button>
+                  <Button
+                    
+                    variant="secondary" size="sm"
                     onClick={() => {
                       const name = prompt("Tên lớp mới:", c.name)?.trim();
                       if (name && name !== c.name) void run(() => updateClass(c.id, { name }));
                     }}
                   >
                     Đổi tên
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButton}
+                  </Button>
+                  <Button
+                    
+                    variant="secondary" size="sm"
                     onClick={async () => (await ask(`Xóa lớp ${c.name}?`)) && run(() => deleteClass(c.id))}
                   >
                     Xóa
-                  </button>
+                  </Button>
                 </div>
                 {openClass === c.id && (
                   <ClassStudents classId={c.id} classes={classes.data ?? []} onChanged={classes.reload} />
@@ -174,62 +172,62 @@ export function ClassSection() {
       >
         <label className="space-y-1 text-sm">
           <span>Chỉnh buổi học hàng loạt: khối</span>
-          <select name="grade" className={`${inputClass} w-auto`}>
+          <Select name="grade" className="w-auto">
             {[10, 11, 12].map((g) => (
               <option key={g} value={g}>
                 {g}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-1 text-sm">
           <span>học</span>
-          <select name="sessions" defaultValue="BOTH" className={`${inputClass} w-auto`}>
+          <Select name="sessions" defaultValue="BOTH" className="w-auto">
             {CLASS_SESSIONS.map((x) => (
               <option key={x} value={x}>
                 {CLASS_SESSION_NAMES[x]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
-        <button type="submit" className="rounded-xl border border-border-strong px-4 py-2">
+        <Button type="submit" variant="secondary">
           Áp dụng cho cả khối
-        </button>
+        </Button>
       </form>
 
       <form onSubmit={onAdd} className="flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-sm">
           <span>Tên lớp</span>
-          <input name="name" required maxLength={20} placeholder="10A1" className={`${inputClass} w-28`} />
+          <Input name="name" required maxLength={20} placeholder="10A1" className="w-28" />
         </label>
         <label className="space-y-1 text-sm">
           <span>Khối</span>
-          <select name="gradeLevel" className={`${inputClass} w-auto`}>
+          <Select name="gradeLevel" className="w-auto">
             {grades.data?.map((g) => (
               <option key={g.id} value={g.level}>
                 {g.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-1 text-sm">
           <span>Tổ hợp môn (tuỳ chọn)</span>
-          <input name="subjectCombo" maxLength={100} className={`${inputClass} w-48`} />
+          <Input name="subjectCombo" maxLength={100} className="w-48" />
         </label>
         <label className="space-y-1 text-sm">
           <span>Chủ nhiệm (tuỳ chọn)</span>
-          <select name="homeroomTeacherId" className={`${inputClass} w-48`}>
+          <Select name="homeroomTeacherId" className="w-48">
             <option value="">— Chưa có —</option>
             {teachers.data?.map((t) => (
               <option key={t.userId} value={t.userId}>
                 {t.fullName} ({t.teacherCode})
               </option>
             ))}
-          </select>
+          </Select>
         </label>
-        <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+        <Button type="submit" >
           Thêm lớp (năm hiện hành)
-        </button>
+        </Button>
       </form>
     </section>
   );

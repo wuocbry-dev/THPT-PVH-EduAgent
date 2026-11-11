@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import {
   createSchoolYear,
   createSemester,
@@ -12,10 +11,9 @@ import {
   updateSchoolYear,
 } from "../api/academic-api";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Table, useConfirm } from "@/shared/ui";
+import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
 
 const fmt = (iso: string) => iso.split("-").reverse().join("/");
-const smallButton = "rounded-xl border border-border-strong px-3 py-1 text-sm";
 
 export function SchoolYearSection() {
   const ask = useConfirm();
@@ -91,25 +89,25 @@ export function SchoolYearSection() {
                 <td className="py-2 pr-4">{fmt(y.endDate)}</td>
                 <td className="py-2 pr-4">{y.isCurrent ? "Có" : ""}</td>
                 <td className="py-2"><div className="flex flex-wrap gap-2">
-                  <button type="button" className={smallButton} onClick={() => setSelected(y.id)}>
+                  <Button variant="secondary" size="sm" onClick={() => setSelected(y.id)}>
                     Xem học kỳ
-                  </button>
+                  </Button>
                   {!y.isCurrent && (
                     <>
-                      <button
-                        type="button"
-                        className={smallButton}
+                      <Button
+                        
+                        variant="secondary" size="sm"
                         onClick={() => run(() => updateSchoolYear(y.id, { isCurrent: true }))}
                       >
                         Đặt làm hiện hành
-                      </button>
-                      <button
-                        type="button"
-                        className={smallButton}
+                      </Button>
+                      <Button
+                        
+                        variant="secondary" size="sm"
                         onClick={async () => (await ask(`Xóa năm học ${y.name}?`)) && run(() => deleteSchoolYear(y.id))}
                       >
                         Xóa
-                      </button>
+                      </Button>
                     </>
                   )}
                 </div></td>
@@ -120,19 +118,19 @@ export function SchoolYearSection() {
         <form onSubmit={onAddYear} className="flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span>Tên (vd. 2027-2028)</span>
-            <input name="name" required pattern="\d{4}-\d{4}" className={`${inputClass} w-40`} />
+            <Input name="name" required pattern="\d{4}-\d{4}" className="w-40" />
           </label>
           <label className="space-y-1 text-sm">
             <span>Bắt đầu</span>
-            <input name="startDate" type="date" required className={`${inputClass} w-auto`} />
+            <Input name="startDate" type="date" required className="w-auto" />
           </label>
           <label className="space-y-1 text-sm">
             <span>Kết thúc</span>
-            <input name="endDate" type="date" required className={`${inputClass} w-auto`} />
+            <Input name="endDate" type="date" required className="w-auto" />
           </label>
-          <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+          <Button type="submit" >
             Thêm năm học
-          </button>
+          </Button>
         </form>
       </div>
 
@@ -146,13 +144,13 @@ export function SchoolYearSection() {
                 <span>
                   {fmt(s.startDate)} – {fmt(s.endDate)}
                 </span>
-                <button
-                  type="button"
-                  className="underline"
+                <Button
+                  
+                  variant="ghost"
                   onClick={async () => (await ask(`Xóa ${s.name}?`)) && run(() => deleteSemester(s.id), semesters.reload)}
                 >
                   Xóa
-                </button>
+                </Button>
               </li>
             ))}
             {semesters.data?.length === 0 && <li className="text-muted">Chưa có học kỳ.</li>}
@@ -161,7 +159,7 @@ export function SchoolYearSection() {
             <form onSubmit={onAddSemester} className="flex flex-wrap items-end gap-2">
               <label className="space-y-1 text-sm">
                 <span>Học kỳ</span>
-                <select name="number" className={`${inputClass} w-auto`}>
+                <Select name="number" className="w-auto">
                   {[1, 2]
                     .filter((n) => !taken.has(n))
                     .map((n) => (
@@ -169,19 +167,19 @@ export function SchoolYearSection() {
                         Học kỳ {n === 1 ? "I" : "II"}
                       </option>
                     ))}
-                </select>
+                </Select>
               </label>
               <label className="space-y-1 text-sm">
                 <span>Bắt đầu</span>
-                <input name="startDate" type="date" required className={`${inputClass} w-auto`} />
+                <Input name="startDate" type="date" required className="w-auto" />
               </label>
               <label className="space-y-1 text-sm">
                 <span>Kết thúc</span>
-                <input name="endDate" type="date" required className={`${inputClass} w-auto`} />
+                <Input name="endDate" type="date" required className="w-auto" />
               </label>
-              <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+              <Button type="submit" >
                 Thêm học kỳ
-              </button>
+              </Button>
             </form>
           )}
         </div>

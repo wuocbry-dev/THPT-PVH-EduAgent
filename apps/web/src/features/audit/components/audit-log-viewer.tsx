@@ -3,9 +3,8 @@
 import { AUDIT_CHANNEL_NAMES, AUDIT_CHANNELS, type AuditFiltersDto, type AuditLogDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
-import { errorClass, inputClass } from "@/shared/ui/form-styles";
 import { getAuditFilters, listAuditLogs, type AuditFilters } from "../api/audit-api";
-import { Skeleton, Table } from "@/shared/ui";
+import { Button, errorClass, Input, Select, Skeleton, Table } from "@/shared/ui";
 
 const EMPTY: AuditFilters = { userId: "", channel: "", action: "", from: "", to: "" };
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -75,35 +74,35 @@ export function AuditLogViewer() {
       >
         <label className={label}>
           <span className="block">Người dùng</span>
-          <select value={draft.userId} onChange={(e) => set({ userId: e.target.value })} className={`${inputClass} w-auto`}>
+          <Select value={draft.userId} onChange={(e) => set({ userId: e.target.value })} className="w-auto">
             <option value="">Tất cả</option>
             {options.users.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={label}>
           <span className="block">Kênh</span>
-          <select value={draft.channel} onChange={(e) => set({ channel: e.target.value })} className={`${inputClass} w-auto`}>
+          <Select value={draft.channel} onChange={(e) => set({ channel: e.target.value })} className="w-auto">
             <option value="">Tất cả</option>
             {AUDIT_CHANNELS.map((c) => (
               <option key={c} value={c}>
                 {AUDIT_CHANNEL_NAMES[c]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className={label}>
           <span className="block">Action (gõ một phần tên)</span>
-          <input
+          <Input
             list="audit-actions"
             value={draft.action}
             onChange={(e) => set({ action: e.target.value })}
             placeholder="vd. post. hoặc agent:"
             maxLength={80}
-            className={`${inputClass} w-52`}
+            className="w-52"
           />
           <datalist id="audit-actions">
             {options.actions.map((a) => (
@@ -113,26 +112,26 @@ export function AuditLogViewer() {
         </label>
         <label className={label}>
           <span className="block">Từ</span>
-          <input type="datetime-local" value={draft.from} onChange={(e) => set({ from: e.target.value })} className={`${inputClass} w-auto`} />
+          <Input type="datetime-local" value={draft.from} onChange={(e) => set({ from: e.target.value })} className="w-auto" />
         </label>
         <label className={label}>
           <span className="block">Đến</span>
-          <input type="datetime-local" value={draft.to} onChange={(e) => set({ to: e.target.value })} className={`${inputClass} w-auto`} />
+          <Input type="datetime-local" value={draft.to} onChange={(e) => set({ to: e.target.value })} className="w-auto" />
         </label>
-        <button type="submit" className="rounded-xl bg-primary px-4 py-2 text-primary-foreground">
+        <Button type="submit" >
           Lọc
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          
           onClick={() => {
             setDraft(EMPTY);
             setItems(null);
             setFilters(EMPTY);
           }}
-          className="rounded-xl border border-border-strong px-3 py-2 text-sm"
+          variant="secondary"
         >
           Xóa lọc
-        </button>
+        </Button>
       </form>
 
       {error && <p className={errorClass}>{error}</p>}
@@ -193,14 +192,14 @@ export function AuditLogViewer() {
           <div className="flex items-center gap-4 text-sm">
             <span className="text-muted">Đang hiển thị {items.length} bản ghi mới nhất theo bộ lọc</span>
             {nextCursor ? (
-              <button
-                type="button"
+              <Button
+                
                 onClick={loadMore}
                 disabled={loadingMore}
-                className="rounded-xl border border-border-strong px-3 py-1.5"
-              >
+                variant="secondary" size="sm"
+ >
                 {loadingMore ? "Đang tải…" : "Tải thêm"}
-              </button>
+              </Button>
             ) : (
               items.length > 0 && <span className="text-muted">Đã hết.</span>
             )}

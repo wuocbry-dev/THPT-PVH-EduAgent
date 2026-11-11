@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Tabs } from "@/shared/ui";
 import { DepartmentSection, RoomSection, SubjectSection } from "./catalog-sections";
 import { ClassSection } from "./class-section";
 import { SchoolYearSection } from "./school-year-section";
@@ -18,24 +19,8 @@ export function AcademicManager() {
   const active = TABS.find((t) => t.id === tab) ?? TABS[0];
 
   return (
-    <div className="space-y-4">
-      <div role="tablist" aria-label="Dữ liệu học vụ" className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={t.id === tab}
-            onClick={() => setTab(t.id)}
-            className={`rounded-full border px-3 py-1 text-sm ${
-              t.id === tab ? "border-primary bg-primary text-primary-foreground" : "border-border-strong"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+    <Tabs label="Dữ liệu học vụ" items={TABS.map(({ id, label }) => ({ id, label }))} value={tab} onChange={setTab}>
       <active.Section />
-    </div>
+    </Tabs>
   );
 }
