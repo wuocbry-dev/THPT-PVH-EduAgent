@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -24,5 +24,7 @@ export function useData<A, T>(load: (arg: A) => Promise<T>, arg: A) {
     };
   }, [load, arg, version]);
 
-  return { data, error, setError, reload: () => setVersion((v) => v + 1) };
+  // reload ổn định giữa các lần vẽ (dùng được trong deps của useEffect/setInterval).
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  return { data, error, setError, reload };
 }

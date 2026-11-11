@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { ComponentProps, InputHTMLAttributes, ReactNode } from "react";
 import { cn, hasUtility } from "./cn";
 
 // Ô nhập, ô chọn, vùng soạn chữ: bo rounded-xl, viền field-border (đạt 3:1 với nền), vòng focus màu accent.
@@ -6,7 +6,7 @@ import { cn, hasUtility } from "./cn";
 // Kích thước: mặc định rộng hết khung và cao 44px; người gọi truyền lớp w-…/h-… thì dùng lớp đó thay mặc định.
 // `dense`: ô nhỏ trong bảng/lưới (cao 36px, chữ 14px).
 const fieldBase = cn(
-  "rounded-xl border border-field-border bg-surface px-3 text-foreground placeholder:text-muted",
+  "block rounded-xl border border-field-border bg-surface px-3 text-foreground placeholder:text-muted",
   "transition-[border-color,box-shadow] duration-150 hover:border-primary",
   "focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/35 focus-visible:outline-none",
   "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70 aria-[invalid=true]:border-danger",
@@ -27,15 +27,15 @@ function sized(className: string | undefined, dense: boolean, height: string | n
 
 type Dense = { dense?: boolean };
 
-export function Input({ className, dense = false, ...props }: InputHTMLAttributes<HTMLInputElement> & Dense) {
+export function Input({ className, dense = false, ...props }: ComponentProps<"input"> & Dense) {
   return <input className={sized(className, dense, "h-11")} {...props} />;
 }
 
-export function Select({ className, dense = false, ...props }: SelectHTMLAttributes<HTMLSelectElement> & Dense) {
+export function Select({ className, dense = false, ...props }: ComponentProps<"select"> & Dense) {
   return <select className={sized(className, dense, props.multiple ? null : "h-11")} {...props} />;
 }
 
-export function Textarea({ className, dense = false, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & Dense) {
+export function Textarea({ className, dense = false, ...props }: ComponentProps<"textarea"> & Dense) {
   return <textarea className={cn(sized(className, dense, null), "py-2 leading-relaxed", !hasUtility(className, "min-h-", "h-") && "min-h-24")} {...props} />;
 }
 
