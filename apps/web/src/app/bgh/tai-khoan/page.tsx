@@ -1,19 +1,8 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
-import { AccountInfo } from "@/features/auth";
-import { TelegramLinkCard } from "@/features/telegram";
-import { Skeleton } from "@/shared/ui";
+import { AccountPage } from "@/features/auth";
 
 export const metadata: Metadata = { title: "Tài khoản" };
 
-export default function AccountPage() {
-  return (
-    <div className="max-w-xl space-y-4">
-      <h1 className="text-2xl font-bold">Tài khoản</h1>
-      <Suspense fallback={<Skeleton />}>
-        <AccountInfo portal="bgh" />
-      </Suspense>
-      <TelegramLinkCard />
-    </div>
-  );
+export default function Page() {
+  return <AccountPage portal="bgh" />;
 }

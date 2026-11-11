@@ -1,5 +1,6 @@
 export { getCurrentUser } from "./api/get-current-user";
-export { AccountInfo } from "./components/account-info";
+export { AccountInfo, accountHref } from "./components/account-info";
+export { AccountPage, ChangePasswordPage } from "./components/account-pages";
 export { AuthHeading } from "./components/auth-heading";
 export { ActivationForm } from "./components/activation-form";
 export { ChangePasswordForm } from "./components/change-password-form";

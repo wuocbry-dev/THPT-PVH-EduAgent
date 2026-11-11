@@ -2,13 +2,10 @@
 
 import type { TelegramLinkCodeDto, TelegramLinkStatusDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
-import { errorClass } from "@/shared/ui/form-styles";
 import { createTelegramLinkCode, getTelegramLink, unlinkTelegram } from "../api/telegram-api";
-import { Skeleton, useConfirm } from "@/shared/ui";
+import { Alert, Badge, Button, buttonStyles, Card, Skeleton, useConfirm } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const buttonClass = "rounded-xl bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50";
-const secondaryClass = "rounded-xl border border-border-strong px-4 py-2 text-sm disabled:opacity-50";
 
 function formatCountdown(ms: number) {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -82,12 +79,13 @@ export function TelegramLinkCard() {
   const expired = code !== null && remaining <= 0;
 
   return (
-    <section aria-labelledby="telegram-title" className="space-y-3 rounded-2xl bg-surface border border-border p-4">
-      <h2 id="telegram-title" className="font-semibold">
-        Telegram
-      </h2>
+    <Card className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold text-navy">Telegram</h2>
+        {status?.enabled && <Badge tone={status.linked ? "success" : "neutral"}>{status.linked ? "Đã liên kết" : "Chưa liên kết"}</Badge>}
+      </div>
 
-      {!status && !error && <Skeleton />}
+      {!status && !error && <Skeleton lines={2} />}
 
       {status && !status.enabled && (
         <p className="text-sm text-muted">Bot Telegram chưa được cấu hình trên máy chủ. Vui lòng báo quản trị viên.</p>
@@ -96,21 +94,21 @@ export function TelegramLinkCard() {
       {status?.enabled && status.linked && (
         <>
           <p className="text-sm">
-            <span className="font-medium text-success">Đã liên kết.</span> Bạn có thể ra lệnh và nhận thông báo (nhắc hạn, báo
+            Bạn có thể ra lệnh và nhận thông báo (nhắc hạn, báo
             cáo ngày, kết quả đăng bài) qua bot
             {status.botUsername && (
               <>
                 {" "}
-                <a href={`https://t.me/${status.botUsername}`} target="_blank" rel="noreferrer" className="underline">
+                <a href={`https://t.me/${status.botUsername}`} target="_blank" rel="noreferrer" className="text-primary underline">
                   @{status.botUsername}
                 </a>
               </>
             )}
             .
           </p>
-          <button type="button" onClick={unlink} disabled={pending} className={secondaryClass}>
+          <Button variant="secondary" onClick={unlink} loading={pending}>
             Huỷ liên kết
-          </button>
+          </Button>
         </>
       )}
 
@@ -127,9 +125,9 @@ export function TelegramLinkCard() {
                 {status.botUsername ? ` @${status.botUsername}` : ""} tin nhắn sau (còn hiệu lực{" "}
                 <span className="font-medium tabular-nums">{formatCountdown(remaining)}</span>):
               </p>
-              <p className="font-mono text-2xl font-bold tracking-widest select-all">/link {code.code}</p>
+              <p className="rounded-xl border border-border bg-surface-muted px-4 py-3 font-mono text-2xl font-bold tracking-widest select-all">/link {code.code}</p>
               {code.deepLink && (
-                <a href={code.deepLink} target="_blank" rel="noreferrer" className={`inline-block ${buttonClass}`}>
+                <a href={code.deepLink} target="_blank" rel="noreferrer" className={buttonStyles()}>
                   Mở bot trên Telegram
                 </a>
               )}
@@ -137,16 +135,16 @@ export function TelegramLinkCard() {
             </div>
           ) : (
             <>
-              {expired && <p className="text-sm text-warning">Mã đã hết hạn, hãy sinh mã mới.</p>}
-              <button type="button" onClick={generate} disabled={pending} className={buttonClass}>
+              {expired && <Alert tone="warning">Mã đã hết hạn, hãy sinh mã mới.</Alert>}
+              <Button onClick={generate} loading={pending}>
                 Liên kết Telegram
-              </button>
+              </Button>
             </>
           )}
         </>
       )}
 
-      {error && <p className={errorClass}>{error}</p>}
-    </section>
+      {error && <Alert tone="danger">{error}</Alert>}
+    </Card>
   );
 }
