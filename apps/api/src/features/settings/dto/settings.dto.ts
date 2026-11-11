@@ -1,0 +1,90 @@
+import { SETTING_KEYS, type SettingKey } from '@pvh/shared';
+import { z } from 'zod';
+import { formulaSchema } from '../../scores/score-formula.js';
+import { frameSchema } from '../../timetable/frame.js';
+
+// Schema kiểm tra giá trị cho từng khóa cho phép (giá trị luôn lưu dạng chuỗi trong system_settings).
+// Chuỗi rỗng nghĩa là xóa cấu hình, chỉ áp dụng cho khóa optional trong SETTING_META (kiểm tra ở service).
+const text = (max: number) => z.string().trim().min(1, 'Không được để trống').max(max);
+const optionalOr = <T extends z.ZodType<string>>(schema: T) =>
+  z.union([z.literal(''), schema]);
+// Số nguyên dạng chuỗi trong khoảng [min, max] (ngưỡng giám sát, bước 26).
+const intIn = (min: number, max: number) =>
+  z
+    .string()
+    .regex(/^\d{1,6}$/,`Phải là số nguyên từ ${min} đến ${max}`)
+    .refine((v) => Number(v) >= min && Number(v) <= max, `Phải từ ${min} đến ${max}`);
+
+export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
+  'school.name': text(150),
+  'school.address': text(255),
+  'school.phone': optionalOr(
+    z
+      .string()
+      .trim()
+      .regex(/^[0-9+\s().-]{6,20}$/, 'Số điện thoại không hợp lệ'),
+  ),
+  'school.email': optionalOr(z.email('Email không hợp lệ').max(150)),
+  'school.map_url': optionalOr(
+    z
+      .url('Liên kết không hợp lệ')
+      .max(500)
+      .refine((v) => v.startsWith('https://'), 'Chỉ nhận liên kết https'),
+  ),
+  'report.daily_time': z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ phải có dạng HH:mm, ví dụ 17:00'),
+  'reminder.hours_before': z
+    .string()
+    .regex(/^\d{1,3}$/, 'Phải là số nguyên từ 1 đến 168')
+    .refine((v) => Number(v) >= 1 && Number(v) <= 168, 'Phải từ 1 đến 168 giờ'),
+  'teaching.default_quota': z
+    .string()
+    .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 1 đến 40')
+    .refine((v) => Number(v) >= 1 && Number(v) <= 40, 'Phải từ 1 đến 40 tiết'),
+  'timetable.frame': z.string().refine((v) => {
+    try {
+      return frameSchema.safeParse(JSON.parse(v)).success;
+    } catch {
+      return false;
+    }
+  }, 'Khung tiết không hợp lệ (dạng JSON gồm days và periods)'),
+  'telegram.review_notify': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'telegram.admin_alerts': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'monitor.error_spike': intIn(1, 1000),
+  'monitor.job_failures': intIn(1, 100),
+  'monitor.login_failures': intIn(3, 1000),
+  'monitor.r2_quota_gb': intIn(1, 100_000),
+  'monitor.r2_warn_percent': intIn(1, 100),
+  'agent.enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'agent.sensitive_tools': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'telegram.bot_enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'agent.daily_per_user': intIn(1, 10_000),
+  'agent.daily_total': intIn(1, 1_000_000),
+  'agent.daily_cost_usd': z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 5 hoặc 2.5 (tối đa 2 chữ số thập phân)')
+    .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
+  'agent.hourly_alert': intIn(1, 10_000),
+  'scores.formula': z.string().refine((v) => {
+    try {
+      return formulaSchema.safeParse(JSON.parse(v)).success;
+    } catch {
+      return false;
+    }
+  }, 'Công thức điểm không hợp lệ (JSON gồm weights, regularMin, regularMinOther, yearWeights, decimals)'),
+};
+
+// Chỉ nhận các khóa trong danh sách cho phép: khóa lạ (kể cả tên giống bí mật như
+// "anthropic.api_key") bị từ chối, không bị bỏ qua âm thầm.
+export const updateSettingsSchema = z
+  .strictObject(
+    Object.fromEntries(
+      SETTING_KEYS.map((key) => [key, settingValueSchemas[key].optional()]),
+    ) as Record<SettingKey, z.ZodOptional<z.ZodType<string>>>,
+  )
+  .refine((v) => Object.keys(v).length > 0, {
+    message: 'Chưa có giá trị nào để cập nhật',
+  });
+export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
