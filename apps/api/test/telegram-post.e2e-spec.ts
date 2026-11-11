@@ -289,7 +289,8 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       await webhook(videoUpdate(chat, MP4, { caption: 'video khai giảng' }));
       await webhook(documentUpdate(chat, PNG, 'image/png', 'anh-goc.png', { caption: 'ảnh gốc' }));
       await telegram.idle();
-      expect((await mediaOf(TEACHER)).map((m) => m.kind)).toEqual(['VIDEO', 'IMAGE']);
+      // Hai tin được xử lý song song nên thứ tự lưu không cố định: chỉ so loại tệp.
+      expect((await mediaOf(TEACHER)).map((m) => m.kind).sort()).toEqual(['IMAGE', 'VIDEO']);
       expect(seen).toHaveLength(2);
 
       calls = [];
