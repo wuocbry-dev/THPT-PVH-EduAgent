@@ -200,6 +200,11 @@ body {
     background-position: -1px -1px;
     mask-image: linear-gradient(to bottom, #000 55%, transparent);
   }
+  /* Biến thể trên nền navy (khối giới thiệu của trang đăng nhập): kẻ sáng mờ. */
+  .paper-grid-light {
+    --paper-line: rgb(255 255 255 / 0.05);
+    --paper-line-strong: rgb(255 255 255 / 0.1);
+  }
   .paper-margin {
     position: relative;
   }
@@ -247,6 +252,20 @@ body {
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Hiệu ứng vào trang một lần (hero trang công khai). Tắt cùng mọi chuyển động khi người dùng chọn giảm chuyển động. */
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.enter {
+  animation: enter 450ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.enter-late {
+  animation: enter 450ms 120ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 /* Khi in: bảng không cuộn, in đủ mọi dòng (maxHeight đặt bằng style nên cần !important). */
