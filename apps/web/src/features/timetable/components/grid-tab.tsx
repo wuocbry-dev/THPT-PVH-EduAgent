@@ -151,7 +151,7 @@ export function GridTab({ ctx }: { ctx: EditorContext }) {
         )}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[16rem_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <aside aria-label="Phân công của lớp" className="space-y-2">
           <h2 className="text-sm font-semibold">Phân công của lớp</h2>
           <ul className="space-y-1">

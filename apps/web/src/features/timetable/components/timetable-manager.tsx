@@ -8,7 +8,7 @@ import { FrameTab } from "./frame-tab";
 import { GridTab } from "./grid-tab";
 import { VersionsTab } from "./versions-tab";
 import { ViewsTab } from "./views-tab";
-import { errorClass, Skeleton, Tabs } from "@/shared/ui";
+import { Select, Skeleton, Tabs, errorClass } from "@/shared/ui";
 
 const TABS = [
   { id: "grid", label: "Xếp lịch theo lớp" },
@@ -45,16 +45,16 @@ export function TimetableManager({ readOnly = false }: { readOnly?: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 print:hidden">
-        <label className="flex items-center gap-2 text-sm">
-          <span>Phiên bản đang xem</span>
-          <select value={version?.id ?? ""} onChange={(e) => setVersionId(e.target.value)} className="rounded-xl border border-border-strong bg-transparent px-2 py-1">
+        <label className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm font-medium sm:w-auto">
+          <span className="shrink-0">Phiên bản đang xem</span>
+          <Select value={version?.id ?? ""} onChange={(e) => setVersionId(e.target.value)} className="w-full min-w-0 sm:w-auto sm:max-w-md">
             {d.versions.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name} · {v.semesterName} · {v.status === "DRAFT" ? "nháp" : v.status === "PUBLISHED" ? "đã công bố" : "lưu trữ"}
               </option>
             ))}
             {d.versions.length === 0 && <option value="">Chưa có</option>}
-          </select>
+          </Select>
         </label>
       </div>
       <Tabs label="Thời khoá biểu" items={TABS.map(({ id, label }) => ({ id, label }))} value={tab} onChange={setTab} className="print:hidden" />

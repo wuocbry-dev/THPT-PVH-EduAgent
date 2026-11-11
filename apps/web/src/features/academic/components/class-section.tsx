@@ -270,11 +270,12 @@ function ClassStudents({
             <span>{s.fullName}</span>
             {s.gender && <span className="text-muted">{GENDER_NAMES[s.gender]}</span>}
             {s.status !== "ACTIVE" && <span className="text-muted">· {USER_STATUS_NAMES[s.status]}</span>}
-            <select
+            <Select
+              dense
               aria-label={`Chuyển ${s.fullName} sang lớp`}
               value=""
               onChange={(e) => move(s.userId, e.target.value)}
-              className="ml-auto rounded-xl border border-border-strong bg-transparent px-1 py-0.5"
+              className="ml-auto w-auto"
             >
               <option value="">Chuyển lớp…</option>
               {targets.map((t) => (
@@ -282,7 +283,7 @@ function ClassStudents({
                   {t.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </li>
         ))}
       </ul>

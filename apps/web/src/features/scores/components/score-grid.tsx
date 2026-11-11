@@ -19,7 +19,8 @@ import { useUnsavedWarning } from "./use-unsaved-warning";
 import { Button, errorClass, Table, useConfirm } from "@/shared/ui";
 
 const AUTOSAVE_MS = 2000;
-const cell = "rounded-xl border border-border-strong bg-transparent px-2 py-1";
+// Ô trong lưới điểm: cùng kiểu ô nhập dùng chung (cỡ dense), giữ thẻ input vì viền đỏ/ghi chú đổi theo từng dòng.
+const cell = "h-9 rounded-xl border border-field-border bg-surface px-2 text-sm text-foreground transition-[border-color,box-shadow] duration-150 focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/35 focus-visible:outline-none disabled:opacity-60";
 
 interface Draft {
   value: string;

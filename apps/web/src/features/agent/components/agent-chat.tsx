@@ -6,7 +6,7 @@ import { env } from "@/shared/config/env";
 import { listPendingActions } from "../api/agent-actions-api";
 import { sendAgentMessage } from "../api/send-agent-message";
 import { ActionCard } from "./action-card";
-import { Button } from "@/shared/ui";
+import { Button, Input, Select } from "@/shared/ui";
 
 type ChatLine =
   | { role: "user" | "agent" | "error"; text: string }
@@ -70,8 +70,8 @@ export function AgentChat() {
       {env.devAuth && (
         <label className="flex items-center gap-2 text-sm">
           Thử với vai trò
-          <select
-            className="rounded-xl border border-border-strong bg-transparent px-2 py-1"
+          <Select
+            dense className="w-auto"
             value={devUserEmail}
             onChange={(e) => setDevUserEmail(e.target.value)}
           >
@@ -80,7 +80,7 @@ export function AgentChat() {
                 {u.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
 
@@ -107,8 +107,8 @@ export function AgentChat() {
       </div>
 
       <form onSubmit={onSubmit} className="flex gap-2">
-        <input
-          className="flex-1 rounded-xl border border-border-strong bg-transparent px-3 py-2"
+        <Input
+          className="min-w-0 flex-1"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Nhập yêu cầu cho trợ lý…"

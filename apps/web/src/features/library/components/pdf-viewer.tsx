@@ -2,7 +2,7 @@
 
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
-import { Button, Skeleton } from "@/shared/ui";
+import { Button, Input, Skeleton } from "@/shared/ui";
 
 // pdf.js từ gói npm pdfjs-dist (đúng phiên bản trong package.json), worker được bundler đóng gói cùng trang:
 // không tải script từ nguồn ngoài.
@@ -93,7 +93,8 @@ export function PdfViewer({ url, initialPage, onPage }: Props) {
         </Button>
         <label className="flex items-center gap-1">
           Trang
-          <input
+          <Input
+            dense
             type="number"
             min={1}
             max={total || 1}
@@ -102,7 +103,7 @@ export function PdfViewer({ url, initialPage, onPage }: Props) {
               const n = Number(e.target.value);
               if (n >= 1 && n <= total) setPage(n);
             }}
-            className="w-16 rounded-xl border border-border-strong bg-transparent px-2 py-1"
+            className="w-16 text-center"
           />
           / {total || "…"}
         </label>
