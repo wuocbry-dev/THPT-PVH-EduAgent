@@ -1,0 +1,31 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+# drawio temp files
+*.dtmp
+
+# Cấu hình Claude Code trên máy (skill /buoc, launch.json) – không đưa lên git
+.claude/
+
+# Ảnh tải lên (F13)
+uploads/
+# Kho riêng tư của thư viện số khi không dùng R2 (bước 21)
+uploads-private/
+
+# Tài liệu, skill và prompt chỉ dùng trên máy (không đưa lên git)
+docs/
+CLAUDE.md
+**/CLAUDE.md
+AGENTS.md
+**/AGENTS.md
+.agents/
+skills-lock.json
+.taste-skill/
+.vscode/
