@@ -4,7 +4,9 @@ import { env } from "@/shared/config/env";
 import { ACCESS_COOKIE, LOGIN_PATH, REFRESH_COOKIE } from "./config";
 
 // Gộp các lần refresh đồng thời của cùng một refresh token (prefetch nhiều trang trong cổng).
-const pending = new Map<string, Promise<string[] | null>>();
+// null = refresh token bị từ chối (hết phiên); "unavailable" = không gọi được API (đang khởi động lại, lỗi mạng, 5xx).
+type RefreshResult = string[] | null | "unavailable";
+const pending = new Map<string, Promise<RefreshResult>>();
 
 // Chặn mọi cổng (/admin, /bgh, /bien-tap, /thu-thu, /giao-vien, /hoc-sinh). Kiểm tra lạc quan: chỉ xem cookie và claim `roles`
 // trong access token để chọn cổng; API mới là nơi xác thực và kiểm tra quyền thật.
@@ -16,7 +18,15 @@ export async function authProxy(request: NextRequest) {
   let setCookies: string[] | null = null;
   if (!request.cookies.has(ACCESS_COOKIE)) {
     const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
-    setCookies = refreshToken ? await refresh(refreshToken) : null;
+    const refreshed = refreshToken ? await refresh(refreshToken) : null;
+    // API chưa sẵn sàng (đang khởi động lại, lỗi mạng, 5xx): KHÔNG coi là hết phiên, giữ nguyên cookie để tải lại là vào được.
+    if (refreshed === "unavailable") {
+      return new NextResponse("Máy chủ đang khởi động lại hoặc tạm thời không truy cập được. Vui lòng tải lại trang sau vài giây.", {
+        status: 503,
+        headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "5", "cache-control": "no-store" },
+      });
+    }
+    setCookies = refreshed;
     if (!setCookies) {
       const loginUrl = new URL(LOGIN_PATH, request.url);
       loginUrl.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
@@ -77,15 +87,15 @@ function decodeRoles(token: string): Role[] | null {
   }
 }
 
-function refresh(refreshToken: string): Promise<string[] | null> {
+function refresh(refreshToken: string): Promise<RefreshResult> {
   let result = pending.get(refreshToken);
   if (!result) {
     result = fetch(`${env.apiUrl}/auth/refresh`, {
       method: "POST",
       headers: { cookie: `${REFRESH_COOKIE}=${refreshToken}` },
     })
-      .then((res) => (res.ok ? res.headers.getSetCookie() : null))
-      .catch(() => null);
+      .then((res): RefreshResult => (res.ok ? res.headers.getSetCookie() : res.status >= 500 ? "unavailable" : null))
+      .catch((): RefreshResult => "unavailable");
     pending.set(refreshToken, result);
     // Giữ kết quả vài giây cho các request song song rồi bỏ.
     void result.finally(() => setTimeout(() => pending.delete(refreshToken), 5_000));
