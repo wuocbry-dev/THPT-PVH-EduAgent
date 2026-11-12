@@ -12,6 +12,7 @@ import {
   type AssessmentClassDto,
   type AssessmentDto,
   type ScoreContextDto,
+  type RosterMarkDto,
   type ScoreProgressDto,
   type ScoreRowDto,
   type ScoreSheetDto,
@@ -24,6 +25,7 @@ import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { vnToday } from '../timetable/timetable-dates.js';
@@ -68,6 +70,21 @@ export interface SheetAccess {
   effectiveDeadline: Date | null;
   semesterLocked: boolean;
 }
+
+// Một dòng của bảng đợt thi–lớp (bước 33): học sinh đang học trong lớp, hoặc đã rời lớp (nghỉ học/chuyển lớp) nhưng
+// còn điểm nhập ở lớp này. Điểm nhập ở lớp khác (đợt chung của khối, trước khi chuyển lớp) chỉ xem, không sửa ở đây.
+export interface SheetStudent {
+  id: bigint;
+  code: string;
+  fullName: string;
+  current: boolean; // đang học trong lớp: tính vào sĩ số và tiến độ
+  mark: RosterMarkDto | null;
+  score: Prisma.ScoreGetPayload<{ include: { class: { select: { name: true } } } }> | null;
+  enteredInClassName: string | null;
+  editable: boolean;
+}
+
+const STUDENT_SELECT = { id: true, fullName: true, studentProfile: { select: { studentCode: true } } } satisfies Prisma.UserSelect;
 
 export type NormalizedEntry = { studentId: bigint; desired: DesiredScore };
 export type WriteSource = 'GRID' | 'EXCEL' | 'EXEMPT' | 'ADJUST';
@@ -390,11 +407,12 @@ export class ScoresService {
     this.assertCanEdit(ctx);
     await this.limitWrites(actor);
 
-    const students = await this.classStudents(ctx.ac.classId);
+    const students = await this.editableStudents(ctx);
     const seen = new Set<string>();
     const entries: NormalizedEntry[] = input.entries.map((e) => {
       const student = students.get(e.studentId);
       if (!student) throw new BadRequestException('Có học sinh không thuộc lớp của đợt thi này');
+      this.assertEditable(student);
       if (seen.has(e.studentId)) throw new BadRequestException(`Học sinh ${student.code} xuất hiện hai lần`);
       seen.add(e.studentId);
       const note = e.note?.trim() || null;
@@ -445,8 +463,9 @@ export class ScoresService {
     assertPermission(actor, 'assessment:manage');
     const ctx = await this.access(actor, assessmentId, classId);
     await this.limitWrites(actor);
-    const students = await this.classStudents(ctx.ac.classId);
-    if (!students.has(studentId)) throw new BadRequestException('Học sinh không thuộc lớp của đợt thi này');
+    const student = (await this.editableStudents(ctx)).get(studentId);
+    if (!student) throw new BadRequestException('Học sinh không thuộc lớp của đợt thi này');
+    this.assertEditable(student);
     const sid = BigInt(studentId);
     const current = await this.prisma.score.findUnique({ where: { assessmentId_studentId: { assessmentId: ctx.ac.assessmentId, studentId: sid } } });
     if (input.exempt && !input.note?.trim()) throw new BadRequestException('Cần ghi lý do miễn');
@@ -534,18 +553,67 @@ export class ScoresService {
     }
   }
 
-  // Học sinh đang thuộc lớp (theo class_enrollments), khoá theo id dạng chuỗi.
-  async classStudents(classId: bigint): Promise<Map<string, { id: bigint; code: string; fullName: string }>> {
-    const rows = await this.prisma.classEnrollment.findMany({
-      where: { classId },
-      include: { student: { select: { id: true, fullName: true, studentProfile: { select: { studentCode: true } } } } },
+  // Bảng đợt thi–lớp theo học sinh (bước 33): học sinh đang học trong lớp (activeEnrollmentWhere) và học sinh đã rời lớp
+  // nhưng còn điểm nhập ở lớp này (giáo viên lớp cũ vẫn xem/sửa trong hạn). Đang học trước, đã rời lớp sau.
+  async sheetRoster(ac: { assessmentId: bigint; classId: bigint; assessment: { semester: { schoolYearId: bigint } } }): Promise<SheetStudent[]> {
+    const schoolYearId = ac.assessment.semester.schoolYearId;
+    const [members, scores] = await Promise.all([
+      this.prisma.classEnrollment.findMany({ where: activeEnrollmentWhere({ classId: ac.classId }), include: { student: { select: STUDENT_SELECT } } }),
+      this.prisma.score.findMany({ where: { assessmentId: ac.assessmentId }, include: { class: { select: { name: true } } } }),
+    ]);
+    const scoreOf = new Map(scores.map((sc) => [sc.studentId.toString(), sc]));
+    const memberIds = new Set(members.map((m) => m.studentId.toString()));
+    const formerIds = scores.filter((sc) => sc.classId === ac.classId && !memberIds.has(sc.studentId.toString())).map((sc) => sc.studentId);
+    const former = formerIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: formerIds } },
+          select: { ...STUDENT_SELECT, enrollments: { where: { schoolYearId }, include: { class: { select: { name: true } } } } },
+        })
+      : [];
+    const rows: SheetStudent[] = members.map((m) => {
+      const score = scoreOf.get(m.studentId.toString()) ?? null;
+      const elsewhere = !!score && score.classId !== ac.classId;
+      return {
+        id: m.studentId,
+        code: m.student.studentProfile?.studentCode ?? '',
+        fullName: m.student.fullName,
+        current: true,
+        mark: null,
+        score,
+        enteredInClassName: elsewhere ? score.class.name : null,
+        editable: !elsewhere,
+      };
     });
-    return new Map(
-      rows.map((r) => [
-        r.studentId.toString(),
-        { id: r.studentId, code: r.student.studentProfile?.studentCode ?? '', fullName: r.student.fullName },
-      ]),
-    );
+    const formerRows: SheetStudent[] = former.map((u) => {
+      const e = u.enrollments[0];
+      return {
+        id: u.id,
+        code: u.studentProfile?.studentCode ?? '',
+        fullName: u.fullName,
+        current: false,
+        mark: {
+          leftStatus: e && e.status !== 'STUDYING' ? e.status : null,
+          leftAt: e?.leftAt ? day(e.leftAt) : null,
+          movedToClassName: e && e.classId !== ac.classId ? e.class.name : null,
+        },
+        score: scoreOf.get(u.id.toString()) ?? null,
+        enteredInClassName: null,
+        editable: true,
+      };
+    });
+    const byName = (a: SheetStudent, b: SheetStudent) => byVietnameseName(a.fullName, b.fullName);
+    return [...rows.sort(byName), ...formerRows.sort(byName)];
+  }
+
+  // Học sinh có dòng trong bảng (kể cả dòng chỉ xem), khoá theo id dạng chuỗi; ghi điểm phải qua assertEditable.
+  async editableStudents(ctx: Pick<SheetAccess, 'ac'>): Promise<Map<string, SheetStudent>> {
+    return new Map((await this.sheetRoster(ctx.ac)).map((r) => [r.id.toString(), r]));
+  }
+
+  assertEditable(student: SheetStudent): void {
+    if (!student.editable) {
+      throw new BadRequestException(`${student.code}: điểm của em đã nhập ở lớp ${student.enteredInClassName}, chỉ sửa được ở lớp đó`);
+    }
   }
 
   // Áp các thay đổi trong MỘT transaction; mỗi ô thay đổi sinh một dòng score_history. Điểm do BGH miễn không sửa được.
@@ -596,27 +664,28 @@ export class ScoresService {
 
   async buildSheet(actor: AuthUser, ctx: SheetAccess): Promise<ScoreSheetDto> {
     const { ac } = ctx;
-    const [students, scores, counts] = await Promise.all([
-      this.classStudents(ac.classId),
-      this.prisma.score.findMany({ where: { assessmentId: ac.assessmentId } }),
+    const [roster, counts] = await Promise.all([
+      this.sheetRoster(ac),
       this.classCounts([{ assessmentId: ac.assessmentId, classId: ac.classId }]),
     ]);
-    const byStudent = new Map(scores.map((s) => [s.studentId.toString(), s]));
-    const rows: ScoreRowDto[] = [...students.values()]
-      .map((st) => {
-        const s = byStudent.get(st.id.toString());
-        return {
-          studentId: st.id.toString(),
-          studentCode: st.code,
-          fullName: st.fullName,
-          value: s?.value === null || s?.value === undefined ? null : String(Number(s.value)),
-          status: (s?.status ?? null) as ScoreStatus | null,
-          note: s?.note ?? null,
-          updatedAt: s?.updatedAt.toISOString() ?? null,
-        };
-      })
-      .sort((a, b) => byVietnameseName(a.fullName, b.fullName));
-    const count = (status: ScoreStatus) => rows.filter((r) => r.status === status).length;
+    const rows: ScoreRowDto[] = roster.map((st) => {
+      const s = st.score;
+      return {
+        studentId: st.id.toString(),
+        studentCode: st.code,
+        fullName: st.fullName,
+        value: s?.value === null || s?.value === undefined ? null : String(Number(s.value)),
+        status: (s?.status ?? null) as ScoreStatus | null,
+        note: s?.note ?? null,
+        updatedAt: s?.updatedAt.toISOString() ?? null,
+        mark: st.mark,
+        enteredInClassName: st.enteredInClassName,
+        editable: st.editable,
+      };
+    });
+    // Sĩ số và đếm chỉ tính học sinh đang học trong lớp.
+    const current = rows.filter((_, i) => roster[i]!.current);
+    const count = (status: ScoreStatus) => current.filter((r) => r.status === status).length;
     const assessment = this.toDto(ac.assessment, [this.classDto(ac, counts)]);
     return {
       assessment,
@@ -632,11 +701,11 @@ export class ScoresService {
       canPublish: ctx.inScope || ctx.manager,
       rows,
       counts: {
-        students: rows.length,
+        students: current.length,
         graded: count('GRADED'),
         absent: count('ABSENT'),
         exempt: count('EXEMPT'),
-        missing: rows.filter((r) => r.status === null).length,
+        missing: current.filter((r) => r.status === null).length,
       },
     };
   }
@@ -651,10 +720,11 @@ export class ScoresService {
 
   // Báo trong cổng học sinh (kênh `web`, KHÔNG qua Telegram) khi có điểm mới được công bố; không kèm giá trị điểm.
   private async notifyPublished(ctx: SheetAccess): Promise<void> {
-    const students = await this.classStudents(ctx.ac.classId);
+    // Học sinh đang học trong lớp và học sinh đã rời lớp còn điểm nhập ở lớp này (điểm của em vừa được công bố).
+    const students = await this.sheetRoster(ctx.ac);
     const a = ctx.ac.assessment;
     await this.notifications.notify(
-      [...students.values()].map((s) => ({
+      students.map((s) => ({
         userId: s.id,
         title: `Có điểm mới môn ${a.subject.name}`,
         body: `Đợt ${a.code} (${a.semester.name}) đã được công bố cho lớp ${ctx.ac.class.name}. Xem ở mục Điểm của em.`,
@@ -733,18 +803,27 @@ export class ScoresService {
     const classIds = [...new Set(pairs.map((p) => p.classId))];
     const assessmentIds = [...new Set(pairs.map((p) => p.assessmentId))];
     if (classIds.length === 0) return { students: new Map<string, number>(), entered: new Map<string, number>() };
-    const [enrollments, scores] = await Promise.all([
-      this.prisma.classEnrollment.groupBy({ by: ['classId'], where: { classId: { in: classIds } }, _count: { _all: true } }),
-      this.prisma.score.groupBy({
-        by: ['assessmentId', 'classId'],
-        where: { assessmentId: { in: assessmentIds }, classId: { in: classIds } },
-        _count: { _all: true },
-      }),
-    ]);
-    return {
-      students: new Map(enrollments.map((e) => [e.classId.toString(), e._count._all])),
-      entered: new Map(scores.map((s) => [`${s.assessmentId}:${s.classId}`, s._count._all])),
-    };
+    // Theo học sinh đang học (bước 33): em chuyển đến đã có điểm ở lớp cũ (đợt chung của khối) vẫn tính là đã có điểm.
+    const members = await this.prisma.classEnrollment.findMany({
+      where: activeEnrollmentWhere({ classId: { in: classIds } }),
+      select: { classId: true, studentId: true },
+    });
+    const scores = members.length
+      ? await this.prisma.score.findMany({
+          where: { assessmentId: { in: assessmentIds }, studentId: { in: members.map((m) => m.studentId) } },
+          select: { assessmentId: true, studentId: true },
+        })
+      : [];
+    const classOf = new Map(members.map((m) => [m.studentId.toString(), m.classId.toString()]));
+    const wanted = new Set(pairs.map((p) => `${p.assessmentId}:${p.classId}`));
+    const students = new Map<string, number>();
+    for (const m of members) students.set(m.classId.toString(), (students.get(m.classId.toString()) ?? 0) + 1);
+    const entered = new Map<string, number>();
+    for (const sc of scores) {
+      const key = `${sc.assessmentId}:${classOf.get(sc.studentId.toString())}`;
+      if (wanted.has(key)) entered.set(key, (entered.get(key) ?? 0) + 1);
+    }
+    return { students, entered };
   }
 
   private classDto(

@@ -9,7 +9,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { readSheet, safeCell, type RawRow } from '../roster/excel.js';
 import { SCORE_COLUMNS, validateScoreRows, type ImportStudent } from './score-import.js';
-import { byVietnameseName, ScoresService, type SheetAccess } from './scores.service.js';
+import { ScoresService, type SheetAccess } from './scores.service.js';
 
 const PREVIEW_TTL_SEC = 30 * 60;
 
@@ -36,7 +36,8 @@ export class ScoresImportService {
     const ctx = await this.scores.access(actor, assessmentId, classId);
     if (!ctx.inScope) throw new ForbiddenException('Chỉ giáo viên được phân công lớp–môn này mới nhập điểm');
     const { assessment, class: cls } = ctx.ac;
-    const students = [...(await this.scores.classStudents(ctx.ac.classId)).values()].sort((a, b) => byVietnameseName(a.fullName, b.fullName));
+    // Mẫu chỉ gồm học sinh nhập được điểm ở lớp này (đang học, hoặc đã rời lớp còn điểm nhập ở đây).
+    const students = (await this.scores.sheetRoster(ctx.ac)).filter((s) => s.editable);
 
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Điểm');
@@ -147,7 +148,7 @@ export class ScoresImportService {
 
   private async validate(ctx: SheetAccess, raw: RawRow[]) {
     const [students, exempt] = await Promise.all([
-      this.scores.classStudents(ctx.ac.classId),
+      this.scores.sheetRoster(ctx.ac),
       this.prisma.score.findMany({ where: { assessmentId: ctx.ac.assessmentId, status: 'EXEMPT' }, select: { studentId: true } }),
     ]);
     const exemptIds = new Set(exempt.map((e) => e.studentId.toString()));

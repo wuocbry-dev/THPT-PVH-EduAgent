@@ -45,9 +45,9 @@ export class ScoreAdjustmentsService {
     if (!ctx.deadlinePassed) throw new ConflictException('Đợt thi còn trong hạn nhập điểm, hãy sửa trực tiếp trên bảng điểm');
     await this.scores.limitWrites(actor);
 
-    const students = await this.scores.classStudents(ctx.ac.classId);
-    const student = students.get(input.studentId);
+    const student = (await this.scores.editableStudents(ctx)).get(input.studentId);
     if (!student) throw new BadRequestException('Học sinh không thuộc lớp của đợt thi này');
+    this.scores.assertEditable(student);
     const current = await this.prisma.score.findUnique({
       where: { assessmentId_studentId: { assessmentId: ctx.ac.assessmentId, studentId: student.id } },
     });

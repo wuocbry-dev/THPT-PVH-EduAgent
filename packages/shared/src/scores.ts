@@ -1,4 +1,13 @@
 // Đợt thi/kiểm tra và nhập điểm (bước 18). Điểm là dữ liệu nhạy cảm: ADMIN, AI Agent, Telegram không đọc/ghi điểm.
+import type { EnrollmentStatus } from './academic.js';
+
+// Học sinh không còn học ở lớp đang xem (bước 33): đã nghỉ/chuyển trường, hoặc đã chuyển sang lớp khác.
+// Dòng vẫn hiện (mờ) để giữ lịch sử, nhưng không tính vào sĩ số, tiến độ, thống kê của lớp.
+export interface RosterMarkDto {
+  leftStatus: EnrollmentStatus | null; // khác null: đã nghỉ/chuyển trường/ra trường
+  leftAt: string | null; // YYYY-MM-DD
+  movedToClassName: string | null; // đã chuyển sang lớp này
+}
 
 export const ASSESSMENT_TYPES = ['THUONG_XUYEN', 'GIUA_KY', 'CUOI_KY'] as const;
 export type AssessmentType = (typeof ASSESSMENT_TYPES)[number];
@@ -84,6 +93,9 @@ export interface ScoreRowDto {
   status: ScoreStatus | null; // null = chưa nhập
   note: string | null;
   updatedAt: string | null;
+  mark: RosterMarkDto | null; // null = đang học ở lớp này
+  enteredInClassName: string | null; // điểm được nhập ở lớp khác (đợt chung của khối, trước khi chuyển lớp)
+  editable: boolean; // lớp này nhập/sửa được ô này (điểm nhập ở lớp khác thì chỉ xem)
 }
 
 export interface ScoreSheetDto {
@@ -299,6 +311,7 @@ export interface GradebookColumnDto {
   status: AssessmentClassStatus;
   deadline: string | null; // hạn có hiệu lực: hạn riêng của đợt, không có thì hạn chung theo học kỳ–loại đợt
   locked: boolean; // quá hạn hoặc học kỳ đã khoá sổ: chỉ sửa qua đề nghị điều chỉnh
+  fromClassName: string | null; // đợt của lớp cũ của học sinh chuyển đến (chỉ xem ở lớp này)
 }
 
 export interface GradebookCellDto {
@@ -306,6 +319,7 @@ export interface GradebookCellDto {
   status: ScoreStatus | null;
   note: string | null;
   pendingAdjustmentId: string | null;
+  enteredInClassName: string | null; // điểm được nhập ở lớp khác lớp đang xem
 }
 
 export interface GradebookRowDto {
@@ -313,7 +327,8 @@ export interface GradebookRowDto {
   studentCode: string;
   fullName: string;
   cells: GradebookCellDto[]; // cùng thứ tự với columns
-  average: ScoreAverageDto;
+  average: ScoreAverageDto; // tính từ mọi điểm của học sinh trong môn–học kỳ (cùng hàm với trang điểm của học sinh)
+  mark: RosterMarkDto | null;
 }
 
 export interface GradebookDto {
@@ -346,7 +361,7 @@ export interface ClassSummaryDto {
   view: ScoreView;
   publishedOnly: boolean;
   subjects: { id: string; code: string; name: string }[];
-  rows: { studentId: string; studentCode: string; fullName: string; averages: (ScoreAverageDto | null)[] }[];
+  rows: { studentId: string; studentCode: string; fullName: string; averages: (ScoreAverageDto | null)[]; mark: RosterMarkDto | null }[];
   formulaNote: string;
 }
 
@@ -424,7 +439,11 @@ export interface ScoreStatsDto {
   bySubject: ScoreStatGroupDto[]; // theo môn trong từng khối
   byClass: ScoreStatGroupDto[]; // gộp mọi môn của lớp
   byGrade: ScoreStatGroupDto[];
+  note: string; // quy ước đếm học sinh (bước 33)
 }
+
+export const SCORE_STATS_NOTE =
+  'Mỗi học sinh được tính một lần, theo lớp của em lúc cuối học kỳ (học kỳ chưa kết thúc thì theo lớp hiện tại). Học sinh đã nghỉ học hoặc chuyển trường trước khi kết thúc học kỳ không được tính.';
 
 // ── Hạn nhập điểm và khoá sổ ──
 
