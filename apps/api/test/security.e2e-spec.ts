@@ -251,7 +251,10 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       const res = await admin.get('/system/status').expect(500);
       expect(res.body).toEqual({ statusCode: 500, message: 'Lỗi hệ thống, vui lòng thử lại sau' });
       expect(JSON.stringify(res.body)).not.toMatch(/matkhau|ECONNREFUSED|at |stack/);
-      expect(logs.join('\n')).toContain('matkhau-bi-mat'); // chi tiết có trong log phía máy chủ
+      // Log phía máy chủ có route, mã và nguyên nhân để tìm lỗi, nhưng không in chuỗi kết nối kèm mật khẩu.
+      expect(logs.join('\n')).toContain('500 GET /system/status');
+      expect(logs.join('\n')).toContain('ECONNREFUSED');
+      expect(logs.join('\n')).not.toContain('matkhau-bi-mat');
       spyLog.mockRestore();
       vi.restoreAllMocks();
     });

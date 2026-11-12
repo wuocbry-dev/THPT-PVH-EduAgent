@@ -9,6 +9,7 @@ import {
   type ExceptionFilter,
 } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
+import { formatHttpErrorTitle } from '../logging/log-format.js';
 import { ERROR_SINK, type ErrorSink } from './error-sink.js';
 
 // Thông báo tiếng Việt thay cho câu mặc định bằng tiếng Anh của Nest/Express.
@@ -61,9 +62,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     if (body.statusCode >= 500) {
       const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
-      this.logger.error(
-        `${request.method} ${path} → ${body.statusCode}: ${exception instanceof Error ? (exception.stack ?? exception.message) : String(exception)}`,
-      );
+      if (process.env.NODE_ENV === 'production') {
+        this.logger.error(
+          `${request.method} ${path} → ${body.statusCode}: ${exception instanceof Error ? (exception.stack ?? exception.message) : String(exception)}`,
+        );
+      } else {
+        // Dev: một dòng tiêu đề (mã, route, thông điệp đã làm sạch), stack truyền riêng để DevLogger cắt dòng thư viện.
+        this.logger.error(
+          formatHttpErrorTitle({ method: request.method ?? 'GET', path, status: body.statusCode, error: exception }),
+          exception instanceof Error ? exception.stack : undefined,
+        );
+      }
       const route = typeof request.route?.path === 'string' ? request.route.path : undefined;
       this.sink?.recordHttp({ method: request.method ?? 'GET', path, route, statusCode: body.statusCode, error: exception });
     }

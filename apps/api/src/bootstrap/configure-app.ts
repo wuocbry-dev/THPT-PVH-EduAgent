@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
+import { accessLevel, colorEnabled, formatAccess, painter } from '../common/logging/log-format.js';
 import type { Env } from '../config/env.validation.js';
 import { DEV_USER_HEADER } from '../features/auth/jwt-auth.guard.js';
 
@@ -56,6 +57,11 @@ export function configureApp(app: NestExpressApplication, { accessLog = true } =
 
   if (accessLog) {
     const logger = new Logger('HTTP');
+    const production = config.get('NODE_ENV', { infer: true }) === 'production';
+    // Dev: cột thẳng hàng, màu theo mã, lọc theo LOG_ACCESS (4xx, request chậm in ở mức WARN; 5xx ở mức ERROR).
+    const mode = config.get('LOG_ACCESS', { infer: true });
+    const slowMs = config.get('LOG_SLOW_MS', { infer: true });
+    const paint = painter(colorEnabled(process.env, process.stdout.isTTY));
     app.use((req: Request, res: Response, next: NextFunction) => {
       const start = process.hrtime.bigint();
       res.on('finish', () => {
@@ -63,7 +69,13 @@ export function configureApp(app: NestExpressApplication, { accessLog = true } =
         const user = (req as Request & { user?: { id?: string } }).user?.id;
         // Một dòng mỗi request (không in query string vì có thể chứa token/mã).
         const path = req.originalUrl.split('?')[0];
-        logger.log(`${req.method} ${path} ${res.statusCode} ${Math.round(ms)}ms ip=${req.ip ?? '-'}${user ? ` user=${user}` : ''}`);
+        if (production) {
+          logger.log(`${req.method} ${path} ${res.statusCode} ${Math.round(ms)}ms ip=${req.ip ?? '-'}${user ? ` user=${user}` : ''}`);
+          return;
+        }
+        const entry = { method: req.method, path, status: res.statusCode, ms, ip: req.ip, user };
+        const level = accessLevel(entry, mode, slowMs);
+        if (level) logger[level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'log'](formatAccess(entry, slowMs, paint));
       });
       next();
     });

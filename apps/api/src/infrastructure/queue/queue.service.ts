@@ -1,3 +1,4 @@
+import { describeError } from '../../common/logging/log-format.js';
 import {
   Injectable,
   Logger,
@@ -56,7 +57,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       });
       // Redis chập chờn không được làm sập tiến trình.
       queue.on('error', (err) =>
-        this.logger.error(`Hàng đợi ${name}: ${err.message}`),
+        this.logger.error(`Hàng đợi ${name}: ${describeError(err)}`),
       );
       this.queues.set(name, queue);
     }
@@ -96,7 +97,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         },
       );
     } catch (err) {
-      this.logger.error(`Không tạo được job đăng bài ${postId}: ${String(err)}`);
+      this.logger.error(`Không tạo được job đăng bài ${postId}: ${describeError(err)}`);
     }
   }
 
@@ -107,7 +108,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.removePublishJob(queue, postId);
     } catch (err) {
-      this.logger.error(`Không hủy được job đăng bài ${postId}: ${String(err)}`);
+      this.logger.error(`Không hủy được job đăng bài ${postId}: ${describeError(err)}`);
     }
   }
 
@@ -123,7 +124,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         { name: JOB_DAILY_REPORT, opts: { removeOnComplete: true, removeOnFail: 50 } },
       );
     } catch (err) {
-      this.logger.error(`Không đăng ký được lịch báo cáo ngày: ${String(err)}`);
+      this.logger.error(`Không đăng ký được lịch báo cáo ngày: ${describeError(err)}`);
     }
   }
 
@@ -143,7 +144,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         { name: JOB_BACKUP, opts: { removeOnComplete: true, removeOnFail: 50 } },
       );
     } catch (err) {
-      this.logger.error(`Không đăng ký được lịch sao lưu: ${String(err)}`);
+      this.logger.error(`Không đăng ký được lịch sao lưu: ${describeError(err)}`);
     }
   }
 
@@ -167,7 +168,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       );
       return { enabled: true, queues };
     } catch (err) {
-      this.logger.error(`Không đọc được tình trạng hàng đợi: ${String(err)}`);
+      this.logger.error(`Không đọc được tình trạng hàng đợi: ${describeError(err)}`);
       return { enabled: true, queues: [], error: 'Không kết nối được Redis' };
     }
   }

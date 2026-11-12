@@ -1,3 +1,4 @@
+import { describeError } from '../../common/logging/log-format.js';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
@@ -38,7 +39,7 @@ export class PublishPostProcessor {
         if ((await this.posts.publishScheduled(id, now)) === 'published') published++;
       } catch (err) {
         // Một bài lỗi không chặn các bài còn lại; lần quét sau thử lại.
-        this.logger.error(`Quét bù: không đăng được bài ${id}: ${String(err)}`);
+        this.logger.error(`Quét bù: không đăng được bài ${id}: ${describeError(err)}`);
       }
     }
     return `${published}/${ids.length}`;
@@ -49,7 +50,7 @@ export class PublishPostProcessor {
     if (job.name !== 'publish') return;
     if (job.attemptsMade < (job.opts.attempts ?? PUBLISH_ATTEMPTS)) return;
     const { postId } = job.data as { postId: string };
-    this.logger.error(`Đăng bài ${postId} thất bại sau ${job.attemptsMade} lần: ${err.message}`);
+    this.logger.error(`Đăng bài ${postId} thất bại sau ${job.attemptsMade} lần: ${describeError(err)}`);
     await this.audit.record({
       userId: null,
       channel: 'scheduler',

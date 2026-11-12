@@ -1,3 +1,4 @@
+import { describeError } from '../../common/logging/log-format.js';
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
@@ -23,7 +24,7 @@ export class RedisService implements OnModuleDestroy {
       maxRetriesPerRequest: 2,
     });
     this.client.on('error', (err) =>
-      this.logger.error(`Redis: ${err.message}`),
+      this.logger.error(`Redis: ${describeError(err)}`),
     );
   }
 

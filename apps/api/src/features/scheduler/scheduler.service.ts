@@ -1,3 +1,4 @@
+import { describeError } from '../../common/logging/log-format.js';
 import {
   Injectable,
   Logger,
@@ -103,7 +104,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     const options = { connection, prefix: this.queue.prefix };
     const start = (name: string, handler: (job: Job) => Promise<unknown>) => {
       const worker = new Worker(name, handler, { ...options, concurrency: 5 });
-      worker.on('error', (err) => this.logger.error(`Worker ${name}: ${err.message}`));
+      worker.on('error', (err) => this.logger.error(`Worker ${name}: ${describeError(err)}`));
       // Bước 26: job thất bại hẳn (hết lượt thử) vào nhật ký lỗi; chạy được lại thì đặt lại chuỗi thất bại liên tiếp.
       worker.on('failed', (job, err) => {
         if (!job) return;
@@ -178,7 +179,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         for (const id of [SCHEDULER_HEALTH_CHECK, SCHEDULER_STORAGE_USAGE, SCHEDULER_MONITOR_CLEANUP]) await monitor?.removeJobScheduler(id);
       }
     } catch (err) {
-      this.logger.error(`Không đăng ký được các job lặp: ${String(err)}`);
+      this.logger.error(`Không đăng ký được các job lặp: ${describeError(err)}`);
     }
   }
 }
