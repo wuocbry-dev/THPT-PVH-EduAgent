@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { copyAssignments, downloadSummary, listSemesterOptions } from "../api/teaching-api";
 import { type TeachingContext } from "./context";
-import { Button, errorClass, Select, Table, useConfirm } from "@/shared/ui";
+import { Alert, Button, errorClass, Select, Table, useConfirm } from "@/shared/ui";
 
 // Học kỳ của năm học nguồn (chưa chọn năm thì không gọi API).
 const loadSemesters = (yearId: string) => (yearId ? listSemesterOptions(yearId) : Promise.resolve([]));
@@ -23,6 +23,8 @@ export function SummaryView({ ctx }: { ctx: TeachingContext }) {
   const [fromSemester, setFromSemester] = useState("");
   const sourceSemesters = useData(loadSemesters, fromYear);
   const issues = summary.issues.filter((i) => !filter || i.type === filter);
+  // Giáo viên nghỉ việc (tài khoản đã khoá) còn phân công: báo nổi bật ở đầu trang (bước 33).
+  const locked = summary.issues.filter((i) => i.type === "TEACHER_LOCKED");
   const t = summary.totals;
   const previous = ctx.years.filter((y) => y.id !== scope.schoolYearId);
 
@@ -46,6 +48,16 @@ export function SummaryView({ ctx }: { ctx: TeachingContext }) {
   return (
     <section className="space-y-6" aria-label="Cảnh báo và thống kê">
       {error && <p className={errorClass}>{error}</p>}
+      {locked.length > 0 && (
+        <Alert tone="danger" title={`${locked.length} giáo viên đã khoá tài khoản vẫn còn phân công`}>
+          <ul className="list-disc pl-5">
+            {locked.map((i) => (
+              <li key={i.teacherId}>{i.message}</li>
+            ))}
+          </ul>
+          <p className="mt-1">Vào thẻ “Theo lớp”, chọn lại giáo viên cho từng lớp–môn của các thầy cô này.</p>
+        </Alert>
+      )}
 
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {[

@@ -17,6 +17,7 @@ import { publishScores, saveScores, setExemption } from "../api/scores-api";
 import { ScoreImport } from "./score-import";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import { Button, errorClass, Table, useConfirm, usePrompt } from "@/shared/ui";
+import { RosterMark } from "./roster-mark";
 
 const AUTOSAVE_MS = 2000;
 // Ô trong lưới điểm: cùng kiểu ô nhập dùng chung (cỡ dense), giữ thẻ input vì viền đỏ/ghi chú đổi theo từng dòng.
@@ -165,7 +166,7 @@ export function ScoreGrid({
           {sheet.publishedAt && ` lúc ${formatDateTime(sheet.publishedAt)}`}
         </span>
         <span>
-          Có điểm {counts.graded}/{counts.students} · Vắng {counts.absent} · Miễn {counts.exempt} ·{" "}
+          Sĩ số {counts.students} · Có điểm {counts.graded} · Vắng {counts.absent} · Miễn {counts.exempt} ·{" "}
           <span className={counts.missing > 0 ? "text-warning" : ""}>Còn trống {counts.missing}</span>
         </span>
         {sheet.effectiveDeadline && (
@@ -202,13 +203,21 @@ export function ScoreGrid({
             const d = drafts[row.studentId] ?? baseOf(row);
             const problem = drafts[row.studentId] ? problemOf(d) : null;
             const exempt = row.status === "EXEMPT";
-            const editable = sheet.canEdit && !exempt;
+            // Điểm nhập ở lớp khác (đợt chung của khối, trước khi em chuyển đến) chỉ xem ở đây.
+            const editable = sheet.canEdit && !exempt && row.editable;
             const pending = changed.some(([id]) => id === row.studentId);
             return (
-              <tr key={row.studentId} className={problem ? "bg-danger-soft" : pending ? "bg-warning-soft" : ""}>
+              <tr
+                key={row.studentId}
+                className={problem ? "bg-danger-soft" : pending ? "bg-warning-soft" : row.mark ? "text-muted" : ""}
+              >
                 <td className="py-1 pr-3">{index + 1}</td>
                 <td className="py-1 pr-3 font-mono">{row.studentCode}</td>
-                <td className="py-1 pr-3">{row.fullName}</td>
+                <td className="py-1 pr-3">
+                  {row.fullName}
+                  <RosterMark mark={row.mark} />
+                  {row.enteredInClassName && <span className="block text-xs text-muted">Điểm nhập ở lớp {row.enteredInClassName} (chỉ xem)</span>}
+                </td>
                 <td className="py-1 pr-3">
                   {exempt ? (
                     <span className="text-muted">Miễn</span>
@@ -257,7 +266,7 @@ export function ScoreGrid({
                 </td>
                 {sheet.canExempt && (
                   <td className="py-1">
-                    <Button variant="secondary" size="sm" onClick={() => onExempt(row)}>
+                    <Button variant="secondary" size="sm" disabled={!row.editable} onClick={() => onExempt(row)}>
                       {exempt ? "Bỏ miễn" : "Miễn"}
                     </Button>
                   </td>

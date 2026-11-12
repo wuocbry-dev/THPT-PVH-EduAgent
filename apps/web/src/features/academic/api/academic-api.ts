@@ -2,12 +2,15 @@ import type {
   MyAcademicDto,
   ClassDto,
   ClassStudentDto,
+  ClassStudentFilter,
   DepartmentDto,
   GradeDto,
   GradingType,
   RoomDto,
   SchoolYearDto,
   SemesterDto,
+  StudentEnrollmentHistoryDto,
+  LeaveStatus,
   SubjectDto,
   TeacherOptionDto,
 } from "@pvh/shared";
@@ -43,11 +46,18 @@ export const createClass = (body: { name: string; gradeLevel: number; subjectCom
 export const updateClass = (id: string, body: { name?: string; subjectCombo?: string | null; homeroomTeacherId?: string | null; sessions?: string }) =>
   api<ClassDto>(`/academic/classes/${id}`, json("PATCH", body));
 export const deleteClass = (id: string) => api<void>(`/academic/classes/${id}`, json("DELETE"));
-export const listClassStudents = (id: string) => api<ClassStudentDto[]>(`/academic/classes/${id}/students`);
+// Mặc định chỉ học sinh đang học (bước 33); "left" = đã nghỉ/chuyển trường; "all" = tất cả.
+export const listClassStudents = (id: string, status: ClassStudentFilter = "studying") =>
+  api<ClassStudentDto[]>(`/academic/classes/${id}/students${status === "studying" ? "" : `?status=${status}`}`);
 // Thông tin học vụ của chính mình (dùng ở Client Component; Server Component dùng getMyAcademic).
 export const getMyAcademicClient = () => api<MyAcademicDto>("/academic/me");
-export const transferStudent = (userId: string, classId: string) =>
-  api<void>(`/academic/students/${userId}/transfer`, json("POST", { classId }));
+export const transferStudent = (userId: string, body: { classId: string; effectiveDate?: string; reason?: string | null; confirmCrossGrade?: boolean }) =>
+  api<void>(`/academic/students/${userId}/transfer`, json("POST", body));
+// Cho nghỉ học / chuyển trường, học lại, lịch sử chuyển lớp (bước 33).
+export const leaveStudent = (userId: string, body: { status: LeaveStatus; leftAt: string; note: string; lockAccount?: boolean }) =>
+  api<StudentEnrollmentHistoryDto>(`/academic/students/${userId}/leave`, json("POST", body));
+export const returnStudent = (userId: string) => api<StudentEnrollmentHistoryDto>(`/academic/students/${userId}/return`, json("POST", {}));
+export const getStudentHistory = (userId: string) => api<StudentEnrollmentHistoryDto>(`/academic/students/${userId}/transfers`);
 
 // ── Tổ, môn, phòng
 export const listDepartments = () => api<DepartmentDto[]>("/academic/departments");

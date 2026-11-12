@@ -150,6 +150,8 @@ export function PrincipalScoreStats() {
       <p className="max-w-3xl text-sm text-muted">
         Thống kê chỉ dùng điểm đã công bố, tính theo ĐTB môn học kỳ của từng học sinh. Bấm vào một dòng để xem chi tiết.
       </p>
+      {/* Quy ước đếm học sinh (bước 33) do API trả về, để trang và số liệu luôn khớp nhau. */}
+      {stats.data && <p className="max-w-3xl text-sm text-muted">{stats.data.note}</p>}
       {error && <p className={errorClass}>{error}</p>}
       {stats.error && <ErrorState message={stats.error} onRetry={stats.reload} />}
 

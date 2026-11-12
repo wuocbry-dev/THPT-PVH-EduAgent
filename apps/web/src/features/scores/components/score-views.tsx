@@ -13,6 +13,7 @@ import {
 } from "@pvh/shared";
 import { formatDate, formatDateTime } from "@/shared/lib/format";
 import { buttonStyles, EmptyState, Table } from "@/shared/ui";
+import { RosterMark } from "./roster-mark";
 
 // Nút nhỏ dùng chung của các trang điểm (giữ tên cũ cho các file đang nhập hằng này).
 export const smallButton = buttonStyles({ variant: "secondary", size: "sm" });
@@ -57,6 +58,12 @@ export function GradebookTable({
         {g.semesterLocked && <span className="ml-2 text-danger">· Học kỳ đã khoá sổ</span>}
       </p>
       {g.publishedOnly && <p className="text-sm text-muted">Chỉ hiện điểm đã được giáo viên công bố.</p>}
+      {(g.columns.some((c) => c.fromClassName) || g.rows.some((r) => r.mark)) && (
+        <p className="text-sm text-muted">
+          Điểm đi theo học sinh: cột “từ lớp …” là đợt của lớp cũ của học sinh chuyển đến (chỉ xem ở đây). Học sinh đã nghỉ hoặc đã
+          chuyển lớp vẫn hiện (chữ mờ) để giữ lịch sử, nhưng không tính vào sĩ số và thống kê của lớp.
+        </p>
+      )}
       {g.columns.length === 0 ? (
         <EmptyState>Chưa có đợt kiểm tra nào{g.publishedOnly ? " được công bố" : ""}.</EmptyState>
       ) : (
@@ -74,6 +81,7 @@ export function GradebookTable({
                     {ASSESSMENT_CLASS_STATUS_NAMES[c.status]}
                     {c.locked ? " · đã khoá" : ""}
                   </span>
+                  {c.fromClassName && <span className="block text-xs font-normal text-muted">từ lớp {c.fromClassName}</span>}
                 </th>
               ))}
               <th className={`${th} text-center`}>ĐTB môn</th>
@@ -81,13 +89,17 @@ export function GradebookTable({
           </thead>
           <tbody>
             {g.rows.map((r, i) => (
-              <tr key={r.studentId} className="border-b border-border">
+              <tr key={r.studentId} className={`border-b border-border ${r.mark ? "text-muted" : ""}`}>
                 <td className={td}>{i + 1}</td>
                 <td className={`${td} font-mono`}>{r.studentCode}</td>
-                <td className={td}>{r.fullName}</td>
+                <td className={td}>
+                  {r.fullName}
+                  <RosterMark mark={r.mark} />
+                </td>
                 {r.cells.map((c, ci) => {
                   const col = g.columns[ci]!;
-                  const clickable = !!onCell && col.locked && c.status !== "EXEMPT";
+                  // Điểm nhập ở lớp khác chỉ điều chỉnh được từ sổ điểm của lớp đó.
+                  const clickable = !!onCell && col.locked && c.status !== "EXEMPT" && !col.fromClassName && !c.enteredInClassName;
                   const label = cellText(c);
                   return (
                     <td key={col.assessmentId} className={`${td} text-center`} title={c.note ?? undefined}>
@@ -103,6 +115,7 @@ export function GradebookTable({
                       ) : (
                         label
                       )}
+                      {c.enteredInClassName && <span className="block text-xs text-muted">lớp {c.enteredInClassName}</span>}
                       {c.pendingAdjustmentId && (
                         <span className="ml-1 text-xs text-warning" title="Có đề nghị điều chỉnh đang chờ duyệt">
                           ⏳
@@ -149,7 +162,7 @@ export function ClassSummaryTable({ s, onStudent }: { s: ClassSummaryDto; onStud
           </thead>
           <tbody>
             {s.rows.map((r, i) => (
-              <tr key={r.studentId} className="border-b border-border">
+              <tr key={r.studentId} className={`border-b border-border ${r.mark ? "text-muted" : ""}`}>
                 <td className={td}>{i + 1}</td>
                 <td className={`${td} font-mono`}>{r.studentCode}</td>
                 <td className={td}>
@@ -164,6 +177,7 @@ export function ClassSummaryTable({ s, onStudent }: { s: ClassSummaryDto; onStud
                   ) : (
                     r.fullName
                   )}
+                  <RosterMark mark={r.mark} />
                 </td>
                 {r.averages.map((a, ai) => (
                   <td key={s.subjects[ai]!.id} className={`${td} text-center`}>

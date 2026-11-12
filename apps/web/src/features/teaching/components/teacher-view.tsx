@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { setTeacherQuota } from "../api/teaching-api";
 import type { TeachingContext } from "./context";
-import { errorClass, Input, Table } from "@/shared/ui";
+import { Badge, errorClass, Input, Table } from "@/shared/ui";
 
 // Phân công theo giáo viên: các lớp–môn đang dạy, tổng tiết so với định mức (có thể đặt định mức riêng).
 export function TeacherView({ ctx }: { ctx: TeachingContext }) {
@@ -38,9 +38,14 @@ export function TeacherView({ ctx }: { ctx: TeachingContext }) {
         </thead>
         <tbody className="divide-y divide-border">
           {ctx.summary.teachers.map((t) => (
-            <tr key={t.teacherId} className={t.delta > 0 ? "bg-danger-soft" : t.delta < 0 ? "bg-warning-soft" : ""}>
+            <tr key={t.teacherId} className={t.locked || t.delta > 0 ? "bg-danger-soft" : t.delta < 0 ? "bg-warning-soft" : ""}>
               <td className="py-2 pr-3 align-top">
                 <span className="font-medium">{t.teacherName}</span> <span className="font-mono text-xs text-muted">{t.teacherCode}</span>
+                {t.locked && (
+                  <Badge tone="danger" className="ml-2">
+                    Đã khoá – cần chuyển phân công
+                  </Badge>
+                )}
               </td>
               <td className="py-2 pr-3 align-top">{t.departmentName ?? ""}</td>
               <td className="py-2 pr-3 align-top">

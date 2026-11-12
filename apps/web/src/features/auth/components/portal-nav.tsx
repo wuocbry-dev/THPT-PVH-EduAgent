@@ -1,4 +1,4 @@
-import { PORTAL_INFO, type MyAcademicDto, type Portal } from "@pvh/shared";
+import { PORTAL_INFO, STUDENT_LEFT_SLUGS, type MyAcademicDto, type Portal } from "@pvh/shared";
 import { serverApi } from "@/shared/lib/server-api";
 import { getCurrentUser } from "../api/get-current-user";
 import { PortalNavLinks } from "./portal-nav-links";
@@ -14,14 +14,28 @@ async function isHomeroomTeacher(): Promise<boolean> {
   }
 }
 
+// Học sinh đã nghỉ học/chuyển trường (bước 33)? Lỗi thì coi như đang học (chỉ là ẩn giao diện).
+async function studentLeft(): Promise<boolean> {
+  try {
+    const me = await serverApi<MyAcademicDto>("/academic/me");
+    return !!me.enrollmentStatus && me.enrollmentStatus !== "STUDYING";
+  } catch {
+    return false;
+  }
+}
+
 // Menu của cổng: chỉ hiện mục mà người dùng có quyền (và mục "Lớp chủ nhiệm" chỉ với giáo viên chủ nhiệm).
+// Học sinh đã nghỉ chỉ còn trang chủ, Điểm, Hồ sơ.
 // Đọc phiên đăng nhập nên phải đặt trong <Suspense>.
 export async function PortalNav({ portal }: { portal: Portal }) {
   const user = await getCurrentUser();
   const { path, nav, name } = PORTAL_INFO[portal];
   const allowed = nav.filter((item) => !item.permissions || item.permissions.some((p) => user.permissions.includes(p)));
   const homeroom = allowed.some((item) => item.homeroomOnly) ? await isHomeroomTeacher() : true;
-  const items = allowed.filter((item) => !item.homeroomOnly || homeroom);
+  const left = portal === "hoc-sinh" && (await studentLeft());
+  const items = allowed
+    .filter((item) => !item.homeroomOnly || homeroom)
+    .filter((item) => !left || (STUDENT_LEFT_SLUGS as readonly string[]).includes(item.slug));
 
   return (
     <nav aria-label={`Menu ${name}`}>

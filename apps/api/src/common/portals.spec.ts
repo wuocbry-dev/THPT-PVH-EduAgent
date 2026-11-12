@@ -12,6 +12,8 @@ import {
   primaryPortal,
   ROLE_PERMISSIONS,
   sectionOfPath,
+  STUDENT_LEFT_SLUGS,
+  studentLeftAllows,
   type Role,
 } from '@pvh/shared';
 
@@ -146,6 +148,15 @@ describe('cổng theo vai trò (@pvh/shared)', () => {
     const groups = nav.map((n) => n.group).filter((g, i, all) => g !== all[i - 1]);
     expect(new Set(groups).size).toBe(groups.length);
     expect(nav[0]).toMatchObject({ slug: '', label: 'Tổng quan' });
+  });
+
+  it('học sinh đã nghỉ học chỉ còn trang chủ, Điểm, Hồ sơ, đổi mật khẩu; mọi mục đó đều có trong cổng học sinh (bước 33)', () => {
+    for (const path of ['/hoc-sinh', '/hoc-sinh/diem', '/hoc-sinh/ho-so', '/hoc-sinh/doi-mat-khau']) expect(studentLeftAllows(path), path).toBe(true);
+    for (const path of ['/hoc-sinh/thong-bao', '/hoc-sinh/trac-nghiem', '/hoc-sinh/thoi-khoa-bieu', '/hoc-sinh/tu-sach', '/giao-vien/diem']) {
+      expect(studentLeftAllows(path), path).toBe(false);
+    }
+    const sections = portalSections('hoc-sinh');
+    for (const slug of STUDENT_LEFT_SLUGS.filter(Boolean)) expect(sections).toContain(slug);
   });
 
   it('mọi mục trong menu và trang chung đều có trang tương ứng trong apps/web/src/app (không menu trỏ vào 404)', () => {

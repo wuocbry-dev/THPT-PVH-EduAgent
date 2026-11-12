@@ -1,20 +1,19 @@
 "use client";
 
-import { CLASS_SESSION_NAMES, CLASS_SESSIONS, GENDER_NAMES, USER_STATUS_NAMES, type ClassSessions } from "@pvh/shared";
-import { useState, type FormEvent } from "react";
+import { CLASS_SESSION_NAMES, CLASS_SESSIONS, type ClassSessions } from "@pvh/shared";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   createClass,
   deleteClass,
   listClasses,
-  listClassStudents,
   listGrades,
   listSchoolYears,
   setSessionsBulk,
   listTeachers,
-  transferStudent,
   updateClass,
 } from "../api/academic-api";
+import { ClassStudents } from "./class-students";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { Button, errorClass, ErrorState, Input, Select, Table, useConfirm, usePrompt } from "@/shared/ui";
 
@@ -28,6 +27,12 @@ export function ClassSection() {
   const yearId = selectedYear ?? years.data?.find((y) => y.isCurrent)?.id ?? "";
   const classes = useData(listClasses, yearId);
   const [openClass, setOpenClass] = useState<string | null>(null);
+  const opened = classes.data?.find((c) => c.id === openClass) ?? null;
+  const studentsRef = useRef<HTMLElement>(null);
+  // Mở danh sách học sinh thì cuộn tới khung đó.
+  useEffect(() => {
+    if (openClass) studentsRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [openClass]);
   const [error, setError] = useState<string | null>(null);
 
   async function run(action: () => Promise<unknown>) {
@@ -81,7 +86,7 @@ export function ClassSection() {
             <th className="py-2 pr-4">Khối</th>
             <th className="py-2 pr-4">Tổ hợp môn</th>
             <th className="py-2 pr-4">Chủ nhiệm</th>
-            <th className="py-2 pr-4">Sĩ số</th>
+            <th className="py-2 pr-4">Sĩ số (đang học)</th>
             <th className="py-2 pr-4">Buổi học</th>
             <th className="py-2">Thao tác</th>
           </tr>
@@ -122,7 +127,7 @@ export function ClassSection() {
                   ))}
                 </Select>
               </td>
-              <td className="space-y-2 py-2">
+              <td className="py-2">
                 <div className="flex flex-wrap gap-2">
                   <Button variant="secondary" size="sm" onClick={() => setOpenClass(openClass === c.id ? null : c.id)}>
                     {openClass === c.id ? "Ẩn học sinh" : "Xem học sinh"}
@@ -145,9 +150,6 @@ export function ClassSection() {
                     Xóa
                   </Button>
                 </div>
-                {openClass === c.id && (
-                  <ClassStudents classId={c.id} classes={classes.data ?? []} onChanged={classes.reload} />
-                )}
               </td>
             </tr>
           ))}
@@ -160,6 +162,19 @@ export function ClassSection() {
           )}
         </tbody>
       </Table>
+
+      {/* Học sinh của lớp đang mở: khung riêng dưới bảng lớp (trên điện thoại không bị cuộn ngang theo bảng lớp). */}
+      {opened && (
+        <section ref={studentsRef} className="scroll-mt-20 space-y-2" aria-label={`Học sinh lớp ${opened.name}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-navy">Học sinh lớp {opened.name}</h2>
+            <Button variant="ghost" size="sm" onClick={() => setOpenClass(null)}>
+              Đóng
+            </Button>
+          </div>
+          <ClassStudents key={opened.id} classId={opened.id} classes={classes.data ?? []} onChanged={classes.reload} />
+        </section>
+      )}
 
       <form
         onSubmit={async (e) => {
@@ -232,64 +247,5 @@ export function ClassSection() {
         </Button>
       </form>
     </section>
-  );
-}
-
-function ClassStudents({
-  classId,
-  classes,
-  onChanged,
-}: {
-  classId: string;
-  classes: { id: string; name: string; schoolYearId: string }[];
-  onChanged: () => void;
-}) {
-  const students = useData(listClassStudents, classId);
-  const [error, setError] = useState<string | null>(null);
-  const current = classes.find((c) => c.id === classId);
-  const targets = classes.filter((c) => c.id !== classId && c.schoolYearId === current?.schoolYearId);
-
-  async function move(userId: string, target: string) {
-    if (!target) return;
-    setError(null);
-    try {
-      await transferStudent(userId, target);
-      students.reload();
-      onChanged();
-    } catch (err) {
-      setError(errorText(err));
-    }
-  }
-
-  return (
-    <div className="space-y-2 rounded-xl border border-border p-2 text-xs">
-      {error && <p className={errorClass}>{error}</p>}
-      {students.error && <ErrorState message={students.error} onRetry={students.reload} />}
-      {students.data?.length === 0 && <p className="text-muted">Lớp chưa có học sinh.</p>}
-      <ul className="max-h-72 space-y-1 overflow-y-auto">
-        {students.data?.map((s) => (
-          <li key={s.userId} className="flex flex-wrap items-center gap-2">
-            <span className="font-mono">{s.studentCode}</span>
-            <span>{s.fullName}</span>
-            {s.gender && <span className="text-muted">{GENDER_NAMES[s.gender]}</span>}
-            {s.status !== "ACTIVE" && <span className="text-muted">· {USER_STATUS_NAMES[s.status]}</span>}
-            <Select
-              dense
-              aria-label={`Chuyển ${s.fullName} sang lớp`}
-              value=""
-              onChange={(e) => move(s.userId, e.target.value)}
-              className="ml-auto w-auto"
-            >
-              <option value="">Chuyển lớp…</option>
-              {targets.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

@@ -138,6 +138,15 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
 
 // Trang tài khoản và đổi mật khẩu có ở mọi cổng (không cần khai báo trong nav của từng cổng).
 export const PORTAL_COMMON_SLUGS = ['tai-khoan', 'doi-mat-khau'] as const;
+
+// Học sinh đã nghỉ học/chuyển trường mà tài khoản chưa khoá (bước 33): cổng học sinh chỉ còn trang chủ (thông báo trạng
+// thái), Điểm, Hồ sơ (chỉ đọc) và đổi mật khẩu. Chỉ là ẩn giao diện; API tự không trả dữ liệu lớp cho em (activeEnrollmentWhere).
+export const STUDENT_LEFT_SLUGS = ['', 'diem', 'ho-so', 'doi-mat-khau'] as const;
+
+export function studentLeftAllows(pathname: string): boolean {
+  const section = sectionOfPath(pathname);
+  return portalOfPath(pathname) === 'hoc-sinh' && (STUDENT_LEFT_SLUGS as readonly string[]).includes(section);
+}
 export const PORTAL_ACCOUNT_NAV: readonly PortalNavItem[] = ACCOUNT;
 
 export const isPortal = (value: string): value is Portal => (PORTALS as readonly string[]).includes(value);
