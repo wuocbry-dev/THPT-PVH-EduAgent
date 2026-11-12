@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Bản biên dịch của API khi chạy pnpm dev (tách khỏi dist/ của pnpm build)
+dist-dev/
 .next/
 out/
 coverage/
