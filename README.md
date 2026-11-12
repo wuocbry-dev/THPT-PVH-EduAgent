@@ -345,13 +345,21 @@ Chat chưa liên kết chỉ nhận hướng dẫn liên kết; tin trong nhóm 
   - **Sửa bài bằng lời:** "thêm bảng điểm vào bài vừa rồi", "đổi ảnh đại diện", "chuyển ảnh thứ 2 lên sau đoạn mở đầu". Chỉ sửa được bài nháp hoặc bị từ chối của chính mình.
   - Sau khi tạo/sửa, bot gửi **liên kết xem trước** bài nháp trong cổng của bạn.
 
+## Test, sao lưu và email (bước 32)
+
+**Test trên CSDL riêng.** Trong `apps/api/.env` đặt `DATABASE_URL_TEST` (vd. `postgresql://pvh:pvh@localhost:5432/pvh_eduagent_test`). Mỗi lần `pnpm test`, e2e xoá và tạo lại CSDL này (`DROP`/`CREATE` rồi `prisma migrate deploy` + seed, khoảng 5 giây), nên CSDL dev không bao giờ bị đụng và chạy song song `pnpm dev` vẫn được. e2e từ chối chạy nếu thiếu biến, trùng `DATABASE_URL`, tên không kết thúc bằng `_test` hoặc máy chủ không phải `localhost`. Tài khoản PostgreSQL cần quyền `CREATEDB` (xem [docs/02](docs/02-huong-dan-postgresql.md)).
+
+**Sao lưu CSDL hằng đêm.** Đặt `BACKUP_ENABLED=true`, `BACKUP_ENCRYPTION_KEY` (`openssl rand -base64 32`) và `PG_DUMP_PATH` (đường dẫn `pg_dump` cùng phiên bản lớn với PostgreSQL). Mỗi đêm (giờ ở trang Cấu hình, mặc định 02:00) API chạy `pg_dump`, mã hoá AES-256-GCM rồi cất vào kho riêng tư (`R2_PRIVATE_BUCKET` hoặc `PRIVATE_UPLOAD_DIR`), giữ 7 bản theo ngày + 4 bản Chủ nhật. Trang `/admin/sao-luu` xem danh sách, sao lưu ngay, tải về (nhập lại mật khẩu). Quá 26 giờ không có bản thành công hoặc job lỗi thì ADMIN nhận cảnh báo. **Cất khoá mã hoá ở nơi an toàn khác: mất khoá là mất bản sao lưu.** Khôi phục làm tay: [docs/09-sao-luu-khoi-phuc.md](docs/09-sao-luu-khoi-phuc.md).
+
+**Email đặt lại mật khẩu.** `MAIL_DRIVER=outbox` (mặc định khi dev) ghi email ra `apps/api/mail-outbox/` để mở xem link; `MAIL_DRIVER=smtp` gửi thật qua `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_SECURE` (production bắt buộc smtp). Ví dụ Gmail: `MAIL_HOST=smtp.gmail.com`, `MAIL_PORT=587`, `MAIL_USER` là địa chỉ Gmail, `MAIL_PASSWORD` là **mật khẩu ứng dụng** (Tài khoản Google → Bảo mật → Mật khẩu ứng dụng). Người đã liên kết Telegram nhận thêm link qua bot. Học sinh (không có email) được hướng dẫn nhờ giáo viên chủ nhiệm cấp lại mã kích hoạt.
+
 ## Lệnh khác
 
 | Lệnh | Việc |
 |---|---|
 | `pnpm build` | Build shared → api → web |
 | `pnpm lint` | oxlint (api) + eslint (web) |
-| `pnpm test` | e2e test cho API (cần PostgreSQL đã migrate + seed) |
+| `pnpm test` | unit test rồi e2e API trên **CSDL test riêng** (`DATABASE_URL_TEST`, tên kết thúc `_test`; tự tạo và dựng lại mỗi lượt, không đụng CSDL dev) – cần PostgreSQL và Redis đang chạy |
 
 ## Lộ trình phát triển với Claude Code
 
