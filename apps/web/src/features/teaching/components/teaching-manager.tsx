@@ -1,7 +1,7 @@
 "use client";
 
 import { TEACHING_SAMPLE_NOTE } from "@pvh/shared";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useData } from "@/shared/lib/use-data";
 import {
   getAssignments,
@@ -48,7 +48,8 @@ export function TeachingManager({ readOnly = false }: { readOnly?: boolean }) {
   const [semesterId, setSemesterId] = useState("");
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("class");
   const currentYear = years.data?.find((y) => y.isCurrent)?.id ?? years.data?.[0]?.id ?? "";
-  const scope: Scope = { schoolYearId: yearId || currentYear, semesterId };
+  // Giữ cùng một object giữa các lần vẽ: useData tải lại khi tham số đổi.
+  const scope: Scope = useMemo(() => ({ schoolYearId: yearId || currentYear, semesterId }), [yearId, currentYear, semesterId]);
   const data = useData(loadAll, scope.schoolYearId ? scope : null);
 
   const error = years.error ?? subjects.error ?? data.error;
