@@ -15,9 +15,24 @@ const securityHeaders = [
     : []),
 ];
 
+// Log khi chạy `next dev` (chỉ ảnh hưởng dev, theo docs/01-app/03-api-reference/05-config/01-next-config-js/logging.md):
+// Next chỉ cho bỏ qua request theo đường dẫn hoặc tắt hẳn (không lọc theo mã/độ chậm). Bỏ tài nguyên tĩnh và đường nội bộ;
+// WEB_LOG_REQUESTS=false tắt hẳn dòng request của trang. Lỗi biên dịch/render phía máy chủ luôn hiện.
+// Log console của trình duyệt mặc định KHÔNG chuyển về terminal (tiện ích trình duyệt chèn thuộc tính làm mỗi lần tải trang
+// in nhiều khối cảnh báo hydration); xem ở DevTools, hoặc đặt WEB_LOG_BROWSER=error|warn|all để chuyển về terminal.
+const browserLog = process.env.WEB_LOG_BROWSER;
+const logging: NextConfig["logging"] = {
+  incomingRequests:
+    process.env.WEB_LOG_REQUESTS === "false"
+      ? false
+      : { ignore: [/^\/_next\//, /^\/__nextjs/, /^\/\.well-known\//, /^\/favicon\.ico/, /^\/(robots\.txt|sitemap\.xml)$/] },
+  browserToTerminal: browserLog === "error" || browserLog === "warn" ? browserLog : browserLog === "all" ? true : false,
+};
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  logging,
   partialPrefetching: true,
   poweredByHeader: false,
   turbopack: {
