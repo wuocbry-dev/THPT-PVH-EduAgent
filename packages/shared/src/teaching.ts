@@ -60,6 +60,7 @@ export const TEACHING_ISSUE_TYPES = [
   'TEACHER_OVER',
   'TEACHER_UNDER',
   'CROSS_DEPARTMENT',
+  'TEACHER_LOCKED',
 ] as const;
 export type TeachingIssueType = (typeof TEACHING_ISSUE_TYPES)[number];
 
@@ -71,6 +72,7 @@ export const TEACHING_ISSUE_NAMES: Record<TeachingIssueType, string> = {
   TEACHER_OVER: 'Giáo viên vượt định mức',
   TEACHER_UNDER: 'Giáo viên thiếu định mức',
   CROSS_DEPARTMENT: 'Dạy chéo tổ chuyên môn',
+  TEACHER_LOCKED: 'Giáo viên đã khoá còn phân công',
 };
 
 export interface TeachingIssueDto {
@@ -107,6 +109,7 @@ export interface TeacherLoadDto {
   quota: number; // định mức (ghi đè hoặc mặc định)
   quotaOverridden: boolean;
   delta: number; // periods - quota (âm = thiếu, dương = vượt)
+  locked: boolean; // tài khoản đã khoá (nghỉ việc) mà còn phân công: cần chuyển sang người khác (bước 33)
   assignments: { classId: string; className: string; subjectName: string; periodsPerWeek: number }[];
 }
 

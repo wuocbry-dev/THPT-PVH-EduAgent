@@ -14,6 +14,22 @@ export const GRADING_TYPE_NAMES: Record<GradingType, string> = {
 
 export const SEMESTER_NUMBERS = [1, 2] as const;
 
+// Trạng thái của học sinh trong lớp (bước 33), tách khỏi trạng thái tài khoản: nghỉ học vẫn giữ lịch sử và điểm.
+export const ENROLLMENT_STATUSES = ['STUDYING', 'TRANSFERRED_OUT', 'DROPPED', 'GRADUATED'] as const;
+export type EnrollmentStatus = (typeof ENROLLMENT_STATUSES)[number];
+export const ENROLLMENT_STATUS_NAMES: Record<EnrollmentStatus, string> = {
+  STUDYING: 'Đang học',
+  TRANSFERRED_OUT: 'Chuyển trường',
+  DROPPED: 'Nghỉ học',
+  GRADUATED: 'Đã ra trường',
+};
+// Hai trạng thái chọn được khi "Cho nghỉ học / chuyển trường" (ra trường do bước chuyển năm học đặt).
+export const LEAVE_STATUSES = ['DROPPED', 'TRANSFERRED_OUT'] as const;
+export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
+// Bộ lọc danh sách lớp: mặc định chỉ học sinh đang học.
+export const CLASS_STUDENT_FILTERS = ['studying', 'left', 'all'] as const;
+export type ClassStudentFilter = (typeof CLASS_STUDENT_FILTERS)[number];
+
 export interface SchoolYearDto {
   id: string;
   name: string;
@@ -82,6 +98,35 @@ export interface ClassStudentDto {
   gender: Gender | null;
   status: 'ACTIVE' | 'LOCKED' | 'PENDING';
   lastLoginAt: string | null; // lần đăng nhập thành công gần nhất (từ nhật ký), cho giáo viên chủ nhiệm theo dõi
+  enrollmentStatus: EnrollmentStatus;
+  leftAt: string | null; // YYYY-MM-DD, khi đã nghỉ/chuyển trường
+  enrollmentNote: string | null;
+  transfers: number; // số lần chuyển lớp trong năm học (lịch sử ở GET /academic/students/:userId/transfers)
+}
+
+// Một lần chuyển lớp (bảng class_transfers).
+export interface ClassTransferDto {
+  id: string;
+  schoolYearName: string;
+  fromClassId: string;
+  fromClassName: string;
+  toClassId: string;
+  toClassName: string;
+  effectiveDate: string; // YYYY-MM-DD
+  reason: string | null;
+  performedByName: string | null;
+  createdAt: string;
+}
+
+export interface StudentEnrollmentHistoryDto {
+  userId: string;
+  studentCode: string;
+  fullName: string;
+  className: string | null; // lớp năm học hiện hành
+  enrollmentStatus: EnrollmentStatus | null;
+  leftAt: string | null;
+  enrollmentNote: string | null;
+  transfers: ClassTransferDto[]; // mới nhất trước
 }
 
 export interface TeacherOptionDto {
@@ -149,6 +194,9 @@ export interface MyAcademicDto {
   schoolYearName: string | null; // năm học hiện hành
   className: string | null; // học sinh: lớp đang học
   homeroomTeacherName: string | null; // học sinh: giáo viên chủ nhiệm lớp mình
+  // Học sinh: trạng thái trong lớp năm hiện hành; khác STUDYING thì cổng học sinh chỉ còn Hồ sơ và Điểm (bước 33).
+  enrollmentStatus: EnrollmentStatus | null;
+  leftAt: string | null;
   homeroomClasses: { id: string; name: string; studentCount: number }[]; // giáo viên: lớp chủ nhiệm (năm hiện hành)
 }
 

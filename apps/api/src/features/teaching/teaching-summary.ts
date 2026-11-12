@@ -12,7 +12,8 @@ export interface SummaryInput {
   gradeQuotas: Map<string, number>; // `${gradeLevel}:${subjectId}`
   classQuotas: Map<string, number>; // `${classId}:${subjectId}` (ghi đè theo lớp)
   assignments: { classId: string; subjectId: string; teacherId: string; periodsPerWeek: number }[];
-  teachers: { id: string; code: string; name: string; departmentName: string | null; weeklyQuota: number | null }[];
+  // locked: tài khoản đã khoá (giáo viên nghỉ việc) – chỉ truyền vào khi còn phân công.
+  teachers: { id: string; code: string; name: string; departmentName: string | null; weeklyQuota: number | null; locked?: boolean }[];
   defaultQuota: number;
 }
 
@@ -97,7 +98,16 @@ export function computeSummary(input: SummaryInput): SummaryResult {
       const rows = input.assignments.filter((a) => a.teacherId === t.id);
       const periods = rows.reduce((sum, a) => sum + a.periodsPerWeek, 0);
       const quota = t.weeklyQuota ?? input.defaultQuota;
-      if (periods > quota) {
+      if (t.locked) {
+        if (rows.length > 0) {
+          issues.push({
+            type: 'TEACHER_LOCKED',
+            severity: 'error',
+            message: `${t.name}: tài khoản đã khoá nhưng còn ${rows.length} phân công (${periods} tiết/tuần), hãy chuyển phân công sang giáo viên khác`,
+            teacherId: t.id,
+          });
+        }
+      } else if (periods > quota) {
         issues.push({ type: 'TEACHER_OVER', severity: 'error', message: `${t.name}: dạy ${periods} tiết, vượt định mức ${quota} (+${periods - quota})`, teacherId: t.id });
       } else if (periods < quota) {
         issues.push({ type: 'TEACHER_UNDER', severity: 'warning', message: `${t.name}: dạy ${periods} tiết, thiếu ${quota - periods} so với định mức ${quota}`, teacherId: t.id });
@@ -111,6 +121,7 @@ export function computeSummary(input: SummaryInput): SummaryResult {
         quota,
         quotaOverridden: t.weeklyQuota !== null,
         delta: periods - quota,
+        locked: !!t.locked,
         assignments: rows.map((a) => ({
           classId: a.classId,
           className: classById.get(a.classId)?.name ?? '?',
@@ -123,6 +134,7 @@ export function computeSummary(input: SummaryInput): SummaryResult {
 
   const byDepartment = new Map<string, DepartmentLoadDto>();
   for (const t of teachers) {
+    if (t.locked) continue; // giáo viên đã nghỉ không tính vào định mức của tổ
     const name = t.departmentName ?? NO_DEPARTMENT;
     const d = byDepartment.get(name) ?? { departmentName: name, teachers: 0, periods: 0, quota: 0 };
     d.teachers += 1;
@@ -141,7 +153,7 @@ export function computeSummary(input: SummaryInput): SummaryResult {
     issues,
     totals: {
       classes: classes.length,
-      teachers: teachers.length,
+      teachers: teachers.filter((t) => !t.locked).length,
       requiredPeriods: classes.reduce((sum, c) => sum + c.requiredPeriods, 0),
       assignedPeriods: classes.reduce((sum, c) => sum + c.assignedPeriods, 0),
       unassignedSubjects: issues.filter((i) => i.type === 'SUBJECT_UNASSIGNED').length,

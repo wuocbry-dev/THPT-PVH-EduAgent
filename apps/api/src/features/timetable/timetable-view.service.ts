@@ -9,6 +9,7 @@ import { safeCell } from '../roster/excel.js';
 import type { ExportQuery } from './dto/timetable.dto.js';
 import { pickEffective, vnToday, weekDates, weekStart, type VersionLike } from './timetable-dates.js';
 import { TimetableService } from './timetable.service.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 const dayText = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -30,7 +31,7 @@ export class TimetableViewService {
       return this.build({ kind: 'teacher', teacherId: userId, title: `Lịch dạy của ${actor.fullName}` }, date);
     }
     const enrollment = await this.prisma.classEnrollment.findFirst({
-      where: { studentId: userId, schoolYear: { isCurrent: true } },
+      where: activeEnrollmentWhere({ studentId: userId, schoolYear: { isCurrent: true } }),
       include: { class: true },
     });
     if (enrollment) return this.build({ kind: 'class', classId: enrollment.classId, title: `Thời khoá biểu lớp ${enrollment.class.name}` }, date);
@@ -61,7 +62,7 @@ export class TimetableViewService {
     if (can(actor, 'timetable:read')) return true;
     const userId = BigInt(actor.id);
     const [enrolled, teaches, homeroom] = await Promise.all([
-      this.prisma.classEnrollment.count({ where: { studentId: userId, classId } }),
+      this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ studentId: userId, classId }) }),
       this.prisma.teachingAssignment.count({ where: { teacherId: userId, classId } }),
       this.prisma.schoolClass.count({ where: { id: classId, homeroomTeacherId: userId } }),
     ]);

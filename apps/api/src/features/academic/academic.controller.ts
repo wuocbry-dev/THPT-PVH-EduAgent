@@ -26,6 +26,10 @@ import {
   semesterSchema,
   subjectSchema,
   transferStudentSchema,
+  classStudentsQuerySchema,
+  leaveStudentSchema,
+  type ClassStudentsQuery,
+  type LeaveStudentInput,
   updateClassSchema,
   updateRoomSchema,
   updateSchoolYearSchema,
@@ -269,8 +273,12 @@ export class AcademicController {
   }
 
   @Get('classes/:id/students')
-  listClassStudents(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.academic.listClassStudents(user, id);
+  listClassStudents(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Query(new ZodValidationPipe(classStudentsQuerySchema)) query: ClassStudentsQuery,
+  ) {
+    return this.academic.listClassStudents(user, id, query.status ?? 'studying');
   }
 
   @Post('students/:userId/transfer')
@@ -281,6 +289,28 @@ export class AcademicController {
     @Body(new ZodValidationPipe(transferStudentSchema)) body: TransferStudentInput,
     @Req() req: Request,
   ) {
-    await this.academic.transferStudent(user, userId, body.classId, req.ip);
+    await this.academic.transferStudent(user, userId, body, req.ip);
+  }
+
+  @Post('students/:userId/leave')
+  @HttpCode(200)
+  leaveStudent(
+    @CurrentUser() user: AuthUser,
+    @Param('userId') userId: string,
+    @Body(new ZodValidationPipe(leaveStudentSchema)) body: LeaveStudentInput,
+    @Req() req: Request,
+  ) {
+    return this.academic.leaveStudent(user, userId, body, req.ip);
+  }
+
+  @Post('students/:userId/return')
+  @HttpCode(200)
+  returnStudent(@CurrentUser() user: AuthUser, @Param('userId') userId: string, @Req() req: Request) {
+    return this.academic.returnStudent(user, userId, req.ip);
+  }
+
+  @Get('students/:userId/transfers')
+  studentHistory(@CurrentUser() user: AuthUser, @Param('userId') userId: string) {
+    return this.academic.studentHistory(user, userId);
   }
 }

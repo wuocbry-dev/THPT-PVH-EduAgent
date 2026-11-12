@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { Audience, AudienceTargetsDto } from '@pvh/shared';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 // Ai thấy gì (bước 20), dùng chung cho thông báo và sự kiện có đối tượng.
 //   all     – người quản lý (BGH với thông báo, biên tập/BGH với sự kiện): thấy mọi mục
@@ -37,8 +38,9 @@ export async function viewerScope(prisma: Db, user: AuthUser, all: boolean): Pro
   if (!year) return scope;
   const uid = BigInt(user.id);
   if (user.roles.includes('STUDENT')) {
-    const enrollment = await prisma.classEnrollment.findUnique({
-      where: { studentId_schoolYearId: { studentId: uid, schoolYearId: year.id } },
+    // Học sinh đã nghỉ học/chuyển trường không còn là đối tượng của lớp, khối (bước 33).
+    const enrollment = await prisma.classEnrollment.findFirst({
+      where: activeEnrollmentWhere({ studentId: uid, schoolYearId: year.id }),
       include: { class: { include: { grade: true } } },
     });
     if (enrollment) scope.student = { classId: enrollment.classId, gradeLevel: enrollment.class.grade.level };

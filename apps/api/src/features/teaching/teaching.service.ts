@@ -35,6 +35,7 @@ import type {
   UpdateAssignmentInput,
 } from './dto/teaching.dto.js';
 import { computeSummary } from './teaching-summary.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 const ASSIGNMENT_INCLUDE = {
   semester: true,
@@ -344,9 +345,10 @@ export class TeachingService {
       this.prisma.teachingAssignment.findMany({
         where: { schoolYearId: year.id, OR: [{ semesterId: null }, ...(semesterId ? [{ semesterId }] : [])] },
       }),
+      // Giáo viên đã khoá (nghỉ việc) chỉ lấy khi còn phân công trong năm, để cảnh báo chuyển phân công.
       this.prisma.teacherProfile.findMany({
-        where: { user: { status: { not: 'LOCKED' } } },
-        include: { user: { select: { fullName: true } }, department: true },
+        where: { OR: [{ user: { status: { not: 'LOCKED' } } }, { user: { teachingAssignments: { some: { schoolYearId: year.id } } } }] },
+        include: { user: { select: { fullName: true, status: true } }, department: true },
       }),
     ]);
 
@@ -367,6 +369,7 @@ export class TeachingService {
         name: t.user.fullName,
         departmentName: t.department?.name ?? null,
         weeklyQuota: t.weeklyQuota,
+        locked: t.user.status === 'LOCKED',
       })),
       defaultQuota,
     });
@@ -435,7 +438,7 @@ export class TeachingService {
     }
     const rows = await this.prisma.teachingAssignment.findMany({
       where: { schoolYearId: year.id, teacherId: userId },
-      include: { class: { include: { _count: { select: { enrollments: true } } } }, subject: true, semester: true },
+      include: { class: { include: { _count: { select: { enrollments: { where: activeEnrollmentWhere() } } } } }, subject: true, semester: true },
       orderBy: [{ class: { name: 'asc' } }, { subject: { name: 'asc' } }],
     });
     // Tổng tiết = phân công cả năm + phân công của học kỳ đang diễn ra (nếu có).

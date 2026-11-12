@@ -1,12 +1,17 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { TIMETABLE_STATUS_NAMES } from '@pvh/shared';
 import type {
   ClassDto,
+  ClassSessions,
   ClassStudentDto,
+  ClassStudentFilter,
+  StudentEnrollmentHistoryDto,
   DepartmentDto,
   GradeDto,
   RoomDto,
@@ -23,32 +28,41 @@ import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { parseFrame } from '../timetable/frame.js';
 import type {
   BulkSessionsInput,
   ClassInput,
   ClassQuery,
   DepartmentInput,
+  LeaveStudentInput,
   RoomInput,
   SchoolYearInput,
   SemesterInput,
   SemesterQuery,
   SubjectInput,
+  TransferStudentInput,
   UpdateClassInput,
   UpdateRoomInput,
   UpdateSchoolYearInput,
   UpdateSemesterInput,
   UpdateSubjectInput,
 } from './dto/academic.dto.js';
+import { activeEnrollmentWhere } from './enrollment.js';
 import { isHomeroomOf } from './homeroom.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (v: string) => new Date(`${v}T00:00:00Z`);
+// Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD).
+const vnToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+const SESSION_NAMES = { MORNING: 'buổi sáng', AFTERNOON: 'buổi chiều' } as const;
 
 const CLASS_INCLUDE = {
   grade: true,
   schoolYear: true,
   homeroomTeacher: { select: { fullName: true } },
-  _count: { select: { enrollments: true } },
+  // Sĩ số = học sinh đang học (bước 33).
+  _count: { select: { enrollments: { where: { status: 'STUDYING' } } } },
 } satisfies Prisma.SchoolClassInclude;
 type ClassRow = Prisma.SchoolClassGetPayload<{ include: typeof CLASS_INCLUDE }>;
 
@@ -58,6 +72,7 @@ export class AcademicService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    private readonly settings: SettingsService,
   ) {}
 
   // ───────────── Năm học & học kỳ ─────────────
@@ -390,6 +405,7 @@ export class AcademicService {
     const current = await this.classOrThrow(id);
     const homeroomTeacherId =
       input.homeroomTeacherId === undefined ? undefined : await this.teacherIdOrNull(input.homeroomTeacherId);
+    if (input.sessions) await this.assertSessionsFree([current], input.sessions);
     try {
       const row = await this.prisma.schoolClass.update({
         where: { id: current.id },
@@ -408,12 +424,18 @@ export class AcademicService {
     assertPermission(actor, 'academic:manage');
     const year = input.schoolYearId ? await this.schoolYearOrThrow(input.schoolYearId) : await this.currentYear();
     if (!year) throw new BadRequestException('Chưa có năm học hiện hành');
-    const { count } = await this.prisma.schoolClass.updateMany({
+    const classes = await this.prisma.schoolClass.findMany({
       where: {
         schoolYearId: year.id,
         grade: input.gradeLevel === undefined ? undefined : { level: input.gradeLevel },
         id: input.classIds ? { in: input.classIds.map((id) => BigInt(id)) } : undefined,
       },
+      select: { id: true, name: true, sessions: true },
+    });
+    // Tất cả hoặc không: một lớp còn tiết ở buổi bị bỏ thì không lớp nào bị đổi.
+    await this.assertSessionsFree(classes, input.sessions);
+    const { count } = await this.prisma.schoolClass.updateMany({
+      where: { id: { in: classes.map((c) => c.id) } },
       data: { sessions: input.sessions },
     });
     await this.audit.record({
@@ -430,8 +452,10 @@ export class AcademicService {
   async deleteClass(actor: AuthUser, id: string, ip?: string): Promise<void> {
     assertPermission(actor, 'academic:manage');
     const current = await this.classOrThrow(id);
-    if (current._count.enrollments > 0) {
-      throw new ConflictException(`Lớp còn ${current._count.enrollments} học sinh, hãy chuyển học sinh sang lớp khác trước`);
+    // Kể cả học sinh đã nghỉ: lịch sử trong lớp phải giữ.
+    const enrolled = await this.prisma.classEnrollment.count({ where: { classId: current.id } });
+    if (enrolled > 0) {
+      throw new ConflictException(`Lớp còn ${enrolled} học sinh, hãy chuyển học sinh sang lớp khác trước`);
     }
     try {
       await this.prisma.schoolClass.delete({ where: { id: current.id } });
@@ -442,16 +466,29 @@ export class AcademicService {
   }
 
   // Quản lý học vụ hoặc giáo viên chủ nhiệm của đúng lớp đó.
-  async listClassStudents(actor: AuthUser, id: string): Promise<ClassStudentDto[]> {
+  // Mặc định chỉ học sinh đang học; "left" = đã nghỉ/chuyển trường khi đang ở lớp này; "all" = cả hai.
+  async listClassStudents(actor: AuthUser, id: string, filter: ClassStudentFilter = 'studying'): Promise<ClassStudentDto[]> {
     // Kiểm tra quyền trước khi tìm lớp: người không phải chủ nhiệm luôn nhận 403, không dò được lớp nào tồn tại.
     if (!can(actor, 'academic:manage') && !(await isHomeroomOf(this.prisma, actor, parseId(id)))) {
       assertPermission(actor, 'academic:manage');
     }
     const cls = await this.classOrThrow(id);
+    const where =
+      filter === 'studying'
+        ? activeEnrollmentWhere({ classId: cls.id })
+        : filter === 'left'
+          ? { classId: cls.id, status: { not: 'STUDYING' as const } }
+          : { classId: cls.id };
     const rows = await this.prisma.classEnrollment.findMany({
-      where: { classId: cls.id },
+      where,
       include: { student: { include: { studentProfile: true } } },
     });
+    const transfers = await this.prisma.classTransfer.groupBy({
+      by: ['studentId'],
+      where: { schoolYearId: cls.schoolYearId, studentId: { in: rows.map((r) => r.studentId) } },
+      _count: { _all: true },
+    });
+    const transferCount = new Map(transfers.map((t) => [t.studentId.toString(), t._count._all]));
     // Lần đăng nhập thành công gần nhất (nhật ký auth.login) để chủ nhiệm biết em nào chưa vào hệ thống.
     const logins = await this.prisma.auditLog.groupBy({
       by: ['userId'],
@@ -471,24 +508,59 @@ export class AcademicService {
           gender: profile.gender,
           status: r.student.status,
           lastLoginAt: lastLogin.get(r.student.id.toString())?.toISOString() ?? null,
+          enrollmentStatus: r.status,
+          leftAt: r.leftAt ? day(r.leftAt) : null,
+          enrollmentNote: r.note,
+          transfers: transferCount.get(r.studentId.toString()) ?? 0,
         };
       })
       .sort((a, b) => a.studentCode.localeCompare(b.studentCode));
   }
 
-  // Chuyển lớp trong cùng năm học của lớp đích (một học sinh chỉ thuộc một lớp mỗi năm học).
-  async transferStudent(actor: AuthUser, userId: string, classId: string, ip?: string): Promise<void> {
+  // Chuyển lớp trong cùng năm học của lớp đích (một học sinh chỉ thuộc một lớp mỗi năm học). Ghi class_transfers trong
+  // cùng transaction; điểm đã nhập giữ nguyên lớp lúc nhập (sổ điểm đọc theo học sinh, bước 33).
+  async transferStudent(actor: AuthUser, userId: string, input: TransferStudentInput, ip?: string): Promise<void> {
     assertPermission(actor, 'academic:manage');
-    const target = await this.classOrThrow(classId);
+    const target = await this.classOrThrow(input.classId);
     const student = await this.prisma.studentProfile.findUnique({ where: { userId: parseId(userId) } });
     if (!student) throw new NotFoundException('Không tìm thấy học sinh');
     const key = { studentId_schoolYearId: { studentId: student.userId, schoolYearId: target.schoolYearId } };
-    const existing = await this.prisma.classEnrollment.findUnique({ where: key });
+    const existing = await this.prisma.classEnrollment.findUnique({ where: key, include: { class: { include: { grade: true } } } });
     if (existing?.classId === target.id) throw new BadRequestException('Học sinh đã ở lớp này');
-    await this.prisma.classEnrollment.upsert({
-      where: key,
-      update: { classId: target.id },
-      create: { studentId: student.userId, classId: target.id, schoolYearId: target.schoolYearId },
+    if (existing && existing.status !== 'STUDYING') {
+      throw new ConflictException('Học sinh đã nghỉ học hoặc chuyển trường; hãy cho em học lại trước khi chuyển lớp');
+    }
+    const crossGrade = !!existing && existing.class.gradeId !== target.gradeId;
+    if (existing && crossGrade && !input.confirmCrossGrade) {
+      throw new ConflictException(
+        `Lớp ${target.name} thuộc khối ${target.grade.level}, khác khối ${existing.class.grade.level} của lớp ${existing.class.name}. ` +
+          'Điểm đã nhập vẫn giữ ở lớp cũ; các đợt thi chung của khối mới em sẽ được nhập ở lớp mới. Hãy xác nhận chuyển khác khối.',
+      );
+    }
+    const effective = input.effectiveDate ?? vnToday();
+    if (existing && (effective < day(target.schoolYear.startDate) || effective > day(target.schoolYear.endDate))) {
+      throw new BadRequestException(`Ngày chuyển lớp phải trong năm học ${target.schoolYear.name}`);
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.classEnrollment.upsert({
+        where: key,
+        update: { classId: target.id },
+        create: { studentId: student.userId, classId: target.id, schoolYearId: target.schoolYearId },
+      });
+      // Lần xếp lớp đầu tiên không phải chuyển lớp.
+      if (existing) {
+        await tx.classTransfer.create({
+          data: {
+            studentId: student.userId,
+            schoolYearId: target.schoolYearId,
+            fromClassId: existing.classId,
+            toClassId: target.id,
+            effectiveDate: toDate(effective),
+            reason: input.reason ?? null,
+            performedBy: BigInt(actor.id),
+          },
+        });
+      }
     });
     await this.audit.record({
       userId: actor.id,
@@ -496,10 +568,61 @@ export class AcademicService {
       action: 'academic.student.transfer',
       targetType: 'user',
       targetId: student.userId.toString(),
-      params: { studentCode: student.studentCode, toClass: target.name },
+      params: { studentCode: student.studentCode, fromClass: existing?.class.name ?? null, toClass: target.name, crossGrade },
       ok: true,
       ip,
     });
+  }
+
+  // Cho nghỉ học / chuyển trường (bước 33): giữ bản ghi trong lớp và điểm, chỉ đổi trạng thái; tuỳ chọn khoá tài khoản ngay.
+  async leaveStudent(actor: AuthUser, userId: string, input: LeaveStudentInput, ip?: string): Promise<StudentEnrollmentHistoryDto> {
+    assertPermission(actor, 'academic:manage');
+    const { student, enrollment, year } = await this.currentEnrollmentOrThrow(userId);
+    if (enrollment.status !== 'STUDYING') throw new ConflictException('Học sinh đã không còn học ở lớp này');
+    if (input.leftAt < day(year.startDate) || input.leftAt > day(year.endDate)) {
+      throw new BadRequestException(`Ngày nghỉ phải trong năm học ${year.name}`);
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.classEnrollment.update({
+        where: { id: enrollment.id },
+        data: { status: input.status, leftAt: toDate(input.leftAt), note: input.note },
+      });
+      if (input.lockAccount) {
+        await tx.user.update({ where: { id: student.userId }, data: { status: 'LOCKED' } });
+        // Khoá xong thì đăng xuất mọi phiên (access token tự vô hiệu vì guard đọc lại CSDL).
+        await tx.refreshToken.updateMany({ where: { userId: student.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      }
+    });
+    // Audit chỉ ghi mã học sinh và lớp (không ghi lý do).
+    await this.record(actor, 'academic.student.leave', 'user', student.userId, ip, { studentCode: student.studentCode, class: enrollment.class.name });
+    if (input.lockAccount) await this.record(actor, 'user.lock', 'user', student.userId, ip, { studentCode: student.studentCode });
+    return this.historyOf(student.userId);
+  }
+
+  // Học lại: đưa về "đang học". Tài khoản đã khoá thì vẫn khoá (mở khoá ở trang Người dùng).
+  async returnStudent(actor: AuthUser, userId: string, ip?: string): Promise<StudentEnrollmentHistoryDto> {
+    assertPermission(actor, 'academic:manage');
+    const { student, enrollment } = await this.currentEnrollmentOrThrow(userId);
+    if (enrollment.status === 'STUDYING') throw new ConflictException('Học sinh đang học, không cần cho học lại');
+    await this.prisma.classEnrollment.update({ where: { id: enrollment.id }, data: { status: 'STUDYING', leftAt: null, note: null } });
+    await this.record(actor, 'academic.student.return', 'user', student.userId, ip, { studentCode: student.studentCode, class: enrollment.class.name });
+    return this.historyOf(student.userId);
+  }
+
+  // Trạng thái và lịch sử chuyển lớp của học sinh: quản lý học vụ, hoặc chủ nhiệm lớp hiện tại của em.
+  async studentHistory(actor: AuthUser, userId: string): Promise<StudentEnrollmentHistoryDto> {
+    const sid = parseId(userId);
+    if (!can(actor, 'academic:manage')) {
+      const year = await this.currentYear();
+      const enrollment = year
+        ? await this.prisma.classEnrollment.findUnique({ where: { studentId_schoolYearId: { studentId: sid, schoolYearId: year.id } } })
+        : null;
+      if (!enrollment || !(await isHomeroomOf(this.prisma, actor, enrollment.classId))) {
+        throw new ForbiddenException('Bạn chỉ xem được học sinh lớp mình chủ nhiệm');
+      }
+    }
+    if (!(await this.prisma.studentProfile.findUnique({ where: { userId: sid } }))) throw new NotFoundException('Không tìm thấy học sinh');
+    return this.historyOf(sid);
   }
 
   // Thông tin học vụ của chính mình: ai đăng nhập cũng gọi được, chỉ trả dữ liệu của bản thân.
@@ -518,7 +641,7 @@ export class AcademicService {
       year
         ? this.prisma.schoolClass.findMany({
             where: { homeroomTeacherId: userId, schoolYearId: year.id },
-            include: { _count: { select: { enrollments: true } } },
+            include: { _count: { select: { enrollments: { where: activeEnrollmentWhere() } } } },
             orderBy: { name: 'asc' },
           })
         : [],
@@ -529,6 +652,8 @@ export class AcademicService {
       schoolYearName: year?.name ?? null,
       className: enrollment?.class.name ?? null,
       homeroomTeacherName: enrollment?.class.homeroomTeacher?.fullName ?? null,
+      enrollmentStatus: enrollment?.status ?? null,
+      leftAt: enrollment?.leftAt ? day(enrollment.leftAt) : null,
       homeroomClasses: homerooms.map((c) => ({ id: c.id.toString(), name: c.name, studentCount: c._count.enrollments })),
     };
   }
@@ -537,6 +662,98 @@ export class AcademicService {
 
   private currentYear() {
     return this.prisma.schoolYear.findFirst({ where: { isCurrent: true } });
+  }
+
+  private async currentEnrollmentOrThrow(userId: string) {
+    const student = await this.prisma.studentProfile.findUnique({ where: { userId: parseId(userId) } });
+    if (!student) throw new NotFoundException('Không tìm thấy học sinh');
+    const year = await this.currentYear();
+    if (!year) throw new BadRequestException('Chưa có năm học hiện hành');
+    const enrollment = await this.prisma.classEnrollment.findUnique({
+      where: { studentId_schoolYearId: { studentId: student.userId, schoolYearId: year.id } },
+      include: { class: true },
+    });
+    if (!enrollment) throw new ConflictException(`Học sinh chưa được xếp lớp trong năm học ${year.name}`);
+    return { student, enrollment, year };
+  }
+
+  private async historyOf(studentId: bigint): Promise<StudentEnrollmentHistoryDto> {
+    const year = await this.currentYear();
+    const [user, enrollment, transfers] = await Promise.all([
+      this.prisma.user.findUniqueOrThrow({ where: { id: studentId }, include: { studentProfile: true } }),
+      year
+        ? this.prisma.classEnrollment.findUnique({
+            where: { studentId_schoolYearId: { studentId, schoolYearId: year.id } },
+            include: { class: true },
+          })
+        : null,
+      this.prisma.classTransfer.findMany({
+        where: { studentId },
+        include: { fromClass: true, toClass: true, schoolYear: true, actor: { select: { fullName: true } } },
+        orderBy: [{ effectiveDate: 'desc' }, { id: 'desc' }],
+      }),
+    ]);
+    return {
+      userId: studentId.toString(),
+      studentCode: user.studentProfile?.studentCode ?? '',
+      fullName: user.fullName,
+      className: enrollment?.class.name ?? null,
+      enrollmentStatus: enrollment?.status ?? null,
+      leftAt: enrollment?.leftAt ? day(enrollment.leftAt) : null,
+      enrollmentNote: enrollment?.note ?? null,
+      transfers: transfers.map((t) => ({
+        id: t.id.toString(),
+        schoolYearName: t.schoolYear.name,
+        fromClassId: t.fromClassId.toString(),
+        fromClassName: t.fromClass.name,
+        toClassId: t.toClassId.toString(),
+        toClassName: t.toClass.name,
+        effectiveDate: day(t.effectiveDate),
+        reason: t.reason,
+        performedByName: t.actor?.fullName ?? null,
+        createdAt: t.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  // Đổi buổi học (K1): lớp còn tiết thuộc buổi bị bỏ trong bản nháp hoặc bản đã công bố còn hiệu lực thì báo 409.
+  private async assertSessionsFree(classes: { id: bigint; name: string; sessions: ClassSessions }[], sessions: ClassSessions): Promise<void> {
+    if (sessions === 'BOTH') return;
+    const changing = classes.filter((c) => c.sessions !== sessions);
+    if (changing.length === 0) return;
+    const dropped = sessions === 'MORNING' ? 'AFTERNOON' : 'MORNING';
+    const frame = parseFrame(await this.settings.effective('timetable.frame'));
+    const periods = frame.periods.filter((p) => p.session === dropped).map((p) => p.no);
+    if (periods.length === 0) return;
+    const slots = await this.prisma.timetableSlot.findMany({
+      where: { classId: { in: changing.map((c) => c.id) }, period: { in: periods }, timetable: { status: { in: ['DRAFT', 'PUBLISHED'] } } },
+      select: { classId: true, timetable: { select: { id: true, name: true, status: true, semesterId: true, effectiveDate: true } } },
+    });
+    if (slots.length === 0) return;
+    // Bản đã công bố bị một bản công bố mới hơn (đã tới ngày hiệu lực) thay thế thì không còn hiệu lực.
+    const published = await this.prisma.timetable.findMany({
+      where: { status: 'PUBLISHED', semesterId: { in: [...new Set(slots.map((s) => s.timetable.semesterId))] }, effectiveDate: { lte: toDate(vnToday()) } },
+      select: { semesterId: true, effectiveDate: true },
+    });
+    const latest = new Map<string, number>();
+    for (const t of published) {
+      const key = t.semesterId.toString();
+      latest.set(key, Math.max(latest.get(key) ?? 0, t.effectiveDate!.getTime()));
+    }
+    const nameOf = new Map(changing.map((c) => [c.id.toString(), c.name]));
+    const counts = new Map<string, { className: string; name: string; status: keyof typeof TIMETABLE_STATUS_NAMES; count: number }>();
+    for (const { classId, timetable: t } of slots) {
+      if (t.status === 'PUBLISHED' && t.effectiveDate && t.effectiveDate.getTime() < (latest.get(t.semesterId.toString()) ?? 0)) continue;
+      const key = `${classId}:${t.id}`;
+      const item = counts.get(key) ?? { className: nameOf.get(classId.toString()) ?? '', name: t.name, status: t.status, count: 0 };
+      item.count++;
+      counts.set(key, item);
+    }
+    if (counts.size === 0) return;
+    const details = [...counts.values()]
+      .sort((a, b) => a.className.localeCompare(b.className, 'vi') || a.name.localeCompare(b.name, 'vi'))
+      .map((c) => `Lớp ${c.className} còn ${c.count} tiết ${SESSION_NAMES[dropped]} trong "${c.name}" (${TIMETABLE_STATUS_NAMES[c.status].toLowerCase()})`);
+    throw new ConflictException(`Không đổi được buổi học: ${details.join('; ')}. Hãy gỡ các tiết này khỏi thời khoá biểu trước.`);
   }
 
   private async schoolYearOrThrow(id: string) {

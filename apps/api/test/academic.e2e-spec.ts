@@ -248,6 +248,9 @@ describe('Học vụ gốc (bước 14, e2e)', () => {
       await admin.post(`/academic/students/${studentId}/transfer`).send({ classId: 'abc' }).expect(400);
 
       await admin.post(`/academic/students/${studentId}/transfer`).send({ classId: a.id }).expect(204);
+      // Mỗi lần chuyển lớp có một dòng lịch sử (bước 33); lần xếp lớp đầu tiên thì không.
+      expect(await prisma.classTransfer.count({ where: { studentId } })).toBe(2);
+      await prisma.classTransfer.deleteMany({ where: { studentId } });
       await prisma.classEnrollment.deleteMany({ where: { studentId } });
       await admin.delete(`/academic/classes/${a.id}`).expect(204);
       await admin.delete(`/academic/classes/${b.id}`).expect(204);

@@ -1,4 +1,4 @@
-import { CLASS_SESSIONS, GRADING_TYPES, SEMESTER_NUMBERS } from '@pvh/shared';
+import { CLASS_SESSIONS, CLASS_STUDENT_FILTERS, GRADING_TYPES, LEAVE_STATUSES, SEMESTER_NUMBERS } from '@pvh/shared';
 import { z } from 'zod';
 
 const id = z.string().regex(/^\d{1,18}$/, 'Mã không hợp lệ');
@@ -103,8 +103,26 @@ export const updateClassSchema = z.object({
 });
 export type UpdateClassInput = z.infer<typeof updateClassSchema>;
 
-export const transferStudentSchema = z.object({ classId: id });
+export const transferStudentSchema = z.object({
+  classId: id,
+  effectiveDate: date.optional(), // bỏ trống = hôm nay
+  reason: optionalText(500).optional(),
+  // Chuyển sang lớp khác khối phải xác nhận lại (bước 33).
+  confirmCrossGrade: z.boolean().optional(),
+});
 export type TransferStudentInput = z.infer<typeof transferStudentSchema>;
+
+// Cho nghỉ học / chuyển trường (bước 33): ra trường do bước chuyển năm học đặt, không chọn ở đây.
+export const leaveStudentSchema = z.object({
+  status: z.enum(LEAVE_STATUSES, { message: 'Chọn "Nghỉ học" hoặc "Chuyển trường"' }),
+  leftAt: date,
+  note: z.string().trim().min(1, 'Cần ghi lý do').max(500, 'Lý do tối đa 500 ký tự'),
+  lockAccount: z.boolean().optional(),
+});
+export type LeaveStudentInput = z.infer<typeof leaveStudentSchema>;
+
+export const classStudentsQuerySchema = z.object({ status: z.enum(CLASS_STUDENT_FILTERS).optional() });
+export type ClassStudentsQuery = z.infer<typeof classStudentsQuerySchema>;
 
 // Chỉnh buổi học hàng loạt theo khối hoặc theo danh sách lớp (năm học hiện hành nếu bỏ trống).
 export const bulkSessionsSchema = z

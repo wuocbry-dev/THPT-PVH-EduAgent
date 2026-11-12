@@ -128,3 +128,28 @@ describe('thống kê và cảnh báo phân công', () => {
     expect(r.departments).toEqual([{ departmentName: 'Chưa có tổ', teachers: 1, periods: 0, quota: 6 }]);
   });
 });
+
+describe('giáo viên đã khoá (nghỉ việc) còn phân công (bước 33)', () => {
+  it('báo lỗi kèm số phân công, không tính vào định mức tổ, không báo thiếu/vượt định mức', () => {
+    const r = computeSummary(
+      base({
+        teachers: [
+          { id: 't1', code: 'GV1', name: 'Cô Toán', departmentName: 'Tổ Toán', weeklyQuota: null, locked: true },
+          { id: 't2', code: 'GV2', name: 'Thầy Văn', departmentName: 'Tổ Văn', weeklyQuota: 4 },
+        ],
+        assignments: [
+          { classId: 'c1', subjectId: 's1', teacherId: 't1', periodsPerWeek: 3 },
+          { classId: 'c2', subjectId: 's1', teacherId: 't1', periodsPerWeek: 3 },
+        ],
+      }),
+    );
+    expect(issuesOf(r, 'TEACHER_LOCKED')).toEqual([
+      expect.objectContaining({ severity: 'error', teacherId: 't1', message: expect.stringContaining('còn 2 phân công (6 tiết/tuần)') }),
+    ]);
+    expect(issuesOf(r, 'TEACHER_UNDER').map((i) => i.teacherId)).toEqual(['t2']);
+    expect(issuesOf(r, 'TEACHER_OVER')).toEqual([]);
+    expect(r.teachers.find((t) => t.teacherId === 't1')!.locked).toBe(true);
+    expect(r.totals.teachers).toBe(1);
+    expect(r.departments.map((d) => d.departmentName)).toEqual(['Tổ Văn']);
+  });
+});

@@ -47,6 +47,9 @@ export const ROUTES: Record<string, Access> = {
   'DELETE /academic/classes/:id': ['academic:manage'],
   'GET /academic/classes/:id/students': ['academic:manage'], // hoặc giáo viên chủ nhiệm đúng lớp
   'POST /academic/students/:userId/transfer': ['academic:manage'],
+  'POST /academic/students/:userId/leave': ['academic:manage'],
+  'POST /academic/students/:userId/return': ['academic:manage'],
+  'GET /academic/students/:userId/transfers': ['academic:manage'], // hoặc giáo viên chủ nhiệm lớp hiện tại của học sinh
 
   'POST /agent/chat': 'self',
   'GET /agent/actions': 'self',

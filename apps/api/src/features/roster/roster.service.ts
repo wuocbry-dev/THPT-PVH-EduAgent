@@ -23,6 +23,7 @@ import { isHomeroomOf } from '../academic/homeroom.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { normalizeHeader, readRoster, type RawRow } from './excel.js';
 import { classKey, validateRows, type RosterContext, type ValidatedRow } from './roster-validate.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 const PREVIEW_TTL_SEC = 30 * 60;
 
@@ -237,7 +238,7 @@ export class RosterService {
     const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) } });
     if (!cls) throw new NotFoundException('Không tìm thấy lớp');
     const students = await this.prisma.classEnrollment.findMany({
-      where: { classId: cls.id, student: { status: 'PENDING' } },
+      where: activeEnrollmentWhere({ classId: cls.id, student: { status: 'PENDING' } }),
       include: { student: { include: { studentProfile: true } } },
     });
     const issued = await this.prisma.$transaction((tx) =>

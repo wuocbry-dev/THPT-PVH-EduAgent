@@ -3,6 +3,7 @@ import { can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 // Ai đọc được tài liệu nào (bước 21). Kiểm tra ở MỘT chỗ, mỗi lần liệt kê và mỗi lần cấp URL đọc.
 //   manage  – thủ thư, BGH (library:manage): mọi tài liệu, mọi trạng thái
@@ -31,8 +32,8 @@ export async function libraryViewer(prisma: Db, user: AuthUser | null): Promise<
   if (!viewer.staff && user.roles.includes('STUDENT')) {
     const year = await prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
     const enrollment = year
-      ? await prisma.classEnrollment.findUnique({
-          where: { studentId_schoolYearId: { studentId: BigInt(user.id), schoolYearId: year.id } },
+      ? await prisma.classEnrollment.findFirst({
+          where: activeEnrollmentWhere({ studentId: BigInt(user.id), schoolYearId: year.id }),
           include: { class: { include: { grade: true } } },
         })
       : null;

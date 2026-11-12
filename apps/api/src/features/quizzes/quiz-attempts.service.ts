@@ -16,6 +16,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import type { AnswerInput, AvailableQuery, SubmitInput } from './dto/quizzes.dto.js';
 import { acceptsAnswers, canTake, grade, openQuizWhere, shuffled, type QuizStudent } from './quiz-rules.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 const SUMMARY_INCLUDE = {
   subject: { select: { name: true } },
@@ -169,8 +170,8 @@ export class QuizAttemptsService {
     if (!user.roles.includes('STUDENT')) throw new ForbiddenException('Chỉ học sinh làm bài ôn tập');
     const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
     if (!year) return null;
-    const enrollment = await this.prisma.classEnrollment.findUnique({
-      where: { studentId_schoolYearId: { studentId: BigInt(user.id), schoolYearId: year.id } },
+    const enrollment = await this.prisma.classEnrollment.findFirst({
+      where: activeEnrollmentWhere({ studentId: BigInt(user.id), schoolYearId: year.id }),
       include: { class: { include: { grade: true } } },
     });
     return enrollment ? { classId: enrollment.classId, gradeLevel: enrollment.class.grade.level } : null;
