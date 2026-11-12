@@ -1,7 +1,6 @@
 "use client";
 
 import { LogOut } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Dialog } from "@/shared/ui";
 import { logout } from "../api/auth-api";
@@ -9,7 +8,6 @@ import { LOGGED_OUT_PATH } from "../config";
 
 // Đăng xuất có xác nhận (bước 29); xong thì tới trang "Bạn đã đăng xuất".
 export function LogoutButton() {
-  const router = useRouter();
   const [asking, setAsking] = useState(false);
   const [pending, setPending] = useState(false);
 
@@ -17,8 +15,10 @@ export function LogoutButton() {
     setPending(true);
     // Đăng xuất phía server lỗi (mất mạng…) vẫn chuyển trang như trước.
     await logout().catch(() => undefined);
-    router.replace(LOGGED_OUT_PATH);
-    router.refresh();
+    // Tải lại toàn trang (không dùng router): với cacheComponents, Next giữ các trang đã mở ở dạng ẩn (<Activity>) kèm
+    // trạng thái, nên sau đăng xuất dữ liệu và hộp thoại của người vừa thoát vẫn còn trong trình duyệt. Điều hướng cứng
+    // xoá sạch mọi trạng thái phía client.
+    window.location.replace(LOGGED_OUT_PATH);
   }
 
   return (

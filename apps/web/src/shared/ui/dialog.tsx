@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "./cn";
 
 // Hộp thoại dùng <dialog> gốc mở bằng showModal(): phần còn lại của trang thành inert (focus không ra ngoài được),
@@ -38,7 +38,10 @@ export function Dialog({
   const titleId = useId();
   const descId = useId();
 
-  useEffect(() => {
+  // useLayoutEffect + cleanup: khi Next ẩn trang bằng <Activity> (cacheComponents giữ trang cũ khi chuyển trang), cleanup
+  // đóng hộp ngay. Nếu không, <dialog> modal vẫn nằm ở lớp trên cùng và làm cả trang mới thành inert (không bấm được gì).
+  // Trang hiện lại mà `open` vẫn true thì effect chạy lại và mở hộp như cũ.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
@@ -49,6 +52,10 @@ export function Dialog({
     } else if (!open && dialog.open) {
       dialog.close();
     }
+    return () => {
+      if (dialog.open) dialog.close();
+      document.documentElement.style.overflow = "";
+    };
   }, [open]);
 
   // Khi hộp đóng (nút, Esc, bấm nền): mở khoá cuộn và trả focus.

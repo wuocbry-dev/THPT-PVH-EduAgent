@@ -3,7 +3,7 @@
 import { KeyRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Input, PasswordInput } from "@/shared/ui";
 import { login } from "../api/auth-api";
 import { afterLoginPath } from "../config";
@@ -15,6 +15,16 @@ export function LoginForm() {
   const next = useSearchParams().get("next");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  // Next giữ trang đã rời ở dạng ẩn (<Activity>, do cacheComponents) kèm trạng thái: khi trang bị ẩn thì bỏ trạng thái
+  // "đang gửi", thông báo cũ và xoá ô nhập (có mật khẩu), để lần quay lại form dùng được ngay và không lộ dữ liệu cũ.
+  useLayoutEffect(
+    () => () => {
+      setPending(false);
+      setError(null);
+    },
+    [],
+  );
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -33,7 +43,7 @@ export function LoginForm() {
 
   return (
     <div className="space-y-5">
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form ref={(form) => () => form?.reset()} onSubmit={onSubmit} className="space-y-4">
         <label className="block space-y-1.5 text-sm font-medium">
           <span>Email hoặc mã học sinh/giáo viên</span>
           <Input name="identifier" type="text" autoComplete="username" autoCapitalize="none" maxLength={150} required />

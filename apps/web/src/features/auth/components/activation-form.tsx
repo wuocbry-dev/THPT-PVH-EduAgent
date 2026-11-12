@@ -3,7 +3,7 @@
 import { Check } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useState, type FormEvent } from "react";
 import { Alert, Button, cn, Input } from "@/shared/ui";
 import { activateAccount } from "../api/auth-api";
 import { afterLoginPath, LOGIN_PATH } from "../config";
@@ -20,6 +20,19 @@ export function ActivationForm() {
   const [activationCode, setActivationCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  // Next giữ trang đã rời ở dạng ẩn (<Activity>, do cacheComponents) kèm trạng thái: khi trang bị ẩn thì bỏ trạng thái
+  // "đang gửi", thông báo cũ và xoá ô nhập (có mật khẩu), để lần quay lại form dùng được ngay và không lộ dữ liệu cũ.
+  useLayoutEffect(
+    () => () => {
+      setPending(false);
+      setError(null);
+      setStep(0);
+      setIdentifier("");
+      setActivationCode("");
+    },
+    [],
+  );
 
   function onCodes(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

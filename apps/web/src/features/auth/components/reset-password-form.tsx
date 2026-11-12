@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useState, type FormEvent } from "react";
 import { Alert, Button, buttonStyles } from "@/shared/ui";
 import { resetPassword } from "../api/auth-api";
 import { LOGIN_PATH } from "../config";
@@ -14,6 +14,17 @@ export function ResetPasswordForm() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  // Next giữ trang đã rời ở dạng ẩn (<Activity>, do cacheComponents) kèm trạng thái: khi trang bị ẩn thì bỏ trạng thái
+  // "đang gửi", thông báo cũ và xoá ô nhập (có mật khẩu), để lần quay lại form dùng được ngay và không lộ dữ liệu cũ.
+  useLayoutEffect(
+    () => () => {
+      setPending(false);
+      setError(null);
+      setDone(false);
+    },
+    [],
+  );
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -50,7 +61,7 @@ export function ResetPasswordForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form ref={(form) => () => form?.reset()} onSubmit={onSubmit} className="space-y-4">
       <NewPasswordFields />
       {error && <Alert tone="danger">{error}</Alert>}
       <Button type="submit" full loading={pending}>
