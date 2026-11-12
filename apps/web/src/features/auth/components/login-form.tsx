@@ -12,7 +12,10 @@ const linkClass = "rounded-xl font-medium text-primary underline-offset-2 hover:
 
 export function LoginForm() {
   const router = useRouter();
-  const next = useSearchParams().get("next");
+  const params = useSearchParams();
+  const next = params.get("next");
+  // Bị đưa về đây vì phiên đã hết hạn (api-client): báo rõ lý do, đăng nhập lại thì về đúng trang đang dở.
+  const expired = params.get("het-han") === "1";
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -43,6 +46,7 @@ export function LoginForm() {
 
   return (
     <div className="space-y-5">
+      {expired && !error && <Alert tone="warning">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.</Alert>}
       <form ref={(form) => () => form?.reset()} onSubmit={onSubmit} className="space-y-4">
         <label className="block space-y-1.5 text-sm font-medium">
           <span>Email hoặc mã học sinh/giáo viên</span>

@@ -7,6 +7,7 @@ import { PortalDot } from "./portal-dot";
 import { PortalFrame } from "./portal-frame";
 import { PortalNav } from "./portal-nav";
 import { PortalSwitcher } from "./portal-switcher";
+import { SessionWatch } from "./session-watch";
 import { UserAvatarLink, UserMenu } from "./user-menu";
 
 // Khung dùng chung của mọi cổng: thanh bên dính gồm tên trường + tên cổng ở trên, menu cuộn riêng ở giữa, người dùng +
@@ -60,6 +61,7 @@ export function PortalShell({ portal, children }: { portal: Portal; children: Re
         </>
       }
     >
+      <SessionWatch />
       {children}
     </PortalFrame>
   );

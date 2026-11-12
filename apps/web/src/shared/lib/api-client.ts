@@ -28,26 +28,66 @@ export async function parseResponse<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-// Gọi API từ trình duyệt. Access token hết hạn (401) thì refresh một lần rồi thử lại;
-// refresh không được thì báo lỗi (lần điều hướng sau proxy sẽ đưa về /dang-nhap).
+// Các đường xác thực tự xử lý 401 (sai mật khẩu, mã kích hoạt…): không refresh, không coi là hết phiên.
+const AUTH_ENTRY = ["/auth/login", "/auth/refresh", "/auth/logout", "/auth/activate", "/auth/forgot-password", "/auth/reset-password"];
+const isAuthEntry = (path: string) => AUTH_ENTRY.some((p) => path.startsWith(p));
+const EXPIRED_MESSAGE = "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại";
+// Trùng LOGIN_PATH ở features/auth/config (shared không nhập từ feature).
+const LOGIN_PATH = "/dang-nhap";
+const PORTAL_PREFIXES = ["/admin", "/bgh", "/bien-tap", "/thu-thu", "/giao-vien", "/hoc-sinh"];
+
+// Phiên đã hết hẳn (refresh bị từ chối): từ đó không gửi thêm request nào (trang tự làm mới như Sao lưu, Giám sát không
+// gọi API lặp lại 401 mãi làm đầy log máy chủ). Đăng nhập/kích hoạt thành công thì bỏ cờ.
+let sessionExpired = false;
+
+export function isSessionExpired(): boolean {
+  return sessionExpired;
+}
+
+// Đang ở trong cổng thì tải lại toàn trang tới /dang-nhap (bỏ hết dữ liệu và trang ẩn của phiên cũ, như đăng xuất);
+// trang công khai chỉ dừng gọi API, không đẩy người xem ra trang đăng nhập.
+function expireSession(): void {
+  if (sessionExpired) return;
+  sessionExpired = true;
+  const { pathname, search } = window.location;
+  if (!PORTAL_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return;
+  const url = new URL(LOGIN_PATH, window.location.origin);
+  url.searchParams.set("next", pathname + search);
+  url.searchParams.set("het-han", "1");
+  window.location.replace(url);
+}
+
+// Gọi API từ trình duyệt. Access token hết hạn (401) thì refresh một lần rồi thử lại. Refresh bị từ chối (401) nghĩa là
+// phiên đã hết: dừng mọi request và đưa về trang đăng nhập. Lỗi mạng/máy chủ khi refresh thì chỉ báo lỗi, không đăng xuất.
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const browser = typeof window !== "undefined";
+  const entry = isAuthEntry(path);
+  if (browser && sessionExpired && !entry) throw new ApiError(401, EXPIRED_MESSAGE);
   let res = await apiFetch(path, init);
-  if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
-    if (!(await refreshSession())) {
-      throw new ApiError(401, "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại");
+  if (res.status === 401 && browser && !entry) {
+    const refreshed = await refreshSession();
+    if (refreshed === "expired") {
+      expireSession();
+      throw new ApiError(401, EXPIRED_MESSAGE);
     }
+    if (refreshed === "error") throw new ApiError(503, "Không kết nối được máy chủ, vui lòng thử lại");
     res = await apiFetch(path, init);
+    if (res.status === 401) {
+      expireSession();
+      throw new ApiError(401, EXPIRED_MESSAGE);
+    }
   }
+  if (browser && entry && res.ok && (path.startsWith("/auth/login") || path.startsWith("/auth/activate"))) sessionExpired = false;
   return parseResponse<T>(res);
 }
 
 // Gộp các lần refresh đồng thời: refresh token chỉ dùng được một lần.
-let refreshing: Promise<boolean> | null = null;
+let refreshing: Promise<"ok" | "expired" | "error"> | null = null;
 
-function refreshSession(): Promise<boolean> {
+function refreshSession(): Promise<"ok" | "expired" | "error"> {
   refreshing ??= apiFetch("/auth/refresh", { method: "POST" })
-    .then((res) => res.ok)
-    .catch(() => false)
+    .then((res) => (res.ok ? "ok" : res.status === 401 ? "expired" : "error") as "ok" | "expired" | "error")
+    .catch(() => "error" as const)
     .finally(() => {
       refreshing = null;
     });

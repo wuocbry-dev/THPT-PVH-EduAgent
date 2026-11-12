@@ -20,6 +20,8 @@ export async function authProxy(request: NextRequest) {
     if (!setCookies) {
       const loginUrl = new URL(LOGIN_PATH, request.url);
       loginUrl.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
+      // Có refresh token mà bị từ chối: phiên vừa hết hạn, trang đăng nhập báo rõ lý do.
+      if (refreshToken) loginUrl.searchParams.set("het-han", "1");
       const response = NextResponse.redirect(loginUrl);
       response.cookies.delete(REFRESH_COOKIE);
       return response;
