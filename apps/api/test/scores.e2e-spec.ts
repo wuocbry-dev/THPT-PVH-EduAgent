@@ -148,8 +148,8 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
       where: {
         OR: [
           { userId: { in: userIds } },
-          { targetType: 'assessment', targetId: { in: aIds.map(String) } },
-          { targetType: 'user', targetId: { in: userIds.map(String) } },
+          { targetType: 'assessment', targetId: { in: aIds.map((id) => BigInt(id)) } },
+          { targetType: 'user', targetId: { in: userIds.map((id) => BigInt(id)) } },
         ],
       },
     });
@@ -374,8 +374,7 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
     let gk: AssessmentDto;
 
     it('BGH tạo đợt giữa kỳ cho khối: mặc định mọi lớp của khối, hoặc các lớp chọn; mã tự đặt trùng bị 409', async () => {
-      // Hạn nhập riêng ở tương lai: không phụ thuộc hạn chung của học kỳ trong CSDL dev (dữ liệu demo có thể đã qua hạn).
-      const body = { type: 'GIUA_KY', semesterId: sem1.id, subjectId: subjectA, gradeLevel: 12, testDate: sem1.start, entryDeadline: '2099-12-31T23:59:00+07:00' };
+      const body = { type: 'GIUA_KY', semesterId: sem1.id, subjectId: subjectA, gradeLevel: 12, testDate: sem1.start };
       gk = track((await principal.post('/scores/assessments').send(body).expect(201)).body);
       const grade12 = await prisma.schoolClass.findMany({ where: { schoolYearId: yearId, grade: { level: 12 } } });
       expect(gk.classes.map((c) => c.classId).sort()).toEqual(grade12.map((c) => c.id.toString()).sort());
@@ -433,7 +432,7 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
   describe('nhật ký và giới hạn', () => {
     it('audit_logs có assessment.* và score.* nhưng không chứa giá trị điểm', async () => {
       const logs = await prisma.auditLog.findMany({
-        where: { OR: [{ action: { startsWith: 'score.' } }, { action: { startsWith: 'assessment.' } }], targetId: { in: [...assessmentIds, ...userIds.map(String)] } },
+        where: { OR: [{ action: { startsWith: 'score.' } }, { action: { startsWith: 'assessment.' } }], targetId: { in: [...assessmentIds, ...userIds].map((id) => BigInt(id)) } },
       });
       const actions = new Set(logs.map((l) => l.action));
       for (const a of ['assessment.create', 'assessment.update', 'assessment.delete', 'assessment.publish', 'score.save', 'score.import_preview', 'score.import', 'score.exempt']) {
