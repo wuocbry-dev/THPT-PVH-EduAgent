@@ -1,11 +1,25 @@
 import { z } from 'zod';
+import { ACCESS_MODES, LOG_LEVELS } from '../common/logging/log-format.js';
 
 // Biến để trống trong .env (vd. `ANTHROPIC_API_KEY=`) được coi như chưa đặt.
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 
+// Log khi chạy dev (chỉ áp dụng khi NODE_ENV khác production; production giữ log JSON). Tách riêng để main.ts đọc được
+// trước khi tạo ứng dụng (logger phải có từ lúc khởi động).
+export const logEnvSchema = z.object({
+  // Mức log: error < warn < log < debug. ERROR luôn in.
+  LOG_LEVEL: z.preprocess((v) => (v === '' ? undefined : v), z.enum(LOG_LEVELS).default('log')),
+  // Nhật ký truy cập: all = mọi request; problems = chỉ 4xx/5xx và request chậm; off = tắt.
+  LOG_ACCESS: z.preprocess((v) => (v === '' ? undefined : v), z.enum(ACCESS_MODES).default('all')),
+  // Request chậm hơn ngưỡng này (ms) được in kèm nhãn SLOW ở mức WARN.
+  LOG_SLOW_MS: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().positive().default(1000)),
+});
+export type LogEnv = z.infer<typeof logEnvSchema>;
+
 const envSchema = z
   .object({
+  ...logEnvSchema.shape,
   NODE_ENV: z
     .enum(['development', 'production', 'test'])
     .default('development'),

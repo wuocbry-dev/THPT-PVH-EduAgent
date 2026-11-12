@@ -2,6 +2,7 @@
   "extends": "./tsconfig.build.json",
   "compilerOptions": {
     "outDir": "./dist-dev",
-    "tsBuildInfoFile": "./dist-dev/.tsbuildinfo"
+    "tsBuildInfoFile": "./dist-dev/.tsbuildinfo",
+    "preserveWatchOutput": true
   }
 }
