@@ -17,8 +17,9 @@ export function changePassword(body: ChangePasswordRequest) {
   return api<void>("/auth/change-password", { method: "POST", body: JSON.stringify(body) });
 }
 
-export function forgotPassword(email: string) {
-  return api<{ message: string }>("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
+// Nhận email hoặc mã đăng nhập. studentHint = đã nhập mã (không phải email): luôn hiện hướng dẫn cho học sinh.
+export function forgotPassword(identifier: string) {
+  return api<{ message: string; studentHint: boolean }>("/auth/forgot-password", { method: "POST", body: JSON.stringify({ identifier }) });
 }
 
 export function resetPassword(body: ResetPasswordRequest) {

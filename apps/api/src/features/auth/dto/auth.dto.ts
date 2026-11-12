@@ -42,7 +42,11 @@ export const activateSchema = z.object({
 });
 export type ActivateInput = z.infer<typeof activateSchema>;
 
-export const forgotPasswordSchema = z.object({ email });
+// Bước 32: nhận email hoặc mã đăng nhập (`identifier`); `email` giữ để tương thích client cũ.
+export const forgotPasswordSchema = z
+  .object({ identifier: identifier.optional(), email: identifier.optional() })
+  .refine((v) => v.identifier || v.email, { message: 'Nhập email hoặc mã đăng nhập', path: ['identifier'] })
+  .transform((v) => ({ identifier: (v.identifier ?? v.email)! }));
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 
 export const resetPasswordSchema = z.object({

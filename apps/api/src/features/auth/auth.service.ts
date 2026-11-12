@@ -11,7 +11,11 @@ import type { AuthMeDto } from '@pvh/shared';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Env } from '../../config/env.validation.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { MailService } from '../../infrastructure/mail/mail.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
+import { sanitizeErrorMessage } from '../monitoring/monitoring-rules.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { TelegramBotService } from '../telegram/telegram-bot.service.js';
 import { ActivationService } from '../activation/activation.service.js';
 import { normalizeLoginId, UsersService } from '../users/users.service.js';
 import type {
@@ -23,7 +27,9 @@ import type {
 import { deviceOf } from '../../common/utils/device.js';
 import { LoginRateLimiter } from './login-rate-limiter.js';
 import { hashPassword, verifyPassword } from './password.js';
+import { resetEmail, resetTelegramText } from './reset-message.js';
 import {
+  RESET_TOKEN_TTL_SECONDS,
   TokenService,
   type ClientMeta,
   type TokenPair,
@@ -41,6 +47,10 @@ export const ACTIVATE_IP_MAX_FAILURES = 20;
 const ACTIVATE_IP_WINDOW_SEC = 10 * 60;
 export const ACTIVATE_ID_MAX_FAILURES = 5;
 const ACTIVATE_ID_WINDOW_SEC = 15 * 60;
+// Quên mật khẩu (bước 32): 3 lần/giờ mỗi email hoặc mã, 10 lần/giờ mỗi IP.
+export const FORGOT_ID_MAX = 3;
+export const FORGOT_IP_MAX = 10;
+const FORGOT_WINDOW_SEC = 60 * 60;
 
 // F10 – đăng nhập, refresh, đăng xuất, đổi/quên mật khẩu.
 @Injectable()
@@ -55,6 +65,9 @@ export class AuthService {
     private readonly config: ConfigService<Env, true>,
     private readonly activation: ActivationService,
     private readonly limits: RateLimitService,
+    private readonly mail: MailService,
+    private readonly settings: SettingsService,
+    private readonly telegram: TelegramBotService,
   ) {}
 
   async login(input: LoginInput, meta: ClientMeta): Promise<AuthResult> {
@@ -221,26 +234,58 @@ export class AuthService {
     return this.tokens.issue(user.id, meta);
   }
 
-  // Luôn trả cùng một kết quả để không lộ email nào có trong hệ thống.
-  // Chưa có dịch vụ email: tạm in link đặt lại ra log.
-  async forgotPassword(email: string, meta: ClientMeta): Promise<void> {
-    const cred = await this.users.findCredentials({ email });
-    if (!cred?.active) return;
+  // Quên mật khẩu (bước 32). Nhận email hoặc mã đăng nhập; luôn cùng một phản hồi (controller) để không lộ tài khoản nào
+  // tồn tại. Email → tài khoản có email đó; mã → CHỈ tra mã giáo viên (không bao giờ tra bảng học sinh: học sinh được hướng
+  // dẫn nhờ giáo viên chủ nhiệm cấp lại mã kích hoạt). Gửi link qua email (MailService) và thêm Telegram nếu đã liên kết.
+  // Giới hạn 3 lần/giờ mỗi email hoặc mã, 10 lần/giờ mỗi IP (đếm cả khi tài khoản không tồn tại). Không ghi link/token ra log.
+  async forgotPassword(identifier: string, meta: ClientMeta): Promise<void> {
+    const id = normalizeLoginId(identifier);
+    const subject = 'email' in id ? id.email : id.code;
+    const [byId, byIp] = await Promise.all([
+      this.limits.increment('forgot-id', subject, FORGOT_WINDOW_SEC),
+      this.limits.increment('forgot-ip', meta.ip ?? 'unknown', FORGOT_WINDOW_SEC),
+    ]);
+    if (byId.count > FORGOT_ID_MAX || byIp.count > FORGOT_IP_MAX) {
+      throw new HttpException(
+        `Bạn đã yêu cầu đặt lại mật khẩu quá nhiều lần. Thử lại sau ${Math.ceil(Math.max(byId.retryAfterSec, byIp.retryAfterSec) / 60)} phút.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const account = 'email' in id ? await this.users.findForReset(id.email) : await this.users.findTeacherForReset(id.code);
+    if (!account?.active || (!account.email && !account.telegramChatId)) return;
+    const cred = await this.users.findCredentials({ id: account.id });
+    if (!cred) return;
 
     const token = await this.tokens.signReset(cred.id, cred.passwordHash);
-    const url = new URL(
-      '/dat-lai-mat-khau',
-      this.config.get('WEB_ORIGIN', { infer: true }),
-    );
+    const url = new URL('/dat-lai-mat-khau', this.config.get('WEB_ORIGIN', { infer: true }));
     url.searchParams.set('token', token);
-    this.logger.log(
-      `Link đặt lại mật khẩu cho ${email} (hạn 30 phút): ${url.toString()}`,
-    );
+    const schoolName = await this.settings.effective('school.name');
+    const minutes = Math.round(RESET_TOKEN_TTL_SECONDS / 60);
+    const via: string[] = [];
+    if (account.email) {
+      try {
+        await this.mail.send(resetEmail({ to: account.email, fullName: account.fullName, schoolName, url: url.toString(), minutes }));
+        via.push('email');
+      } catch (err) {
+        // Lỗi SMTP có thể kèm nội dung thư: chỉ ghi loại lỗi đã làm sạch, không ghi link.
+        this.logger.error(`Không gửi được email đặt lại mật khẩu cho tài khoản ${account.id}: ${sanitizeErrorMessage(String(err))}`);
+      }
+    }
+    if (account.telegramChatId) {
+      try {
+        await this.telegram.sendText(account.telegramChatId, resetTelegramText({ schoolName, url: url.toString(), minutes }));
+        via.push('telegram');
+      } catch (err) {
+        this.logger.error(`Không gửi được tin Telegram đặt lại mật khẩu cho tài khoản ${account.id}: ${sanitizeErrorMessage(String(err))}`);
+      }
+    }
     await this.audit.record({
       userId: cred.id,
       channel: 'web',
       action: 'auth.forgot_password',
-      ok: true,
+      params: { via },
+      ok: via.length > 0,
       ip: meta.ip,
     });
   }

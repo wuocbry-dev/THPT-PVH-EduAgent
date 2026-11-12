@@ -53,6 +53,23 @@ export class UsersService {
   }
 
   // Chỉ dùng cho xác thực: trả kèm password_hash, không bao giờ đưa ra API.
+  // Bước 32 (quên mật khẩu bằng mã): chỉ tra mã GIÁO VIÊN, không bao giờ tra bảng học sinh.
+  async findTeacherForReset(code: string): Promise<{ id: string; email: string | null; fullName: string; telegramChatId: string | null; active: boolean } | null> {
+    const user = await this.prisma.user.findFirst({
+      where: { teacherProfile: { teacherCode: code } },
+      select: { id: true, email: true, fullName: true, telegramChatId: true, status: true },
+    });
+    return user ? { id: user.id.toString(), email: user.email, fullName: user.fullName, telegramChatId: user.telegramChatId, active: user.status === 'ACTIVE' } : null;
+  }
+
+  async findForReset(email: string): Promise<{ id: string; email: string | null; fullName: string; telegramChatId: string | null; active: boolean } | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, email: true, fullName: true, telegramChatId: true, status: true },
+    });
+    return user ? { id: user.id.toString(), email: user.email, fullName: user.fullName, telegramChatId: user.telegramChatId, active: user.status === 'ACTIVE' } : null;
+  }
+
   async findCredentials(
     where: { email: string } | { code: string } | { id: string },
   ): Promise<UserCredentials | null> {

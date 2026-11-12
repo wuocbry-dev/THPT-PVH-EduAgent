@@ -140,9 +140,14 @@ export class AuthController {
     body: ForgotPasswordInput,
     @Req() req: Request,
   ) {
-    await this.auth.forgotPassword(body.email, clientMeta(req));
+    await this.auth.forgotPassword(body.identifier, clientMeta(req));
+    // Cùng một phản hồi dù tài khoản có hay không. Nhập mã (không phải email) thì luôn kèm hướng dẫn cho học sinh.
+    const byCode = !body.identifier.includes('@');
     return {
-      message: 'Nếu email có trong hệ thống, link đặt lại mật khẩu đã được gửi',
+      message: byCode
+        ? 'Nếu đây là mã giáo viên có email hoặc đã liên kết Telegram, link đặt lại mật khẩu (hạn 30 phút) đã được gửi tới đó.'
+        : 'Nếu email có trong hệ thống, link đặt lại mật khẩu (hạn 30 phút) đã được gửi tới email đó.',
+      studentHint: byCode,
     };
   }
 

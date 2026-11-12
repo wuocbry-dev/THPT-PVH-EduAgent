@@ -7,7 +7,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
-const RESET_TOKEN_TTL_SECONDS = 30 * 60;
+export const RESET_TOKEN_TTL_SECONDS = 30 * 60;
 const REUSE_GRACE_MS = 10_000;
 
 type TokenType = 'access' | 'reset';

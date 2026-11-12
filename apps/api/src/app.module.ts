@@ -33,6 +33,7 @@ import { DatabaseModule } from './infrastructure/database/database.module.js';
 import { NotificationsModule } from './features/notifications/notifications.module.js';
 import { QueueModule } from './infrastructure/queue/queue.module.js';
 import { StorageModule } from './infrastructure/storage/storage.module.js';
+import { MailModule } from './infrastructure/mail/mail.module.js';
 import { RateLimitModule } from './infrastructure/rate-limit/rate-limit.module.js';
 import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.js';
 
@@ -42,6 +43,7 @@ import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.
     DatabaseModule,
     RevalidateModule,
     StorageModule,
+    MailModule,
     QueueModule,
     NotificationsModule,
     AuditLogModule,

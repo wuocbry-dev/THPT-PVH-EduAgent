@@ -18,18 +18,24 @@ export function BackToLogin() {
   );
 }
 
+const STUDENT_HINT =
+  "Học sinh không có email: liên hệ giáo viên chủ nhiệm để được cấp lại mã kích hoạt, sau đó vào trang Kích hoạt tài khoản để đặt mật khẩu mới.";
+
 export function ForgotPasswordForm() {
   const [message, setMessage] = useState<string | null>(null);
+  const [studentHint, setStudentHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const email = String(new FormData(e.currentTarget).get("email"));
+    const identifier = String(new FormData(e.currentTarget).get("identifier")).trim();
     setPending(true);
     setError(null);
     try {
-      setMessage((await forgotPassword(email)).message);
+      const res = await forgotPassword(identifier);
+      setStudentHint(res.studentHint);
+      setMessage(res.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -40,7 +46,15 @@ export function ForgotPasswordForm() {
   if (message) {
     return (
       <div className="space-y-4">
-        <Alert tone="success">{message}. Link có hiệu lực trong 30 phút.</Alert>
+        <Alert tone="success">{message} Không thấy thư thì xem cả mục Thư rác.</Alert>
+        {studentHint && (
+          <Alert tone="info" title="Nếu bạn là học sinh">
+            {STUDENT_HINT}{" "}
+            <Link href="/kich-hoat" className="font-medium text-primary underline">
+              Kích hoạt tài khoản
+            </Link>
+          </Alert>
+        )}
         <BackToLogin />
       </div>
     );
@@ -48,11 +62,12 @@ export function ForgotPasswordForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <Alert tone="info">Học sinh đăng nhập bằng mã học sinh (không có email): hãy liên hệ giáo viên chủ nhiệm để được cấp lại mã kích hoạt.</Alert>
+      <p className="text-sm text-muted">Nhập email hoặc mã giáo viên. Link đặt lại mật khẩu được gửi qua email (và Telegram nếu bạn đã liên kết).</p>
       <label className="block space-y-1.5 text-sm font-medium">
-        <span>Email đăng nhập</span>
-        <Input name="email" type="email" autoComplete="username" required />
+        <span>Email hoặc mã đăng nhập</span>
+        <Input name="identifier" autoComplete="username" required maxLength={150} />
       </label>
+      <Alert tone="info">{STUDENT_HINT}</Alert>
       {error && <Alert tone="danger">{error}</Alert>}
       <Button type="submit" full loading={pending}>
         Gửi link đặt lại mật khẩu
