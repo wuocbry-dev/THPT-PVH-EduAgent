@@ -115,6 +115,9 @@ model User {
   resolvedAlerts SystemAlert[] @relation("SystemAlertResolver")
   backups        Backup[]
 
+  transfersAbout     ClassTransfer[] @relation("ClassTransferStudent")
+  transfersPerformed ClassTransfer[] @relation("ClassTransferActor")
+
   @@map("users")
 }
 
@@ -476,6 +479,7 @@ model SchoolYear {
   semesters           Semester[]
   classes             SchoolClass[]
   enrollments         ClassEnrollment[]
+  classTransfers      ClassTransfer[]
   periodQuotas        SubjectPeriodQuota[]
   teachingAssignments TeachingAssignment[]
 
@@ -569,6 +573,8 @@ model SchoolClass {
   schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id])
   homeroomTeacher     User?                @relation("ClassHomeroom", fields: [homeroomTeacherId], references: [id], onDelete: SetNull)
   enrollments         ClassEnrollment[]
+  transfersOut        ClassTransfer[] @relation("ClassTransferFrom")
+  transfersIn         ClassTransfer[] @relation("ClassTransferTo")
   periodQuotas        ClassPeriodQuota[]
   teachingAssignments TeachingAssignment[]
 
@@ -620,18 +626,56 @@ model StudentProfile {
 
 // Một học sinh chỉ thuộc một lớp trong một năm học (unique student_id + school_year_id).
 model ClassEnrollment {
-  id           BigInt @id @default(autoincrement())
-  studentId    BigInt @map("student_id")
-  classId      BigInt @map("class_id")
-  schoolYearId BigInt @map("school_year_id")
+  id           BigInt           @id @default(autoincrement())
+  studentId    BigInt           @map("student_id")
+  classId      BigInt           @map("class_id")
+  schoolYearId BigInt           @map("school_year_id")
+  // Trạng thái trong lớp, tách khỏi trạng thái tài khoản (bước 33): nghỉ học vẫn giữ lịch sử trong lớp.
+  status       EnrollmentStatus @default(STUDYING)
+  leftAt       DateTime?        @map("left_at") @db.Date
+  note         String?          @db.VarChar(500)
 
   student    User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
   class      SchoolClass @relation(fields: [classId], references: [id])
   schoolYear SchoolYear  @relation(fields: [schoolYearId], references: [id])
 
   @@unique([studentId, schoolYearId])
-  @@index([classId])
+  @@index([classId, status])
   @@map("class_enrollments")
+}
+
+enum EnrollmentStatus {
+  STUDYING
+  // Chuyển sang trường khác.
+  TRANSFERRED_OUT
+  // Nghỉ học (bỏ học, thôi học).
+  DROPPED
+  // Ra trường (bước 35).
+  GRADUATED
+}
+
+// Lịch sử chuyển lớp trong một năm học (bước 33). Điểm vẫn giữ lớp lúc nhập (scores.class_id); sổ điểm đọc theo học sinh.
+model ClassTransfer {
+  id            BigInt   @id @default(autoincrement())
+  studentId     BigInt   @map("student_id")
+  schoolYearId  BigInt   @map("school_year_id")
+  fromClassId   BigInt   @map("from_class_id")
+  toClassId     BigInt   @map("to_class_id")
+  effectiveDate DateTime @map("effective_date") @db.Date
+  reason        String?  @db.VarChar(500)
+  performedBy   BigInt?  @map("performed_by")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  student    User        @relation("ClassTransferStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  schoolYear SchoolYear  @relation(fields: [schoolYearId], references: [id])
+  fromClass  SchoolClass @relation("ClassTransferFrom", fields: [fromClassId], references: [id])
+  toClass    SchoolClass @relation("ClassTransferTo", fields: [toClassId], references: [id])
+  actor      User?       @relation("ClassTransferActor", fields: [performedBy], references: [id], onDelete: SetNull)
+
+  @@index([studentId, schoolYearId])
+  @@index([fromClassId])
+  @@index([toClassId])
+  @@map("class_transfers")
 }
 
 // Mã kích hoạt dùng một lần: chỉ lưu HMAC của mã; cấp mã mới thì mã cũ bị thu hồi.
