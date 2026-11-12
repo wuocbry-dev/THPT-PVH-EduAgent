@@ -1,7 +1,7 @@
 // Trung tâm giám sát hệ thống (bước 26): kiểm tra sức khoẻ định kỳ, nhật ký lỗi, cảnh báo, bảo vệ tài khoản.
 import type { QueueStatusDto } from './admin.js';
 
-export const MONITOR_SERVICES = ['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude'] as const;
+export const MONITOR_SERVICES = ['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude', 'backup'] as const;
 export type MonitorService = (typeof MONITOR_SERVICES)[number];
 
 export const MONITOR_SERVICE_NAMES: Record<MonitorService, string> = {
@@ -12,6 +12,7 @@ export const MONITOR_SERVICE_NAMES: Record<MonitorService, string> = {
   r2_private: 'Kho tài liệu (riêng tư)',
   telegram: 'Bot Telegram',
   claude: 'Claude API (chỉ kiểm cấu hình)',
+  backup: 'Sao lưu cơ sở dữ liệu',
 };
 
 // OFF = dịch vụ không dùng/chưa cấu hình (vd. bot Telegram tắt): không báo động.
@@ -68,6 +69,7 @@ export const ALERT_KINDS = [
   'agent_abuse',
   'agent_quota',
   'agent_switch',
+  'backup',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 export const ALERT_KIND_NAMES: Record<AlertKind, string> = {
@@ -82,6 +84,7 @@ export const ALERT_KIND_NAMES: Record<AlertKind, string> = {
   agent_abuse: 'Nghi lạm dụng Trợ lý AI',
   agent_quota: 'Trợ lý AI chạm hạn mức',
   agent_switch: 'Đổi công tắc Trợ lý AI',
+  backup: 'Sao lưu cơ sở dữ liệu',
 };
 
 export interface SystemAlertDto {
@@ -220,4 +223,46 @@ export interface AgentStatsDto {
   };
   switches: Record<AgentSwitchKey, boolean>;
   alerts: SystemAlertDto[];
+}
+
+// ───────────── Sao lưu CSDL (bước 32) ─────────────
+
+export const BACKUP_STATUSES = ['RUNNING', 'SUCCESS', 'FAILED'] as const;
+export type BackupStatus = (typeof BACKUP_STATUSES)[number];
+export const BACKUP_STATUS_NAMES: Record<BackupStatus, string> = {
+  RUNNING: 'Đang sao lưu',
+  SUCCESS: 'Thành công',
+  FAILED: 'Lỗi',
+};
+// Giữ 7 bản gần nhất theo ngày + 4 bản Chủ nhật gần nhất (giờ Việt Nam); bản cũ hơn bị xoá khỏi kho.
+export const BACKUP_KEEP_DAILY = 7;
+export const BACKUP_KEEP_WEEKLY = 4;
+// Bản thành công gần nhất cũ hơn ngần này giờ thì dịch vụ "Sao lưu" chuyển sang Ngừng và mở cảnh báo.
+export const BACKUP_STALE_HOURS = 26;
+
+export interface BackupDto {
+  id: string;
+  status: BackupStatus;
+  trigger: 'schedule' | 'manual';
+  triggeredByName: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  sizeBytes: number | null;
+  error: string | null;
+  deleted: boolean; // đã xoá khỏi kho theo quy tắc giữ bản
+}
+
+export interface BackupOverviewDto {
+  enabled: boolean; // BACKUP_ENABLED
+  time: string; // backup.time (HH:mm, giờ Việt Nam)
+  storage: 'local' | 'r2';
+  lastSuccessAt: string | null;
+  stale: boolean;
+  items: BackupDto[];
+}
+
+export interface BackupDownloadDto {
+  url: string; // URL ký sẵn hết hạn sau 5 phút; không bao giờ ghi vào log/CSDL
+  expiresAt: string;
+  filename: string;
 }

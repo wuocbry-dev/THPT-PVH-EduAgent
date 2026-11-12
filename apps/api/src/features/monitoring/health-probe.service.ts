@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { HEALTH_TIMEOUT_MS, MONITOR_SERVICES, type HealthStatus, type MonitorService } from '@pvh/shared';
+import { BACKUP_STALE_HOURS, HEALTH_TIMEOUT_MS, MONITOR_SERVICES, type HealthStatus, type MonitorService } from '@pvh/shared';
 import type { Env } from '../../config/env.validation.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
@@ -8,6 +8,8 @@ import { RedisService } from '../../infrastructure/queue/redis.service.js';
 import { PrivateStorageService } from '../../infrastructure/storage/private-storage.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { TelegramBotService } from '../telegram/telegram-bot.service.js';
+import { backupIsStale } from '../backup/backup-rules.js';
+import { formatVnTime } from './monitoring-alerts.service.js';
 import { sanitizeErrorMessage, statusFromProbe } from './monitoring-rules.js';
 
 export interface ProbeResult {
@@ -62,6 +64,20 @@ export class HealthProbeService {
         const configured = !!(this.config.get('ANTHROPIC_AUTH_TOKEN', { infer: true }) || this.config.get('ANTHROPIC_API_KEY', { infer: true }));
         if (!configured) return { off: 'Chưa cấu hình khoá, Trợ lý AI đang tắt' };
         return 'Đã cấu hình khoá (không gọi thử để tránh tính phí)';
+      },
+      // Bước 32: chỉ đọc bảng backups. Bản thành công gần nhất quá BACKUP_STALE_HOURS giờ → Ngừng (mở cảnh báo).
+      backup: async () => {
+        if (!this.config.get('BACKUP_ENABLED', { infer: true })) return { off: 'Sao lưu tự động đang tắt (BACKUP_ENABLED=false)' };
+        const last = await this.prisma.backup.findFirst({ where: { status: 'SUCCESS' }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } });
+        if (!last && !(await this.prisma.backup.findFirst({ select: { id: true } }))) {
+          return 'Chưa có bản sao lưu nào; bản đầu tiên chạy theo giờ ở trang Cấu hình';
+        }
+        if (backupIsStale(last?.startedAt ?? null, new Date())) {
+          throw new Error(
+            last ? `Bản thành công gần nhất lúc ${formatVnTime(last.startedAt)}, đã quá ${BACKUP_STALE_HOURS} giờ` : 'Chưa có bản sao lưu nào thành công',
+          );
+        }
+        return `Bản thành công gần nhất lúc ${formatVnTime(last!.startedAt)}`;
       },
     };
     return Promise.all(MONITOR_SERVICES.map((service) => this.measure(service, probes[service])));

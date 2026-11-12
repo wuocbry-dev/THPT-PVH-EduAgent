@@ -44,6 +44,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'cau-hinh', label: 'Cấu hình', permissions: ['system:read'], group: 'Hệ thống' },
       { slug: 'giam-sat-ai', label: 'Trợ lý AI', permissions: ['system:read'], group: 'Hệ thống' },
       { slug: 'nhat-ky', label: 'Nhật ký hoạt động', permissions: ['system:read'], group: 'Hệ thống' },
+      { slug: 'sao-luu', label: 'Sao lưu dữ liệu', permissions: ['system:read'], group: 'Hệ thống' },
       // Cùng trang giám sát với 'giam-sat' nhưng chỉ các thẻ cảnh báo, lỗi máy chủ, hàng đợi job.
       { slug: 'loi-he-thong', label: 'Lỗi và hàng đợi', permissions: ['system:read'], group: 'Hệ thống' },
     ],

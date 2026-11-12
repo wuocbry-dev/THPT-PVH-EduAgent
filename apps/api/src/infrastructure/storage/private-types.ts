@@ -42,4 +42,7 @@ export const privateTypeByMime = (mime: string): PrivateFileType | undefined => 
 // Khoá object trong kho riêng tư: tiền tố riêng + UUID + đuôi, không dùng tên file của người dùng.
 export const newPrivateKey = (type: PrivateFileType): string => `lib-${randomUUID()}.${type.ext}`;
 
+// Bản sao lưu CSDL (bước 32): backup-yyyyMMdd-HHmm[-n].dump.enc, đọc qua route riêng /backups/files/:id.
+export const BACKUP_KEY = /^backup-\d{8}-\d{4}(-\d{1,3})?\.dump\.enc$/;
+
 export const PRIVATE_KEY = new RegExp(`^lib-[0-9a-f-]{36}\\.(${PRIVATE_FILE_TYPES.map((t) => t.ext).join('|')})$`);

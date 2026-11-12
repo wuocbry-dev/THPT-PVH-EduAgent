@@ -52,6 +52,7 @@ export const SETTING_KEYS = [
   'site.hero_media_id',
   'report.daily_time',
   'reminder.hours_before',
+  'backup.time',
   'telegram.review_notify',
   'telegram.admin_alerts',
   'monitor.error_spike',
@@ -133,6 +134,14 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     label: 'Giờ gửi báo cáo ngày',
     description: 'Giờ Việt Nam (HH:mm) bộ lập lịch gửi báo cáo tóm tắt hằng ngày qua Telegram.',
     defaultValue: '07:00',
+    optional: false,
+    input: 'time',
+  },
+  'backup.time': {
+    label: 'Giờ sao lưu cơ sở dữ liệu',
+    description:
+      'Giờ Việt Nam (HH:mm) chạy sao lưu tự động mỗi đêm (cần BACKUP_ENABLED=true trong .env của API). Nên chọn giờ ít người dùng.',
+    defaultValue: '02:00',
     optional: false,
     input: 'time',
   },

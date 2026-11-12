@@ -8,6 +8,8 @@ export interface PresignGetInput {
   // true = tải về (Content-Disposition: attachment), false = đọc/nghe/xem trong trang.
   download: boolean;
   filename: string; // tên gợi ý khi tải về (đã bỏ ký tự lạ), không dùng làm khoá
+  // Driver local: route đọc tệp (thư viện số hay bản sao lưu). R2 không dùng.
+  route?: 'library' | 'backup';
 }
 
 export interface PresignedRead {
@@ -32,6 +34,9 @@ export abstract class PrivateStorageService {
   abstract readHead(key: string, bytes: number): Promise<Buffer | null>;
 
   abstract delete(key: string): Promise<void>;
+
+  // Bước 32: máy chủ tự đưa một tệp lên kho (bản sao lưu), đọc theo luồng nên không nạp cả tệp vào RAM.
+  abstract putFile(key: string, filePath: string, size: number, mimeType: string): Promise<void>;
 
   // Bước 26: kiểm tra kho còn hoạt động (không ghi gì) và đo dung lượng đã dùng (byte).
   abstract ping(): Promise<void>;

@@ -9,7 +9,9 @@ import type { QueueStatusDto } from '@pvh/shared';
 import { Queue, type ConnectionOptions } from 'bullmq';
 import type { Env } from '../../config/env.validation.js';
 import {
+  JOB_BACKUP,
   JOB_DAILY_REPORT,
+  MONITOR_QUEUE,
   JOB_PUBLISH,
   PUBLISH_ATTEMPTS,
   PUBLISH_BACKOFF_MS,
@@ -17,6 +19,7 @@ import {
   publishJobId,
   QUEUE_NAMES,
   REPORT_QUEUE,
+  SCHEDULER_BACKUP,
   SCHEDULER_DAILY_REPORT,
   TIME_ZONE,
   type QueueName,
@@ -121,6 +124,26 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       );
     } catch (err) {
       this.logger.error(`Không đăng ký được lịch báo cáo ngày: ${String(err)}`);
+    }
+  }
+
+  // Bước 32: lịch sao lưu CSDL hằng đêm (hàng đợi monitoring) theo backup.time giờ Việt Nam; tắt thì gỡ lịch.
+  async scheduleBackup(time: string, enabled: boolean): Promise<void> {
+    const queue = this.queues.get(MONITOR_QUEUE);
+    if (!queue) return;
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
+    try {
+      if (!enabled || !match) {
+        await queue.removeJobScheduler(SCHEDULER_BACKUP);
+        return;
+      }
+      await queue.upsertJobScheduler(
+        SCHEDULER_BACKUP,
+        { pattern: `${Number(match[2])} ${Number(match[1])} * * *`, tz: TIME_ZONE },
+        { name: JOB_BACKUP, opts: { removeOnComplete: true, removeOnFail: 50 } },
+      );
+    } catch (err) {
+      this.logger.error(`Không đăng ký được lịch sao lưu: ${String(err)}`);
     }
   }
 

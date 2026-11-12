@@ -16,6 +16,7 @@ const GROUPS: { title: string; description?: string; match: (key: string) => boo
   { title: "Trang chủ công khai", match: (k) => k.startsWith("site.") },
   { title: "Báo cáo và nhắc việc", match: (k) => k.startsWith("report.") || k.startsWith("reminder.") },
   { title: "Telegram", match: (k) => k.startsWith("telegram.") },
+  { title: "Sao lưu dữ liệu", description: "Sao lưu cơ sở dữ liệu tự động mỗi đêm (xem trang Sao lưu dữ liệu).", match: (k) => k.startsWith("backup.") },
   { title: "Ngưỡng giám sát", description: "Khi chạm ngưỡng, quản trị nhận cảnh báo.", match: (k) => k.startsWith("monitor.") },
   { title: "Trợ lý AI", match: (k) => k.startsWith("agent.") },
   { title: "Giảng dạy và điểm", match: () => true },

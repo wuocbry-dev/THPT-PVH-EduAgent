@@ -84,6 +84,8 @@ const envSchema = z
       /^postgres(ql)?:\/\//,
       'Phải có dạng postgresql://user:pass@host:5432/db',
     ),
+  // CSDL riêng của e2e (bước 32), tên phải kết thúc bằng _test; chỉ vitest.config.e2e.ts dùng. API không đọc biến này.
+  DATABASE_URL_TEST: optional(z.string().regex(/^postgres(ql)?:\/\//, 'Phải có dạng postgresql://user:pass@host:5432/ten_test')),
   // Redis cho bộ lập lịch BullMQ (A05, A06, A09). Bỏ trống = tắt bộ lập lịch.
   REDIS_URL: optional(z.string()),
   // Tiền tố khóa BullMQ trong Redis; test dùng tiền tố riêng để không đụng hàng đợi của máy dev.
@@ -107,6 +109,26 @@ const envSchema = z
   // Bước 26: job kiểm tra sức khoẻ mỗi phút, đo dung lượng R2 mỗi giờ, dọn dữ liệu giám sát cũ (cần Redis).
   // e2e đặt false để không ghi dữ liệu giám sát và không gửi cảnh báo; test gọi service tường minh.
   MONITORING_ENABLED: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(true)),
+  // Bước 32: sao lưu CSDL hằng đêm (giờ ở cấu hình backup.time) bằng pg_dump, mã hoá AES-256-GCM rồi đưa lên kho riêng tư.
+  BACKUP_ENABLED: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
+  // Khoá mã hoá bản sao lưu: 32 byte dạng base64 (openssl rand -base64 32). Chỉ để trong .env; MẤT KHOÁ LÀ MẤT BẢN SAO LƯU.
+  BACKUP_ENCRYPTION_KEY: optional(
+    z.string().trim().refine((v) => Buffer.from(v, 'base64').length === 32, 'Phải là 32 byte dạng base64 (openssl rand -base64 32)'),
+  ),
+  // Đường dẫn chương trình pg_dump (cùng phiên bản lớn với PostgreSQL), mặc định tìm trong PATH.
+  PG_DUMP_PATH: z.string().trim().min(1).default('pg_dump'),
+  // Bước 32: email (đặt lại mật khẩu). smtp: gửi thật (production bắt buộc); outbox: dev, ghi ra thư mục MAIL_OUTBOX_DIR;
+  // memory: e2e, chỉ giữ trong bộ nhớ.
+  MAIL_DRIVER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['smtp', 'outbox', 'memory']).default('outbox')),
+  MAIL_HOST: optional(z.string().trim()),
+  MAIL_PORT: z.coerce.number().int().positive().default(587),
+  // true = TLS ngay từ đầu (cổng 465); false = STARTTLS (cổng 587).
+  MAIL_SECURE: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
+  MAIL_USER: optional(z.string().trim()),
+  MAIL_PASSWORD: optional(z.string()),
+  // Người gửi, vd. "Trường THPT Phan Văn Hớn <no-reply@pvh.edu.vn>".
+  MAIL_FROM: optional(z.string().trim()),
+  MAIL_OUTBOX_DIR: z.string().trim().min(1).default('mail-outbox'),
   })
   .superRefine((env, ctx) => {
     if (env.PRIVATE_UPLOAD_DIR === env.UPLOAD_DIR) {
@@ -114,6 +136,14 @@ const envSchema = z
     }
     if (env.R2_PRIVATE_BUCKET && env.R2_PRIVATE_BUCKET === env.R2_BUCKET) {
       ctx.addIssue({ code: 'custom', path: ['R2_PRIVATE_BUCKET'], message: 'Phải là bucket khác R2_BUCKET (bucket công khai)' });
+    }
+    if (env.BACKUP_ENABLED && !env.BACKUP_ENCRYPTION_KEY) {
+      ctx.addIssue({ code: 'custom', path: ['BACKUP_ENCRYPTION_KEY'], message: 'Cần có khi BACKUP_ENABLED=true (openssl rand -base64 32)' });
+    }
+    if (env.MAIL_DRIVER === 'smtp') {
+      for (const key of ['MAIL_HOST', 'MAIL_FROM'] as const) {
+        if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'Cần có khi MAIL_DRIVER=smtp' });
+      }
     }
     if (env.STORAGE_DRIVER !== 'r2') return;
     for (const key of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_PUBLIC_BASE_URL'] as const) {
@@ -146,6 +176,7 @@ export function productionProblems(env: Env): string[] {
   if (env.NODE_ENV !== 'production') return problems;
   if (env.DEV_AUTH) problems.push('DEV_AUTH phải là false (cho phép chọn tài khoản qua header)');
   if (env.THROTTLE_DISABLED) problems.push('THROTTLE_DISABLED phải là false (đang tắt giới hạn tần suất)');
+  if (env.MAIL_DRIVER !== 'smtp') problems.push('MAIL_DRIVER phải là smtp và đủ MAIL_HOST, MAIL_FROM (không thì email đặt lại mật khẩu không tới được người dùng)');
   if (!env.WEB_ORIGIN.startsWith('https://')) problems.push('WEB_ORIGIN phải là địa chỉ https:// (cookie đăng nhập đặt cờ Secure)');
   if (env.STORAGE_DRIVER === 'r2' && !env.R2_PUBLIC_BASE_URL?.startsWith('https://')) {
     problems.push('R2_PUBLIC_BASE_URL phải là địa chỉ https:// (r2.dev chỉ để dev, production dùng tên miền riêng)');

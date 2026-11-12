@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BackupModule } from '../backup/backup.module.js';
 import { AgentActionsModule } from '../agent-actions/agent-actions.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { MonitoringModule } from '../monitoring/monitoring.module.js';
@@ -18,8 +19,9 @@ import { SchedulerService } from './scheduler.service.js';
 // - hàng đợi monitoring (bước 26)  kiểm tra sức khoẻ mỗi phút, đo dung lượng kho mỗi giờ, dọn dữ liệu giám sát mỗi ngày
 // Mọi job thất bại hẳn được ghi vào system_errors (thất bại liên tiếp thì cảnh báo ADMIN).
 // Kết quả ghi vào notifications (bot Telegram gửi cho người đã liên kết) và audit_logs (channel = scheduler).
+// - hàng đợi monitoring, job backup (bước 32)  sao lưu CSDL mỗi đêm theo backup.time (BACKUP_ENABLED)
 @Module({
-  imports: [PostsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule],
+  imports: [PostsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule],
   providers: [
     PublishPostProcessor,
     DeadlineReminderProcessor,

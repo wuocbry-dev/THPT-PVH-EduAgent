@@ -282,4 +282,10 @@ export const ROUTES: Record<string, Access> = {
   'POST /monitoring/jobs/:queue/:jobId/retry': ['setting:manage'],
   'GET /monitoring/security': ['system:read'],
   'DELETE /monitoring/blocked/:limit/:id': ['user:manage'],
+
+  // Sao lưu CSDL (bước 32): xem system:read; sao lưu ngay, tải về (nhập lại mật khẩu) setting:manage. Không có khôi phục.
+  'GET /backups': ['system:read'],
+  'POST /backups': ['setting:manage'],
+  'POST /backups/:id/download': ['setting:manage'],
+  'GET /backups/files/:id': 'public', // chỉ driver local; token HMAC `get` 5 phút, chỉ nhận khoá backup-…
 };

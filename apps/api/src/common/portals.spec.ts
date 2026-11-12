@@ -119,6 +119,7 @@ describe('cổng theo vai trò (@pvh/shared)', () => {
       ['Hệ thống', 'Cấu hình'],
       ['Hệ thống', 'Trợ lý AI'],
       ['Hệ thống', 'Nhật ký hoạt động'],
+      ['Hệ thống', 'Sao lưu dữ liệu'],
       ['Hệ thống', 'Lỗi và hàng đợi'],
     ]);
     // Mỗi nhóm liền một khối (menu hiện tiêu đề khi nhóm đổi, nhóm lặp lại sẽ bị hiện hai lần).

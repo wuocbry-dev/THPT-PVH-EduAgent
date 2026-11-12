@@ -9,6 +9,9 @@ const prod = {
   NODE_ENV: 'production',
   WEB_ORIGIN: 'https://pvh.edu.vn',
   REDIS_URL: 'redis://localhost:6379',
+  MAIL_DRIVER: 'smtp',
+  MAIL_HOST: 'smtp.example.com',
+  MAIL_FROM: 'PVH <no-reply@pvh.edu.vn>',
 };
 
 describe('validateEnv – cấu hình bảo mật', () => {
@@ -83,5 +86,17 @@ describe('validateEnv – lưu trữ ảnh/video (bước 11)', () => {
     expect(() => validateEnv({ ...base, PRIVATE_UPLOAD_DIR: 'uploads' })).toThrow(/PRIVATE_UPLOAD_DIR/);
     expect(validateEnv(base).PRIVATE_UPLOAD_DIR).toBe('uploads-private');
   });
-});
 
+  it('bước 32: production bắt buộc SMTP; MAIL_DRIVER=smtp cần MAIL_HOST, MAIL_FROM; dev mặc định outbox', () => {
+    expect(validateEnv(base).MAIL_DRIVER).toBe('outbox');
+    expect(() => validateEnv({ ...prod, MAIL_DRIVER: 'outbox' })).toThrow(/MAIL_DRIVER/);
+    expect(() => validateEnv({ ...prod, MAIL_HOST: '' })).toThrow(/MAIL_HOST/);
+    expect(() => validateEnv({ ...base, MAIL_DRIVER: 'smtp', MAIL_HOST: 'h' })).toThrow(/MAIL_FROM/);
+  });
+
+  it('bước 32: bật sao lưu thì bắt buộc khoá mã hoá 32 byte base64', () => {
+    expect(() => validateEnv({ ...base, BACKUP_ENABLED: 'true' })).toThrow(/BACKUP_ENCRYPTION_KEY/);
+    expect(() => validateEnv({ ...base, BACKUP_ENABLED: 'true', BACKUP_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/32 byte/);
+    expect(validateEnv({ ...base, BACKUP_ENABLED: 'true', BACKUP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') }).BACKUP_ENABLED).toBe(true);
+  });
+});

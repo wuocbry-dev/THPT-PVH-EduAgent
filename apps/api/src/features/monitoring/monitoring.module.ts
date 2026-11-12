@@ -36,6 +36,6 @@ import { SystemErrorsService } from './system-errors.service.js';
     AgentStatsService,
     { provide: ERROR_SINK, useExisting: SystemErrorsService },
   ],
-  exports: [MonitoringService, SystemErrorsService, ERROR_SINK],
+  exports: [MonitoringService, SystemErrorsService, MonitoringAlertsService, ERROR_SINK],
 })
 export class MonitoringModule {}

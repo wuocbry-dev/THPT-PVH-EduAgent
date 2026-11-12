@@ -16,6 +16,7 @@ import {
   DEADLINE_SCAN_CRON,
   JOB_DEADLINE_SCAN,
   JOB_HEALTH_CHECK,
+  JOB_BACKUP,
   JOB_MONITOR_CLEANUP,
   JOB_PUBLISH_SWEEP,
   JOB_STORAGE_USAGE,
@@ -37,6 +38,7 @@ import { MONITOR_INTERVAL_SEC, STORAGE_USAGE_EVERY_SEC } from '@pvh/shared';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { AgentActionsService } from '../agent-actions/agent-actions.service.js';
 import { MediaService } from '../media/media.service.js';
+import { BackupService } from '../backup/backup.service.js';
 import { MonitoringService } from '../monitoring/monitoring.service.js';
 import { SystemErrorsService } from '../monitoring/system-errors.service.js';
 import { PostsService } from '../posts/posts.service.js';
@@ -62,6 +64,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly agentActions: AgentActionsService,
     private readonly media: MediaService,
     private readonly monitoring: MonitoringService,
+    private readonly backups: BackupService,
     private readonly systemErrors: SystemErrorsService,
   ) {}
 
@@ -126,6 +129,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     start(MONITOR_QUEUE, (job) => {
       if (job.name === JOB_STORAGE_USAGE) return this.monitoring.measureStorage();
       if (job.name === JOB_MONITOR_CLEANUP) return this.monitoring.cleanup();
+      if (job.name === JOB_BACKUP) return this.backups.runScheduled();
       return this.monitoring.runHealthCheck();
     });
   }
@@ -159,6 +163,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         { name: JOB_MEDIA_CLEANUP, opts: jobOpts },
       );
       await this.queue.scheduleDailyReport(await this.settings.effective('report.daily_time'));
+      // Bước 32: sao lưu hằng đêm theo backup.time; BACKUP_ENABLED=false thì gỡ lịch.
+      await this.queue.scheduleBackup(await this.settings.effective('backup.time'), this.backups.enabled);
       // Bước 26: tắt bằng MONITORING_ENABLED=false (e2e) thì gỡ lịch cũ nếu có.
       if (this.monitoring.enabled) {
         await monitor?.upsertJobScheduler(SCHEDULER_HEALTH_CHECK, { every: MONITOR_INTERVAL_SEC * 1000 }, { name: JOB_HEALTH_CHECK, opts: jobOpts });

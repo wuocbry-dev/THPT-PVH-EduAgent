@@ -2,6 +2,7 @@ import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectComm
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../../config/env.validation.js';
+import { createReadStream } from 'node:fs';
 import { createR2Client, isNotFound } from './r2-client.js';
 import { r2Ping, r2UsageBytes } from './usage.js';
 import {
@@ -65,6 +66,12 @@ export class R2PrivateStorageService extends PrivateStorageService {
       if (isNotFound(err)) return null;
       throw err;
     }
+  }
+
+  async putFile(key: string, filePath: string, size: number, mimeType: string): Promise<void> {
+    await this.s3.send(
+      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: createReadStream(filePath), ContentLength: size, ContentType: mimeType }),
+    );
   }
 
   async delete(key: string): Promise<void> {

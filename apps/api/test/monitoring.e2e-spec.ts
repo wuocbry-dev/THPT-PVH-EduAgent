@@ -116,8 +116,8 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
     it('chỉ người có system:read xem được; thao tác hệ thống cần setting:manage, gỡ chặn cần user:manage', async () => {
       const admin = await login(ADMIN);
       const overview = (await admin.get('/monitoring/overview').expect(200)).body as MonitoringOverviewDto;
-      expect(overview.services.map((s) => s.service)).toEqual(['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude']);
-      expect(overview.latency24h).toHaveLength(7);
+      expect(overview.services.map((s) => s.service)).toEqual(['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude', 'backup']);
+      expect(overview.latency24h).toHaveLength(8);
       for (const s of overview.latency24h) expect(s.hours).toHaveLength(24);
       expect(overview.errorsByHour).toHaveLength(24);
       expect(overview.monitoringEnabled).toBe(false); // e2e tắt job định kỳ
@@ -226,10 +226,10 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
     it('ADMIN bấm kiểm tra ngay: lưu kết quả mọi dịch vụ; quá 6 lần/phút bị 429', async () => {
       const admin = await login(ADMIN);
       const res = (await admin.post('/monitoring/check-now').expect(200)).body as { service: string; status: string; checkedAt: string }[];
-      expect(res).toHaveLength(7);
+      expect(res).toHaveLength(8);
       const at = new Date(res[0].checkedAt);
       try {
-        expect(await prisma.systemHealthCheck.count({ where: { checkedAt: at } })).toBe(7);
+        expect(await prisma.systemHealthCheck.count({ where: { checkedAt: at } })).toBe(8);
       } finally {
         await prisma.systemHealthCheck.deleteMany({ where: { checkedAt: at } });
       }

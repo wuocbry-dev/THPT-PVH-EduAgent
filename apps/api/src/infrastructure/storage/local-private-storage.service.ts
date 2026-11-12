@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, open, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, rm, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../../config/env.validation.js';
-import { PRIVATE_KEY } from './private-types.js';
+import { BACKUP_KEY, PRIVATE_KEY } from './private-types.js';
 import { PrivateStorageService, READ_TTL_SEC, type PresignedRead, type PresignGetInput } from './private-storage.service.js';
 import { PRESIGN_TTL_SEC, type PresignedUpload, type PresignInput } from './storage.service.js';
 import { localPing, localUsageBytes } from './usage.js';
@@ -58,7 +58,8 @@ export class LocalPrivateStorageService extends PrivateStorageService {
       filename: input.filename,
       exp: Math.floor(expiresAt.getTime() / 1000),
     });
-    return { url: `/library/files/${input.id}?token=${token}`, expiresAt };
+    const base = input.route === 'backup' ? '/backups/files' : '/library/files';
+    return { url: `${base}/${input.id}?token=${token}`, expiresAt };
   }
 
   signToken(claims: PrivateTokenClaims): string {
@@ -66,8 +67,9 @@ export class LocalPrivateStorageService extends PrivateStorageService {
     return `${payload}.${this.mac(payload)}`;
   }
 
-  // Trả claims nếu token đúng chữ ký, đúng thao tác và chưa hết hạn; ngược lại null.
-  verifyToken(token: string, op: PrivateTokenClaims['op']): PrivateTokenClaims | null {
+  // Trả claims nếu token đúng chữ ký, đúng thao tác, chưa hết hạn và khoá đúng loại (`keyPattern`: tài liệu thư viện hay
+  // bản sao lưu, nên token của loại này không đọc được tệp của loại kia); ngược lại null.
+  verifyToken(token: string, op: PrivateTokenClaims['op'], keyPattern: RegExp = PRIVATE_KEY): PrivateTokenClaims | null {
     const [payload, sig, extra] = token.split('.');
     if (!payload || !sig || extra !== undefined) return null;
     const expected = Buffer.from(this.mac(payload));
@@ -76,7 +78,7 @@ export class LocalPrivateStorageService extends PrivateStorageService {
     try {
       const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as PrivateTokenClaims;
       if (claims.op !== op || typeof claims.exp !== 'number' || claims.exp * 1000 < Date.now()) return null;
-      if (!PRIVATE_KEY.test(claims.key)) return null;
+      if (!keyPattern.test(claims.key)) return null;
       return claims;
     } catch {
       return null;
@@ -110,13 +112,18 @@ export class LocalPrivateStorageService extends PrivateStorageService {
     await writeFile(this.path(key), body);
   }
 
+  async putFile(key: string, filePath: string): Promise<void> {
+    await mkdir(this.dir, { recursive: true });
+    await copyFile(filePath, this.path(key));
+  }
+
   async delete(key: string): Promise<void> {
     await rm(this.path(key), { force: true });
   }
 
   // Đường dẫn file; khoá phải đúng định dạng đã sinh (chặn ../).
   path(key: string): string {
-    if (!PRIVATE_KEY.test(key)) throw new Error('Khoá file không hợp lệ');
+    if (!PRIVATE_KEY.test(key) && !BACKUP_KEY.test(key)) throw new Error('Khoá file không hợp lệ');
     return resolve(this.dir, key);
   }
 

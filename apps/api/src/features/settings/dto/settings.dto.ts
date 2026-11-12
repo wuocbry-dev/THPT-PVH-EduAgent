@@ -36,6 +36,7 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
   'report.daily_time': z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ phải có dạng HH:mm, ví dụ 17:00'),
+  'backup.time': z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ phải có dạng HH:mm, ví dụ 02:00'),
   'reminder.hours_before': z
     .string()
     .regex(/^\d{1,3}$/, 'Phải là số nguyên từ 1 đến 168')

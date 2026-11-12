@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   SETTING_KEYS,
   SETTING_META,
@@ -6,6 +7,7 @@ import {
   type SettingKey,
 } from '@pvh/shared';
 import { assertPermission } from '../../common/guards/permission.js';
+import type { Env } from '../../config/env.validation.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
@@ -18,12 +20,17 @@ import type { UpdateSettingsInput } from './dto/settings.dto.js';
 // Chỉ các khóa trong SETTING_KEYS; API key và bí mật không bao giờ lưu ở đây (nằm trong .env).
 @Injectable()
 export class SettingsService {
+  private readonly backupEnabled: boolean;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly revalidate: RevalidateService,
     private readonly queue: QueueService,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.backupEnabled = config.get('BACKUP_ENABLED', { infer: true });
+  }
 
   async list(user: AuthUser): Promise<SettingDto[]> {
     assertPermission(user, 'system:read');
@@ -84,6 +91,10 @@ export class SettingsService {
       // A09: đổi giờ gửi báo cáo ngày thì đăng ký lại lịch ngay, không cần khởi động lại máy chủ.
       if (changes['report.daily_time']) {
         await this.queue.scheduleDailyReport(await this.effective('report.daily_time'));
+      }
+      // Bước 32: đổi giờ sao lưu thì đăng ký lại lịch ngay.
+      if (changes['backup.time']) {
+        await this.queue.scheduleBackup(await this.effective('backup.time'), this.backupEnabled);
       }
     }
     return this.read();

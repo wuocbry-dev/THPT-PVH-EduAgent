@@ -113,6 +113,7 @@ model User {
   quizAttempts   QuizAttempt[] @relation("QuizAttemptStudent")
 
   resolvedAlerts SystemAlert[] @relation("SystemAlertResolver")
+  backups        Backup[]
 
   @@map("users")
 }
@@ -1325,4 +1326,29 @@ model SystemAlert {
   @@index([resolvedAt])
   @@index([openedAt])
   @@map("system_alerts")
+}
+
+// Bước 32: sao lưu CSDL hằng đêm (pg_dump --format=custom, mã hoá AES-256-GCM) lên kho riêng tư.
+// object_key rỗng khi bản lỗi; deleted_at đặt khi bản bị xoá theo quy tắc giữ 7 ngày + 4 Chủ nhật.
+enum BackupStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+model Backup {
+  id          BigInt       @id @default(autoincrement())
+  status      BackupStatus @default(RUNNING)
+  trigger     String       @db.VarChar(10) // schedule | manual
+  triggeredBy BigInt?      @map("triggered_by")
+  triggerer   User?        @relation(fields: [triggeredBy], references: [id], onDelete: SetNull)
+  startedAt   DateTime     @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt  DateTime?    @map("finished_at") @db.Timestamptz
+  objectKey   String?      @unique @map("object_key") @db.VarChar(80)
+  sizeBytes   BigInt?      @map("size_bytes")
+  error       String?      @db.VarChar(500)
+  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz
+
+  @@index([startedAt])
+  @@map("backups")
 }
