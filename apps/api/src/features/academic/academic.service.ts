@@ -282,6 +282,10 @@ export class AcademicService {
     assertPermission(actor, 'academic:manage');
     const current = await this.prisma.subject.findUnique({ where: { id: parseId(id) } });
     if (!current) throw new NotFoundException('Không tìm thấy môn học');
+    // Điểm cũ lưu theo cách đánh giá của môn (điểm số hoặc Đạt/Chưa đạt): đã có đợt kiểm tra thì không đổi (CSDL cũng chặn).
+    if (input.gradingType && input.gradingType !== current.gradingType && (await this.prisma.assessment.count({ where: { subjectId: current.id } })) > 0) {
+      throw new ConflictException(`Môn ${current.name} đã có đợt kiểm tra, không đổi được cách đánh giá`);
+    }
     const departmentId = input.departmentId === undefined ? undefined : await this.departmentIdOrNull(input.departmentId);
     const row = await this.prisma.subject.update({
       where: { id: current.id },

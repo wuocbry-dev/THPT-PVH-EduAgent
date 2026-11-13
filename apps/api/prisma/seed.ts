@@ -70,7 +70,8 @@ const SAMPLE_DEPARTMENTS = [
   'Tổ Thể dục – Quốc phòng',
 ];
 
-// Môn học THPT theo chương trình GDPT 2018. `score: false` = chỉ nhận xét.
+// Môn học THPT theo chương trình GDPT 2018. `score: false` = đánh giá bằng nhận xét Đạt/Chưa đạt (TT22: GDTC, Nghệ thuật,
+// HĐTN-HN, Nội dung GDĐP). Chỉ đặt khi tạo môn: môn đã có (và đã có đợt kiểm tra) không bị đổi cách đánh giá.
 const SAMPLE_SUBJECTS: { code: string; name: string; department: string; score?: boolean }[] = [
   { code: 'TOAN', name: 'Toán', department: 'Tổ Toán – Tin' },
   { code: 'TIN', name: 'Tin học', department: 'Tổ Toán – Tin' },
@@ -83,7 +84,7 @@ const SAMPLE_SUBJECTS: { code: string; name: string; department: string; score?:
   { code: 'HOA', name: 'Hóa học', department: 'Tổ Khoa học tự nhiên' },
   { code: 'SINH', name: 'Sinh học', department: 'Tổ Khoa học tự nhiên' },
   { code: 'CNGHE', name: 'Công nghệ', department: 'Tổ Khoa học tự nhiên' },
-  { code: 'GDTC', name: 'Giáo dục thể chất', department: 'Tổ Thể dục – Quốc phòng' },
+  { code: 'GDTC', name: 'Giáo dục thể chất', department: 'Tổ Thể dục – Quốc phòng', score: false },
   { code: 'GDQPAN', name: 'Giáo dục quốc phòng và an ninh', department: 'Tổ Thể dục – Quốc phòng' },
   { code: 'HDTNHN', name: 'Hoạt động trải nghiệm, hướng nghiệp', department: 'Tổ Khoa học xã hội', score: false },
   { code: 'GDDP', name: 'Nội dung giáo dục của địa phương', department: 'Tổ Khoa học xã hội', score: false },

@@ -573,8 +573,8 @@ model SchoolClass {
   schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id])
   homeroomTeacher     User?                @relation("ClassHomeroom", fields: [homeroomTeacherId], references: [id], onDelete: SetNull)
   enrollments         ClassEnrollment[]
-  transfersOut        ClassTransfer[] @relation("ClassTransferFrom")
-  transfersIn         ClassTransfer[] @relation("ClassTransferTo")
+  transfersOut        ClassTransfer[]      @relation("ClassTransferFrom")
+  transfersIn         ClassTransfer[]      @relation("ClassTransferTo")
   periodQuotas        ClassPeriodQuota[]
   teachingAssignments TeachingAssignment[]
 
@@ -869,6 +869,13 @@ enum ScoreStatus {
   EXEMPT
 }
 
+// Kết quả một lần đánh giá của môn đánh giá bằng nhận xét (bước 34): lưu ở verdict, value để trống.
+// CHECK "có điểm ⇔ GRADED" và trigger "môn số có value, môn nhận xét có verdict" nằm trong migration.
+enum ScoreVerdict {
+  PASS
+  FAIL
+}
+
 // Đợt thi/kiểm tra có mã duy nhất (KT-2026-HK1-TOAN-10A1-003). Đợt thường xuyên do giáo viên tạo cho một lớp;
 // giữa kỳ/cuối kỳ do BGH tạo cho nhiều lớp của một khối (grade_level).
 model Assessment {
@@ -916,16 +923,17 @@ model AssessmentClass {
 
 // Mỗi học sinh một điểm cho mỗi đợt. class_id: lớp của học sinh lúc nhập (học sinh phải thuộc một lớp của đợt).
 model Score {
-  id           BigInt      @id @default(autoincrement())
-  assessmentId BigInt      @map("assessment_id")
-  studentId    BigInt      @map("student_id")
-  classId      BigInt      @map("class_id")
-  value        Decimal?    @db.Decimal(4, 2)
-  status       ScoreStatus @default(GRADED)
-  note         String?     @db.VarChar(200)
-  enteredBy    BigInt      @map("entered_by")
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  id           BigInt        @id @default(autoincrement())
+  assessmentId BigInt        @map("assessment_id")
+  studentId    BigInt        @map("student_id")
+  classId      BigInt        @map("class_id")
+  value        Decimal?      @db.Decimal(4, 2)
+  verdict      ScoreVerdict?
+  status       ScoreStatus   @default(GRADED)
+  note         String?       @db.VarChar(200)
+  enteredBy    BigInt        @map("entered_by")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   assessment    Assessment  @relation(fields: [assessmentId], references: [id])
   student       User        @relation("ScoreStudent", fields: [studentId], references: [id])
@@ -939,21 +947,23 @@ model Score {
 
 // Lịch sử mọi lần tạo/sửa/xoá điểm (giá trị điểm CHỈ nằm ở đây và ở scores, không bao giờ trong audit_logs).
 model ScoreHistory {
-  id           BigInt       @id @default(autoincrement())
-  assessmentId BigInt       @map("assessment_id")
-  studentId    BigInt       @map("student_id")
-  action       String       @db.VarChar(10) // CREATE | UPDATE | DELETE
-  oldValue     Decimal?     @map("old_value") @db.Decimal(4, 2)
-  newValue     Decimal?     @map("new_value") @db.Decimal(4, 2)
-  oldStatus    ScoreStatus? @map("old_status")
-  newStatus    ScoreStatus? @map("new_status")
-  note         String?      @db.VarChar(200)
-  reason       String?      @db.VarChar(300)
-  source       String       @db.VarChar(10) // GRID | EXCEL | EXEMPT | ADJUST (điều chỉnh sau hạn, bước 19)
-  changedBy    BigInt       @map("changed_by")
+  id           BigInt        @id @default(autoincrement())
+  assessmentId BigInt        @map("assessment_id")
+  studentId    BigInt        @map("student_id")
+  action       String        @db.VarChar(10) // CREATE | UPDATE | DELETE
+  oldValue     Decimal?      @map("old_value") @db.Decimal(4, 2)
+  newValue     Decimal?      @map("new_value") @db.Decimal(4, 2)
+  oldVerdict   ScoreVerdict? @map("old_verdict")
+  newVerdict   ScoreVerdict? @map("new_verdict")
+  oldStatus    ScoreStatus?  @map("old_status")
+  newStatus    ScoreStatus?  @map("new_status")
+  note         String?       @db.VarChar(200)
+  reason       String?       @db.VarChar(300)
+  source       String        @db.VarChar(10) // GRID | EXCEL | EXEMPT | ADJUST (điều chỉnh sau hạn, bước 19)
+  changedBy    BigInt        @map("changed_by")
   // Điều chỉnh sau hạn: changed_by là giáo viên đề nghị, approved_by là người BGH duyệt.
-  approvedBy   BigInt?      @map("approved_by")
-  changedAt    DateTime     @default(now()) @map("changed_at") @db.Timestamptz
+  approvedBy   BigInt?       @map("approved_by")
+  changedAt    DateTime      @default(now()) @map("changed_at") @db.Timestamptz
 
   assessment Assessment @relation(fields: [assessmentId], references: [id])
   student    User       @relation("ScoreHistoryStudent", fields: [studentId], references: [id])
@@ -1010,8 +1020,10 @@ model ScoreAdjustment {
   studentId    BigInt                @map("student_id")
   classId      BigInt                @map("class_id")
   oldValue     Decimal?              @map("old_value") @db.Decimal(4, 2)
+  oldVerdict   ScoreVerdict?         @map("old_verdict")
   oldStatus    ScoreStatus?          @map("old_status")
   newValue     Decimal?              @map("new_value") @db.Decimal(4, 2)
+  newVerdict   ScoreVerdict?         @map("new_verdict")
   newStatus    ScoreStatus?          @map("new_status")
   newNote      String?               @map("new_note") @db.VarChar(200)
   reason       String                @db.VarChar(300)
