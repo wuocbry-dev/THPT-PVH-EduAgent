@@ -14,6 +14,7 @@ import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { assertYearOpen } from '../academic/school-year-guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import type { DeadlineInput, LockInput } from './dto/score-views.dto.js';
@@ -179,9 +180,11 @@ export class ScoreCalendarService {
     return this.locks(actor);
   }
 
+  // Học kỳ để đặt hạn/khoá sổ: năm học đã kết thúc thì chỉ xem (bước 35).
   private async semester(id: string) {
     const semester = await this.prisma.semester.findUnique({ where: { id: parseId(id) } });
     if (!semester) throw new NotFoundException('Học kỳ không tồn tại');
+    await assertYearOpen(this.prisma, semester.schoolYearId);
     return semester;
   }
 

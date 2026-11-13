@@ -111,20 +111,24 @@ describe('Học vụ gốc (bước 14, e2e)', () => {
       ).body;
       expect(created.isCurrent).toBe(false);
 
-      await admin.patch(`/academic/school-years/${created.id}`).send({ isCurrent: true }).expect(200);
-      const years = (await admin.get('/academic/school-years').expect(200)).body as { id: string; isCurrent: boolean }[];
-      expect(years.filter((y) => y.isCurrent).map((y) => y.id)).toEqual([created.id]);
+      // Bước 35: năm hiện hành đã có lớp thì không đổi năm hiện hành bằng tay (học sinh mất lớp), phải dùng trình hướng dẫn.
+      const manual = await admin.patch(`/academic/school-years/${created.id}`).send({ isCurrent: true }).expect(409);
+      expect(manual.body.message).toMatch(/Kết thúc năm học/);
+      await expect(prisma.schoolYear.update({ where: { id: BigInt(created.id) }, data: { isCurrent: true } })).rejects.toThrow();
 
-      await expect(
-        prisma.schoolYear.update({ where: { id: originalCurrentYearId }, data: { isCurrent: true } }),
-      ).rejects.toThrow();
-
+      // Năm hiện hành còn trống (chưa dựng lớp) thì đổi được; năm cũ tự bỏ cờ, luôn đúng một năm hiện hành.
+      await prisma.$transaction([
+        prisma.schoolYear.update({ where: { id: originalCurrentYearId }, data: { isCurrent: false } }),
+        prisma.schoolYear.update({ where: { id: BigInt(created.id) }, data: { isCurrent: true } }),
+      ]);
       // Không bỏ cờ năm hiện hành mà không chỉ định năm khác; không xoá năm hiện hành.
       await admin.patch(`/academic/school-years/${created.id}`).send({ isCurrent: false }).expect(400);
       const del = await admin.delete(`/academic/school-years/${created.id}`).expect(409);
       expect(del.body.message).toMatch(/hiện hành/);
 
       await admin.patch(`/academic/school-years/${originalCurrentYearId}`).send({ isCurrent: true }).expect(200);
+      const years = (await admin.get('/academic/school-years').expect(200)).body as { id: string; isCurrent: boolean }[];
+      expect(years.filter((y) => y.isCurrent).map((y) => y.id)).toEqual([originalCurrentYearId.toString()]);
       await admin.delete(`/academic/school-years/${created.id}`).expect(204);
     });
 

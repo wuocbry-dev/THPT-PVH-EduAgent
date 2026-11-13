@@ -53,3 +53,11 @@ export const reviewAdjustmentSchema = z.object({
   note: z.string().trim().max(SCORE_REASON_MAX).optional(),
 });
 export type ReviewAdjustmentInput = z.infer<typeof reviewAdjustmentSchema>;
+
+// Mở lại điều chỉnh điểm cho một lớp của năm học đã kết thúc (bước 35).
+export const adjustmentReopenSchema = z.object({
+  classId: id,
+  reason,
+  days: z.number().int().min(1, 'Mở lại tối thiểu 1 ngày').max(30, 'Mở lại tối đa 30 ngày'),
+});
+export type AdjustmentReopenInput = z.infer<typeof adjustmentReopenSchema>;

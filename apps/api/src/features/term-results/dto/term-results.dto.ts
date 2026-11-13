@@ -39,9 +39,14 @@ export type ReopenConductInput = z.infer<typeof reopenConductSchema>;
 
 // semesterId bỏ trống = cả năm học.
 export const periodQuerySchema = z.object({ semesterId: id.optional() });
+
+// Năm học đang xem (bước 35); bỏ trống = năm hiện hành.
+export const yearQuerySchema = z.object({ schoolYearId: id.optional() });
+export type YearQuery = z.infer<typeof yearQuerySchema>;
 export type PeriodQuery = z.infer<typeof periodQuerySchema>;
 
 export const summaryQuerySchema = z.object({
+  schoolYearId: id.optional(),
   semesterId: id.optional(),
   gradeLevel: z.coerce.number().int().min(10).max(12).optional(),
 });
@@ -68,6 +73,7 @@ export const summerSchema = z.object({
     .max(20)
     .nullable(), // null = chưa có kết quả kiểm tra lại
   summer: z.enum(SCORE_VERDICTS).nullable(), // null = chưa có kết quả rèn luyện hè
+  schoolYearId: id.optional(), // năm của bản tổng kết; bỏ trống = năm hiện hành, không có thì năm gần nhất (sau khi chuyển năm)
   reason: z.string().trim().max(CONDUCT_REASON_MAX).optional(),
 });
 export type SummerInput = z.infer<typeof summerSchema>;

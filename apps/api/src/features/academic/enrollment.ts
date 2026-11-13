@@ -59,3 +59,16 @@ export async function placementsAt(
 export function studyingAt(p: Pick<StudentPlacement, 'status' | 'leftAt'>, at: Date): boolean {
   return p.status === 'STUDYING' || (p.leftAt !== null && p.leftAt > at);
 }
+
+// Em đã học trọn năm học có ngày cuối `yearEnd` ở lớp đó không (bước 35, dùng khi XEM năm học đã kết thúc):
+// đang học, đã ra trường, hoặc rời lớp (nghỉ, chuyển trường) SAU ngày cuối năm. Sổ điểm, tổng kết, bảng đợt thi–lớp
+// của năm cũ dùng hàm này để không gắn nhãn "đã ra trường/đã nghỉ" cho em học hết năm rồi mới rời trường.
+// Không thay activeEnrollmentWhere: hàm đó vẫn là "đang học hiện tại" (đối tượng thông báo, trắc nghiệm, thư viện, TKB).
+export function enrolledThroughYear(p: Pick<StudentPlacement, 'status' | 'leftAt'>, yearEnd: Date): boolean {
+  return p.status === 'STUDYING' || p.status === 'GRADUATED' || (p.leftAt !== null && p.leftAt > yearEnd);
+}
+
+// Điều kiện Prisma tương ứng với enrolledThroughYear.
+export function enrolledThroughYearWhere(yearEnd: Date, where: Prisma.ClassEnrollmentWhereInput = {}): Prisma.ClassEnrollmentWhereInput {
+  return { ...where, OR: [{ status: { in: ['STUDYING', 'GRADUATED'] } }, { leftAt: { gt: yearEnd } }] };
+}

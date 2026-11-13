@@ -25,7 +25,9 @@ import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
-import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { activeEnrollmentWhere, enrolledThroughYear, enrolledThroughYearWhere } from '../academic/enrollment.js';
+import { resolveViewYear } from '../academic/viewable-years.js';
+import { adjustmentReopenUntil, assertYearOpen, closedYearMessage, closedYearName } from '../academic/school-year-guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { vnToday } from '../timetable/timetable-dates.js';
@@ -70,6 +72,9 @@ export interface SheetAccess {
   deadlinePassed: boolean; // quá hạn có hiệu lực hoặc học kỳ đã khoá sổ (bước 19)
   effectiveDeadline: Date | null;
   semesterLocked: boolean;
+  // Bước 35: tên năm học nếu năm của đợt đã kết thúc (chỉ đọc), và hạn BGH mở lại điều chỉnh điểm cho lớp này.
+  yearClosed: string | null;
+  adjustOpenUntil: Date | null;
 }
 
 // Một dòng của bảng đợt thi–lớp (bước 33): học sinh đang học trong lớp, hoặc đã rời lớp (nghỉ học/chuyển lớp) nhưng
@@ -121,13 +126,29 @@ export class ScoresService {
 
   // ───────────── Ngữ cảnh, danh sách, tiến độ ─────────────
 
-  async context(actor: AuthUser): Promise<ScoreContextDto> {
+  // Năm đang xem: năm hiện hành hoặc năm được chọn ở bộ chọn năm học (bước 35, năm cũ chỉ xem).
+  async context(actor: AuthUser, schoolYearId?: string): Promise<ScoreContextDto> {
     this.assertAnyScorePermission(actor);
-    const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, include: { semesters: { orderBy: { number: 'asc' } } } });
+    const view = await resolveViewYear(this.prisma, actor, schoolYearId);
+    const year = view.year
+      ? await this.prisma.schoolYear.findUnique({ where: { id: BigInt(view.year.id) }, include: { semesters: { orderBy: { number: 'asc' } } } })
+      : null;
     const canManage = can(actor, 'assessment:manage');
     const canReadAll = can(actor, 'score:read:all');
     if (!year) {
-      return { schoolYearId: null, schoolYearName: null, semesters: [], currentSemesterId: null, pairs: [], subjects: [], canManage, canReadAll, homeroomClasses: [] };
+      return {
+        schoolYearId: null,
+        schoolYearName: null,
+        semesters: [],
+        currentSemesterId: null,
+        pairs: [],
+        subjects: [],
+        canManage,
+        canReadAll,
+        homeroomClasses: [],
+        years: view.years,
+        yearClosed: false,
+      };
     }
     // Lớp chủ nhiệm (giáo viên): xem bảng điểm tổng hợp của lớp (bước 19).
     const homeroom = can(actor, 'score:enter')
@@ -170,6 +191,8 @@ export class ScoresService {
       canManage,
       canReadAll,
       homeroomClasses: homeroom.map((c) => ({ id: c.id.toString(), name: c.name })),
+      years: view.years,
+      yearClosed: !!view.year?.closed,
     };
   }
 
@@ -280,6 +303,7 @@ export class ScoresService {
 
     const semester = await this.prisma.semester.findUnique({ where: { id: parseId(input.semesterId) }, include: { schoolYear: true } });
     if (!semester) throw new BadRequestException('Học kỳ không tồn tại');
+    await assertYearOpen(this.prisma, semester.schoolYearId);
     const subject = await this.prisma.subject.findUnique({ where: { id: parseId(input.subjectId) } });
     if (!subject) throw new BadRequestException('Môn học không tồn tại');
 
@@ -434,6 +458,7 @@ export class ScoresService {
   async publish(actor: AuthUser, assessmentId: string, classId: string, ip?: string): Promise<ScoreSheetDto> {
     const ctx = await this.access(actor, assessmentId, classId);
     if (!ctx.inScope && !ctx.manager) throw new ForbiddenException(OUT_OF_SCOPE);
+    this.assertYearWritable(ctx);
     await this.limitWrites(actor);
     if (ctx.ac.status !== 'PUBLISHED') {
       await this.prisma.assessmentClass.update({
@@ -455,6 +480,7 @@ export class ScoresService {
   async setExemption(actor: AuthUser, assessmentId: string, classId: string, studentId: string, input: ExemptionInput, ip?: string) {
     assertPermission(actor, 'assessment:manage');
     const ctx = await this.access(actor, assessmentId, classId);
+    this.assertYearWritable(ctx);
     await this.limitWrites(actor);
     const student = (await this.editableStudents(ctx)).get(studentId);
     if (!student) throw new BadRequestException('Học sinh không thuộc lớp của đợt thi này');
@@ -519,18 +545,27 @@ export class ScoresService {
       });
     if (!inScope && !reader && !manager) throw new ForbiddenException(OUT_OF_SCOPE);
     const gate = (await this.calendar.gates([ac.assessment.semesterId])).get(ac.assessment.semesterId.toString());
+    const yearClosed = await closedYearName(this.prisma, ac.assessment.semester.schoolYearId);
     return {
       ac,
       inScope,
       manager,
-      deadlinePassed: isLocked(ac.assessment, gate),
+      deadlinePassed: isLocked(ac.assessment, gate) || !!yearClosed,
       effectiveDeadline: effectiveDeadline(ac.assessment, gate),
       semesterLocked: !!gate?.locked,
+      yearClosed,
+      adjustOpenUntil: yearClosed ? await adjustmentReopenUntil(this.prisma, ac.classId) : null,
     };
+  }
+
+  // Năm học đã kết thúc: không nhập, công bố hay miễn được nữa (bước 35).
+  assertYearWritable(ctx: SheetAccess): void {
+    if (ctx.yearClosed) throw new ConflictException(closedYearMessage(ctx.yearClosed));
   }
 
   assertCanEdit(ctx: SheetAccess): void {
     if (!ctx.inScope) throw new ForbiddenException('Chỉ giáo viên được phân công lớp–môn này mới nhập điểm');
+    this.assertYearWritable(ctx);
     if (ctx.semesterLocked) {
       throw new ConflictException('Học kỳ đã khoá sổ điểm; muốn sửa cần gửi đề nghị điều chỉnh để Ban giám hiệu duyệt');
     }
@@ -548,10 +583,16 @@ export class ScoresService {
 
   // Bảng đợt thi–lớp theo học sinh (bước 33): học sinh đang học trong lớp (activeEnrollmentWhere) và học sinh đã rời lớp
   // nhưng còn điểm nhập ở lớp này (giáo viên lớp cũ vẫn xem/sửa trong hạn). Đang học trước, đã rời lớp sau.
+  // Năm học đã kết thúc (bước 35): "trong lớp" là em học trọn năm (enrolledThroughYear), nên em lớp 12 đã ra trường
+  // vẫn là dòng bình thường của bảng.
   async sheetRoster(ac: { assessmentId: bigint; classId: bigint; assessment: { semester: { schoolYearId: bigint } } }): Promise<SheetStudent[]> {
     const schoolYearId = ac.assessment.semester.schoolYearId;
+    const closed = await this.closedYearEnd(schoolYearId);
     const [members, scores] = await Promise.all([
-      this.prisma.classEnrollment.findMany({ where: activeEnrollmentWhere({ classId: ac.classId }), include: { student: { select: STUDENT_SELECT } } }),
+      this.prisma.classEnrollment.findMany({
+        where: closed ? enrolledThroughYearWhere(closed, { classId: ac.classId }) : activeEnrollmentWhere({ classId: ac.classId }),
+        include: { student: { select: STUDENT_SELECT } },
+      }),
       this.prisma.score.findMany({ where: { assessmentId: ac.assessmentId }, include: { class: { select: { name: true } } } }),
     ]);
     const scoreOf = new Map(scores.map((sc) => [sc.studentId.toString(), sc]));
@@ -585,7 +626,7 @@ export class ScoresService {
         fullName: u.fullName,
         current: false,
         mark: {
-          leftStatus: e && e.status !== 'STUDYING' ? e.status : null,
+          leftStatus: e && e.status !== 'STUDYING' && !(closed && enrolledThroughYear(e, closed)) ? e.status : null,
           leftAt: e?.leftAt ? day(e.leftAt) : null,
           movedToClassName: e && e.classId !== ac.classId ? e.class.name : null,
         },
@@ -698,9 +739,11 @@ export class ScoresService {
       deadlinePassed: ctx.deadlinePassed,
       effectiveDeadline: ctx.effectiveDeadline?.toISOString() ?? null,
       semesterLocked: ctx.semesterLocked,
+      yearClosed: !!ctx.yearClosed,
+      adjustOpenUntil: ctx.adjustOpenUntil?.toISOString() ?? null,
       canEdit: ctx.inScope && !ctx.deadlinePassed,
-      canExempt: can(actor, 'assessment:manage'),
-      canPublish: ctx.inScope || ctx.manager,
+      canExempt: can(actor, 'assessment:manage') && !ctx.yearClosed,
+      canPublish: (ctx.inScope || ctx.manager) && !ctx.yearClosed,
       rows,
       counts: {
         students: current.length,
@@ -713,6 +756,13 @@ export class ScoresService {
   }
 
   // ───────────── Nội bộ ─────────────
+
+  // Ngày cuối năm nếu năm học đã kết thúc (để xem lại năm cũ), null nếu năm còn sửa được.
+  private async closedYearEnd(schoolYearId: bigint): Promise<Date | null> {
+    if (!(await closedYearName(this.prisma, schoolYearId))) return null;
+    const year = await this.prisma.schoolYear.findUnique({ where: { id: schoolYearId }, select: { endDate: true } });
+    return year?.endDate ?? null;
+  }
 
   private assertAnyScorePermission(actor: AuthUser): void {
     if (!can(actor, 'score:enter') && !can(actor, 'score:read:all') && !can(actor, 'assessment:manage')) {
@@ -773,6 +823,7 @@ export class ScoresService {
     const manager = can(actor, 'assessment:manage');
     if (manager) {
       if (!a) throw new NotFoundException('Đợt thi không tồn tại');
+      await assertYearOpen(this.prisma, a.semester.schoolYearId);
       return a;
     }
     const own = !!a && a.type === 'THUONG_XUYEN' && a.createdBy.toString() === actor.id && can(actor, 'score:enter');
@@ -788,6 +839,7 @@ export class ScoresService {
       }),
     );
     if (!covered) throw new ForbiddenException(OUT_OF_SCOPE);
+    await assertYearOpen(this.prisma, a.semester.schoolYearId);
     return a;
   }
 

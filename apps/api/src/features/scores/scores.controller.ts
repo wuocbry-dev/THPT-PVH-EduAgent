@@ -35,6 +35,7 @@ import {
   type SaveScoresInput,
   type UpdateAssessmentInput,
 } from './dto/scores.dto.js';
+import { yearQuerySchema, type YearQuery } from '../term-results/dto/term-results.dto.js';
 import { ScoresImportService } from './scores-import.service.js';
 import { ScoresService } from './scores.service.js';
 
@@ -47,8 +48,8 @@ export class ScoresController {
   ) {}
 
   @Get('context')
-  context(@CurrentUser() user: AuthUser) {
-    return this.scores.context(user);
+  context(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(yearQuerySchema)) q: YearQuery) {
+    return this.scores.context(user, q.schoolYearId);
   }
 
   @Get('progress')

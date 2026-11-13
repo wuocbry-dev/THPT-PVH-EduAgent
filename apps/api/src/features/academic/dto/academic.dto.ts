@@ -62,6 +62,7 @@ export const subjectSchema = z.object({
   name: name('tên môn', 100),
   departmentId: id.nullable().optional(),
   gradingType: z.enum(GRADING_TYPES).default('SCORE'),
+  isElective: z.boolean().default(false),
 });
 export type SubjectInput = z.infer<typeof subjectSchema>;
 
@@ -69,6 +70,7 @@ export const updateSubjectSchema = z.object({
   name: name('tên môn', 100).optional(),
   departmentId: id.nullable().optional(),
   gradingType: z.enum(GRADING_TYPES).optional(),
+  isElective: z.boolean().optional(),
 });
 export type UpdateSubjectInput = z.infer<typeof updateSubjectSchema>;
 
@@ -134,3 +136,7 @@ export const bulkSessionsSchema = z
   })
   .refine((v) => v.gradeLevel !== undefined || v.classIds !== undefined, { message: 'Chọn khối hoặc danh sách lớp' });
 export type BulkSessionsInput = z.infer<typeof bulkSessionsSchema>;
+
+// GET /academic/me: năm học đang xem cho danh sách lớp chủ nhiệm (bước 35); bỏ trống = năm hiện hành.
+export const meQuerySchema = z.object({ schoolYearId: id.optional() });
+export type MeQuery = z.infer<typeof meQuerySchema>;

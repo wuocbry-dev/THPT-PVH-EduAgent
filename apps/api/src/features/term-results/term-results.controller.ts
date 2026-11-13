@@ -14,6 +14,8 @@ import {
   saveConductSchema,
   summaryQuerySchema,
   summerSchema,
+  yearQuerySchema,
+  type YearQuery,
   type ConductQuery,
   type FinalizeInput,
   type PeriodQuery,
@@ -63,8 +65,8 @@ export class TermResultsController {
   }
 
   @Get('term-results/me')
-  mine(@CurrentUser() user: AuthUser) {
-    return this.terms.mine(user);
+  mine(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(yearQuerySchema)) q: YearQuery) {
+    return this.terms.mine(user, q);
   }
 
   @Get('term-results/summary')
@@ -93,8 +95,8 @@ export class TermResultsController {
   }
 
   @Get('term-results/students/:studentId')
-  student(@CurrentUser() user: AuthUser, @Param('studentId') studentId: string) {
-    return this.terms.student(user, studentId);
+  student(@CurrentUser() user: AuthUser, @Param('studentId') studentId: string, @Query(new ZodValidationPipe(yearQuerySchema)) q: YearQuery) {
+    return this.terms.student(user, studentId, q);
   }
 
   @Put('term-results/students/:studentId/summer')

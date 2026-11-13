@@ -16,6 +16,7 @@ import { parseId } from '../../common/utils/parse-id.js';
 import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { assertYearOpen } from '../academic/school-year-guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -115,6 +116,7 @@ export class TimetableService {
     assertPermission(actor, 'timetable:manage');
     const semester = await this.prisma.semester.findUnique({ where: { id: parseId(input.semesterId) } });
     if (!semester) throw new NotFoundException('Không tìm thấy học kỳ');
+    await assertYearOpen(this.prisma, semester.schoolYearId);
     const source = input.copyFromId
       ? await this.prisma.timetable.findUnique({ where: { id: parseId(input.copyFromId) }, include: { semester: true } })
       : null;
@@ -165,6 +167,7 @@ export class TimetableService {
     assertPermission(actor, 'timetable:manage');
     const version = await this.versionOrThrow(id);
     if (version.status !== 'DRAFT') throw new ConflictException('Chỉ xoá được bản nháp (bản đã công bố được giữ làm lịch sử)');
+    await assertYearOpen(this.prisma, version.semester.schoolYearId);
     await this.prisma.timetable.delete({ where: { id: version.id } });
     await this.record(actor, 'timetable.delete', 'timetable', version.id, ip, { name: version.name });
   }
@@ -338,6 +341,7 @@ export class TimetableService {
     assertPermission(actor, 'timetable:manage');
     const version = await this.versionOrThrow(versionId);
     if (version.status !== 'DRAFT') throw new ConflictException('Phiên bản này đã được công bố');
+    await assertYearOpen(this.prisma, version.semester.schoolYearId);
     const today = vnToday();
     if (input.effectiveDate < today) throw new BadRequestException('Ngày hiệu lực không được ở quá khứ');
     const semesterEnd = dayText(version.semester.endDate)!;
@@ -510,6 +514,7 @@ export class TimetableService {
   private async draftOrThrow(id: string): Promise<VersionRow> {
     const v = await this.versionOrThrow(id);
     if (v.status !== 'DRAFT') throw new ConflictException('Chỉ sửa được bản nháp: hãy tạo bản nháp mới từ bản đã công bố rồi công bố lại');
+    await assertYearOpen(this.prisma, v.semester.schoolYearId);
     return v;
   }
 

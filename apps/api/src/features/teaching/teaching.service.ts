@@ -35,6 +35,7 @@ import type {
   UpdateAssignmentInput,
 } from './dto/teaching.dto.js';
 import { computeSummary } from './teaching-summary.js';
+import { assertYearOpen } from '../academic/school-year-guard.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 const ASSIGNMENT_INCLUDE = {
@@ -85,6 +86,7 @@ export class TeachingService {
   async setGradeQuota(actor: AuthUser, input: SetGradeQuotaInput, ip?: string): Promise<PeriodQuotasDto> {
     assertPermission(actor, 'teaching:assign');
     const year = await this.yearOrThrow(input.schoolYearId);
+    await assertYearOpen(this.prisma, year.id);
     const grade = await this.prisma.grade.findUnique({ where: { level: input.gradeLevel } });
     if (!grade) throw new BadRequestException('Khối không tồn tại');
     const subject = await this.subjectOrThrow(input.subjectId);
@@ -112,6 +114,7 @@ export class TeachingService {
   async setClassQuota(actor: AuthUser, input: SetClassQuotaInput, ip?: string): Promise<PeriodQuotasDto> {
     assertPermission(actor, 'teaching:assign');
     const cls = await this.classOrThrow(input.classId);
+    await assertYearOpen(this.prisma, cls.schoolYearId);
     const subject = await this.subjectOrThrow(input.subjectId);
     if (input.periodsPerWeek === null) {
       await this.prisma.classPeriodQuota.deleteMany({ where: { classId: cls.id, subjectId: subject.id } });
@@ -151,6 +154,7 @@ export class TeachingService {
   async createAssignment(actor: AuthUser, input: CreateAssignmentInput, ip?: string): Promise<TeachingAssignmentDto> {
     assertPermission(actor, 'teaching:assign');
     const cls = await this.classOrThrow(input.classId);
+    await assertYearOpen(this.prisma, cls.schoolYearId);
     const subject = await this.prisma.subject.findUnique({ where: { id: parseId(input.subjectId) }, include: { department: true } });
     if (!subject) throw new NotFoundException('Không tìm thấy môn học');
     const teacher = await this.teacherOrThrow(input.teacherId);
@@ -189,6 +193,7 @@ export class TeachingService {
   async updateAssignment(actor: AuthUser, id: string, input: UpdateAssignmentInput, ip?: string): Promise<TeachingAssignmentDto> {
     assertPermission(actor, 'teaching:assign');
     const current = await this.assignmentOrThrow(id);
+    await assertYearOpen(this.prisma, current.schoolYearId);
     const teacher = input.teacherId ? await this.teacherOrThrow(input.teacherId) : null;
     if (teacher) this.assertCrossDepartment(teacher, current.subject, input.confirmCrossDepartment);
 
@@ -252,6 +257,7 @@ export class TeachingService {
   async deleteAssignment(actor: AuthUser, id: string, ip?: string): Promise<void> {
     assertPermission(actor, 'teaching:assign');
     const current = await this.assignmentOrThrow(id);
+    await assertYearOpen(this.prisma, current.schoolYearId);
     // Tiết đã xếp trong bản nháp thì gỡ theo; nằm trong bản đã công bố/lưu trữ thì giữ lịch sử nên không xoá được.
     const kept = await this.prisma.timetableSlot.count({ where: { assignmentId: current.id, timetable: { status: { not: 'DRAFT' } } } });
     if (kept > 0) {
@@ -274,6 +280,7 @@ export class TeachingService {
     assertPermission(actor, 'teaching:assign');
     const fromYear = await this.yearOrThrow(input.from.schoolYearId);
     const toYear = await this.yearOrThrow(input.to.schoolYearId);
+    await assertYearOpen(this.prisma, toYear.id);
     const fromSem = input.from.semesterId ? await this.semesterIdOf(input.from.semesterId, fromYear.id) : null;
     const toSem = input.to.semesterId ? await this.semesterIdOf(input.to.semesterId, toYear.id) : null;
     if (fromYear.id === toYear.id && fromSem === toSem) throw new BadRequestException('Nguồn và đích trùng nhau');

@@ -5,6 +5,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import {
+  adjustmentReopenSchema,
   adjustmentsQuerySchema,
   classSummaryQuerySchema,
   createAdjustmentSchema,
@@ -13,6 +14,7 @@ import {
   lockSchema,
   reviewAdjustmentSchema,
   statsQuerySchema,
+  type AdjustmentReopenInput,
   type AdjustmentsQuery,
   type ClassSummaryQuery,
   type CreateAdjustmentInput,
@@ -22,6 +24,7 @@ import {
   type ReviewAdjustmentInput,
   type StatsQuery,
 } from './dto/score-views.dto.js';
+import { yearQuerySchema, type YearQuery } from '../term-results/dto/term-results.dto.js';
 import { ScoreAdjustmentsService } from './score-adjustments.service.js';
 import { ScoreCalendarService } from './score-calendar.service.js';
 import { formulaSchema, type FormulaInput } from './score-formula.js';
@@ -41,13 +44,13 @@ export class ScoreViewsController {
   ) {}
 
   @Get('me')
-  me(@CurrentUser() user: AuthUser) {
-    return this.views.myReport(user);
+  me(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(yearQuerySchema)) q: YearQuery) {
+    return this.views.myReport(user, q.schoolYearId);
   }
 
   @Get('students/:studentId/report')
-  studentReport(@CurrentUser() user: AuthUser, @Param('studentId') studentId: string) {
-    return this.views.studentReport(user, studentId);
+  studentReport(@CurrentUser() user: AuthUser, @Param('studentId') studentId: string, @Query(new ZodValidationPipe(yearQuerySchema)) q: YearQuery) {
+    return this.views.studentReport(user, studentId, q.schoolYearId);
   }
 
   @Get('gradebook')
@@ -140,6 +143,20 @@ export class ScoreViewsController {
     @Req() req: Request,
   ) {
     return this.adjustments.create(user, body, req.ip);
+  }
+
+  @Get('adjustments/reopens')
+  listReopens(@CurrentUser() user: AuthUser) {
+    return this.adjustments.reopens(user);
+  }
+
+  @Post('adjustments/reopens')
+  reopen(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(adjustmentReopenSchema)) body: AdjustmentReopenInput,
+    @Req() req: Request,
+  ) {
+    return this.adjustments.reopen(user, body, req.ip);
   }
 
   @Post('adjustments/:id/approve')

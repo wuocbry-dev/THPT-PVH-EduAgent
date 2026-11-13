@@ -85,6 +85,14 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
       return false;
     }
   }, 'Quy tắc xếp loại không hợp lệ (JSON gồm comment, learning, conductYear, maxAbsences, retestBelow, excellent)'),
+  'academic.graduate_lock_days': z
+    .string()
+    .regex(/^\d{1,3}$/, 'Phải là số nguyên từ 0 đến 365')
+    .refine((v) => Number(v) <= 365, 'Phải từ 0 đến 365 ngày'),
+  'academic.elective_review_below': z
+    .string()
+    .regex(/^\d{1,2}([.,]\d{1,2})?$/, 'Phải là số từ 0 đến 10, vd. 5 hoặc 5.5')
+    .refine((v) => Number(v.replace(',', '.')) <= 10, 'Phải từ 0 đến 10'),
 };
 
 // Chỉ nhận các khóa trong danh sách cho phép: khóa lạ (kể cả tên giống bí mật như

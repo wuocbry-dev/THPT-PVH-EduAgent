@@ -12,6 +12,8 @@ export interface RosterContext {
   classes: Map<string, RosterClass>; // khoá: tên lớp viết hoa, bỏ khoảng trắng
   departments: Map<string, { id: bigint; name: string }>; // khoá: normalizeHeader(tên tổ)
   existingStudentCodes: Set<string>;
+  // Bước 35: mã của học sinh đã ra trường → tên năm học ra trường. Nhập lớp 10 mới trùng mã thì báo rõ, không bỏ qua âm thầm.
+  graduatedStudentCodes?: Map<string, string>;
   existingTeacherCodes: Set<string>;
   existingEmails: Set<string>;
 }
@@ -98,7 +100,9 @@ export function validateRows(kind: RosterKind, raw: RawRow[], ctx: RosterContext
       else seenCodes.set(upper, r.row);
       const own = kind === 'STUDENT' ? ctx.existingStudentCodes : ctx.existingTeacherCodes;
       const other = kind === 'STUDENT' ? ctx.existingTeacherCodes : ctx.existingStudentCodes;
+      const graduated = kind === 'STUDENT' ? ctx.graduatedStudentCodes?.get(upper) : undefined;
       if (other.has(upper)) messages.push('Mã đang được dùng cho loại tài khoản khác');
+      else if (graduated) messages.push(`Mã ${upper} đã thuộc học sinh đã ra trường (năm học ${graduated}); dùng mã khác, không tạo trùng`);
       else if (own.has(upper)) skip = true;
     }
 

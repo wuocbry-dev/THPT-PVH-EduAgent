@@ -48,8 +48,10 @@ import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { assertYearOpen, closedYearName } from '../academic/school-year-guard.js';
+import { resolveViewYear } from '../academic/viewable-years.js';
 import { isHomeroomOf } from '../academic/homeroom.js';
-import { placementsAt } from '../academic/enrollment.js';
+import { enrolledThroughYear, placementsAt } from '../academic/enrollment.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { safeCell } from '../roster/excel.js';
@@ -57,7 +59,7 @@ import { ScoreAdjustmentsService } from '../scores/score-adjustments.service.js'
 import { ScoreCalendarService } from '../scores/score-calendar.service.js';
 import { ScoreViewsService } from '../scores/score-views.service.js';
 import { byVietnameseName } from '../scores/scores.service.js';
-import type { FinalizeInput, PeriodQuery, PublishInput, SummaryQuery, SummerInput } from './dto/term-results.dto.js';
+import type { FinalizeInput, PeriodQuery, PublishInput, SummaryQuery, SummerInput, YearQuery } from './dto/term-results.dto.js';
 
 // Quy tắc đã dùng để tính một bản chụp (lưu ở term_results.rules).
 interface UsedRules {
@@ -146,12 +148,16 @@ export class TermResultsService implements OnModuleInit {
     const marks = await this.marks(cls, rows.map((r) => BigInt(r.studentId)));
     const subjects = this.columns(rows);
     const finalized = rows.length > 0 && rows.every((r) => r.finalizedAt);
+    // Năm học đã kết thúc (bước 35): không chốt/công bố nữa; kết quả sau hè chỉ của năm liền trước năm hiện hành.
+    const yearClosed = !!(await closedYearName(this.prisma, cls.schoolYearId));
+    const summerOpen = !yearClosed || (await this.summerYearOpen(cls.schoolYearId));
     const manager = can(actor, 'assessment:manage');
     return {
       classId: cls.id.toString(),
       className: cls.name,
       gradeLevel: cls.gradeLevel,
       schoolYearName: period.schoolYearName,
+      yearClosed,
       semesterId: period.semesterId?.toString() ?? null,
       periodName: period.name,
       view,
@@ -159,9 +165,9 @@ export class TermResultsService implements OnModuleInit {
       finalizedAt: rows.find((r) => r.finalizedAt)?.finalizedAt ?? null,
       publishedAt: rows.find((r) => r.publishedAt)?.publishedAt ?? null,
       locked: period.locked,
-      canFinalize: manager && period.locked && !finalized && rows.length > 0,
-      canPublish: manager && rows.some((r) => r.finalizedAt && !r.publishedAt),
-      canEnterSummer: manager && period.semesterId === null && rows.some((r) => r.finalizedAt && PENDING_OUTCOMES.includes(r.initialOutcome!)),
+      canFinalize: manager && !yearClosed && period.locked && !finalized && rows.length > 0,
+      canPublish: manager && !yearClosed && rows.some((r) => r.finalizedAt && !r.publishedAt),
+      canEnterSummer: manager && summerOpen && period.semesterId === null && rows.some((r) => r.finalizedAt && PENDING_OUTCOMES.includes(r.initialOutcome!)),
       subjects,
       rows: rows.map((r) => this.alignRow(r, subjects, marks.get(r.studentId) ?? null)),
       note: RANKING_NOTE,
@@ -169,21 +175,23 @@ export class TermResultsService implements OnModuleInit {
     };
   }
 
-  // Học sinh: chỉ các kỳ đã chốt và công bố, đọc từ bản chụp.
-  async mine(actor: AuthUser): Promise<MyTermResultsDto> {
+  // Học sinh: chỉ các kỳ đã chốt và công bố, đọc từ bản chụp. Chọn được năm trước của chính em (bước 35).
+  async mine(actor: AuthUser, q: YearQuery = {}): Promise<MyTermResultsDto> {
     if (!actor.roles.includes('STUDENT')) throw new ForbiddenException('Chỉ học sinh xem được kết quả học tập của em');
     await this.views.limitReadsFor(actor);
     const sid = BigInt(actor.id);
+    const view = await resolveViewYear(this.prisma, actor, q.schoolYearId);
     const [user, year] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: sid }, include: { studentProfile: true } }),
-      this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, include: { semesters: { orderBy: { number: 'asc' } } } }),
+      view.year ? this.prisma.schoolYear.findUnique({ where: { id: BigInt(view.year.id) }, include: { semesters: { orderBy: { number: 'asc' } } } }) : null,
     ]);
-    const base = { studentCode: user?.studentProfile?.studentCode ?? '', fullName: user?.fullName ?? '', note: RANKING_NOTE };
-    if (!year) return { ...base, schoolYearName: null, periods: [] };
+    const base = { studentCode: user?.studentProfile?.studentCode ?? '', fullName: user?.fullName ?? '', note: RANKING_NOTE, years: view.years };
+    if (!year) return { ...base, schoolYearId: null, schoolYearName: null, periods: [] };
     const snaps = await this.prisma.termResult.findMany({ where: { studentId: sid, schoolYearId: year.id, publishedAt: { not: null } } });
     const order = (s: Snapshot) => (s.semesterId === null ? 99 : (year.semesters.find((x) => x.id === s.semesterId)?.number ?? 0));
     return {
       ...base,
+      schoolYearId: year.id.toString(),
       schoolYearName: year.name,
       periods: snaps
         .sort((a, b) => order(a) - order(b))
@@ -191,12 +199,15 @@ export class TermResultsService implements OnModuleInit {
     };
   }
 
-  // Chủ nhiệm lớp hiện tại của học sinh, hoặc BGH: mọi kỳ của năm hiện hành (bản chụp nếu đã chốt, không thì tính lại).
-  async student(actor: AuthUser, studentId: string): Promise<MyTermResultsDto> {
+  // Chủ nhiệm lớp của học sinh ở năm đang xem, hoặc BGH: mọi kỳ của năm đó (bản chụp nếu đã chốt, không thì tính lại).
+  async student(actor: AuthUser, studentId: string, q: YearQuery = {}): Promise<MyTermResultsDto> {
     this.assertAnyRole(actor);
     const sid = parseId(studentId);
     const reader = can(actor, 'score:read:all');
-    const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, include: { semesters: { orderBy: { number: 'asc' } } } });
+    const year = await this.prisma.schoolYear.findFirst({
+      where: q.schoolYearId ? { id: parseId(q.schoolYearId) } : { isCurrent: true },
+      include: { semesters: { orderBy: { number: 'asc' } } },
+    });
     const enrollment = year ? await this.prisma.classEnrollment.findUnique({ where: { studentId_schoolYearId: { studentId: sid, schoolYearId: year.id } } }) : null;
     if (!reader) {
       const homeroom = !!enrollment && can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, enrollment.classId));
@@ -205,8 +216,8 @@ export class TermResultsService implements OnModuleInit {
     const user = await this.prisma.user.findUnique({ where: { id: sid }, include: { studentProfile: true } });
     if (!user?.studentProfile) throw new NotFoundException('Học sinh không tồn tại');
     await this.views.limitReadsFor(actor);
-    const base = { studentCode: user.studentProfile.studentCode, fullName: user.fullName, note: RANKING_NOTE };
-    if (!year) return { ...base, schoolYearName: null, periods: [] };
+    const base = { studentCode: user.studentProfile.studentCode, fullName: user.fullName, note: RANKING_NOTE, years: [] };
+    if (!year) return { ...base, schoolYearId: null, schoolYearName: null, periods: [] };
 
     const rules = await this.currentRules();
     const snaps = await this.prisma.termResult.findMany({ where: { studentId: sid, schoolYearId: year.id } });
@@ -222,13 +233,16 @@ export class TermResultsService implements OnModuleInit {
       }
       if (row) periods.push(this.periodItem(semesterId, year.semesters, row));
     }
-    return { ...base, schoolYearName: year.name, periods };
+    return { ...base, schoolYearId: year.id.toString(), schoolYearName: year.name, periods };
   }
 
   // Tổng kết khối/trường (BGH): số lượng và tỉ lệ từng mức, kết quả cuối năm, danh hiệu.
   async summary(actor: AuthUser, q: SummaryQuery): Promise<TermSummaryDto> {
     assertPermission(actor, 'score:read:all');
-    const year = await this.currentYear();
+    const view = await resolveViewYear(this.prisma, actor, q.schoolYearId);
+    if (!view.year) throw new NotFoundException('Chưa có năm học hiện hành');
+    const year = await this.prisma.schoolYear.findUniqueOrThrow({ where: { id: BigInt(view.year.id) } });
+    const yearClosed = view.year.closed;
     const period = await this.period(year.id, q.semesterId);
     await this.views.limitReadsFor(actor);
     const classes = await this.prisma.schoolClass.findMany({
@@ -268,13 +282,16 @@ export class TermResultsService implements OnModuleInit {
     const year2 = await this.prisma.semester.findMany({ where: { schoolYearId: year.id }, orderBy: { number: 'asc' }, include: { scoreLock: true } });
     const manager = can(actor, 'assessment:manage');
     return {
+      schoolYearId: year.id.toString(),
       schoolYearName: year.name,
+      yearClosed,
+      years: view.years,
       semesterId: period.semesterId?.toString() ?? null,
       periodName: period.name,
       locked: period.locked,
       semesters: year2.map((s) => ({ id: s.id.toString(), name: s.name, locked: !!s.scoreLock })),
-      canFinalize: manager && period.locked && school.finalized < school.students,
-      canPublish: manager && school.published < school.finalized,
+      canFinalize: manager && !yearClosed && period.locked && school.finalized < school.students,
+      canPublish: manager && !yearClosed && school.published < school.finalized,
       school,
       byGrade: [...byGrade.values()].sort((a, b) => a.gradeLevel! - b.gradeLevel!),
       byClass: byClass.sort((a, b) => a.gradeLevel! - b.gradeLevel! || a.label.localeCompare(b.label, 'vi')),
@@ -363,9 +380,15 @@ export class TermResultsService implements OnModuleInit {
   // Kết quả sau hè của một học sinh (BGH): điểm kiểm tra lại các môn được kiểm tra lại, kết quả rèn luyện hè.
   async saveSummer(actor: AuthUser, studentId: string, input: SummerInput, ip?: string): Promise<TermStudentResultDto> {
     assertPermission(actor, 'assessment:manage');
-    const year = await this.currentYear();
-    const snap = await this.prisma.termResult.findFirst({ where: { studentId: parseId(studentId), schoolYearId: year.id, semesterId: null } });
+    const sid = parseId(studentId);
+    // Năm của bản tổng kết: năm được chọn, năm hiện hành, hoặc (sau khi chuyển năm học) năm gần nhất của em.
+    const snap = input.schoolYearId
+      ? await this.prisma.termResult.findFirst({ where: { studentId: sid, schoolYearId: parseId(input.schoolYearId), semesterId: null } })
+      : ((await this.prisma.termResult.findFirst({ where: { studentId: sid, schoolYear: { isCurrent: true }, semesterId: null } })) ??
+        (await this.prisma.termResult.findFirst({ where: { studentId: sid, semesterId: null }, orderBy: { schoolYear: { startDate: 'desc' } } })));
     if (!snap) throw new NotFoundException('Học sinh chưa có tổng kết cả năm đã chốt');
+    // Ngoại lệ có chủ đích của "năm cũ chỉ đọc": thi lại, rèn luyện hè diễn ra sau khi chuyển năm học (bước 35).
+    await assertYearOpen(this.prisma, snap.schoolYearId, { kind: 'summer' });
     const current = this.fromSnapshot(snap);
     const initial = current.initialOutcome;
     if (!PENDING_OUTCOMES.includes(initial!)) throw new ConflictException('Học sinh không thuộc diện kiểm tra lại hoặc rèn luyện trong hè');
@@ -720,6 +743,16 @@ export class TermResultsService implements OnModuleInit {
     return { ranking, formula };
   }
 
+  // Năm học `schoolYearId` là năm đi của lần chuyển năm đang có hiệu lực (năm liền trước năm hiện hành).
+  private async summerYearOpen(schoolYearId: bigint): Promise<boolean> {
+    try {
+      await assertYearOpen(this.prisma, schoolYearId, { kind: 'summer' });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async currentYear() {
     const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true } });
     if (!year) throw new NotFoundException('Chưa có năm học hiện hành');
@@ -762,8 +795,12 @@ export class TermResultsService implements OnModuleInit {
       include: { class: { select: { name: true } } },
     });
     const result = new Map<string, RosterMarkDto>();
+    // Năm đã kết thúc (bước 35): em học trọn năm (ra trường, rời trường sau cuối năm) không bị gắn nhãn.
+    const closedEnd = (await closedYearName(this.prisma, cls.schoolYearId))
+      ? ((await this.prisma.schoolYear.findUnique({ where: { id: cls.schoolYearId }, select: { endDate: true } }))?.endDate ?? null)
+      : null;
     for (const e of rows) {
-      const leftStatus = e.status !== 'STUDYING' ? e.status : null;
+      const leftStatus = e.status !== 'STUDYING' && !(closedEnd && enrolledThroughYear(e, closedEnd)) ? e.status : null;
       const movedToClassName = e.classId !== cls.id ? e.class.name : null;
       if (leftStatus || movedToClassName) {
         result.set(e.studentId.toString(), { leftStatus, leftAt: e.leftAt?.toISOString().slice(0, 10) ?? null, movedToClassName });

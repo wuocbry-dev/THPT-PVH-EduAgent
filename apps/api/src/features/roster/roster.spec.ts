@@ -170,6 +170,16 @@ describe('kiểm tra từng dòng học sinh', () => {
     expect(rows[3]!.dto.messages[0]).toMatch(/loại tài khoản khác/);
   });
 
+  it('mã trùng học sinh đã ra trường: báo rõ, không bỏ qua âm thầm (bước 35)', () => {
+    const [r] = validateRows(
+      'STUDENT',
+      [student(2, { code: 'HS009', fullName: 'E', className: '10A1' })],
+      ctx({ existingStudentCodes: new Set(['HS009']), graduatedStudentCodes: new Map([['HS009', '2026-2027']]) }),
+    );
+    expect(r!.dto.status).toBe('error');
+    expect(r!.dto.messages[0]).toMatch(/đã ra trường \(năm học 2026-2027\)/);
+  });
+
   it('ô công thức là lỗi', () => {
     const [r] = validateRows('STUDENT', [{ row: 2, cells: { code: 'HS001', fullName: '', className: '10A1' }, formula: true }], ctx());
     expect(r!.dto.status).toBe('error');

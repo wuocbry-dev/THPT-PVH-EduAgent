@@ -6,6 +6,7 @@ import { parseId } from '../../common/utils/parse-id.js';
 import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { placementsAt, studyingAt } from '../academic/enrollment.js';
+import { closedYearMessage, closedYearName } from '../academic/school-year-guard.js';
 import { isHomeroomOf } from '../academic/homeroom.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -25,6 +26,7 @@ interface ConductAccess {
   deadline: Date | null;
   semesterLocked: boolean;
   reopen: { until: Date; reason: string } | null;
+  yearClosed: string | null; // năm học đã kết thúc: chỉ xem (bước 35)
   canEdit: boolean;
 }
 
@@ -53,6 +55,7 @@ export class ConductService {
     assertPermission(actor, 'score:enter');
     const access = await this.access(actor, classId, input.semesterId);
     if (!access.homeroom) throw new ForbiddenException(NOT_HOMEROOM);
+    if (access.yearClosed) throw new ConflictException(closedYearMessage(access.yearClosed));
     if (!access.canEdit) {
       throw new ConflictException(
         access.semesterLocked
@@ -158,6 +161,7 @@ export class ConductService {
   async reopen(actor: AuthUser, classId: string, input: ReopenConductInput, ip?: string): Promise<ConductSheetDto> {
     assertPermission(actor, 'assessment:manage');
     const access = await this.access(actor, classId, input.semesterId);
+    if (access.yearClosed) throw new ConflictException(closedYearMessage(access.yearClosed));
     const until = new Date(Date.now() + input.days * 24 * 60 * 60 * 1000);
     await this.prisma.conductReopen.create({
       data: { classId: access.cls.id, semesterId: access.semester.id, reason: input.reason, until, openedBy: BigInt(actor.id) },
@@ -210,6 +214,7 @@ export class ConductService {
     });
     const reopen = reopenRow ? { until: reopenRow.until, reason: reopenRow.reason } : null;
     const open = !semesterLocked && (!deadline || deadline.getTime() > Date.now());
+    const yearClosed = await closedYearName(this.prisma, cls.schoolYearId);
     return {
       cls,
       semester,
@@ -218,7 +223,8 @@ export class ConductService {
       deadline,
       semesterLocked,
       reopen,
-      canEdit: homeroom && (open || !!reopen),
+      yearClosed,
+      canEdit: homeroom && !yearClosed && (open || !!reopen),
     };
   }
 

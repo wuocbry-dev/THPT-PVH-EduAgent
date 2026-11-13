@@ -37,7 +37,9 @@ import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
-import { placementsAt, studyingAt } from '../academic/enrollment.js';
+import { enrolledThroughYear, placementsAt, studyingAt } from '../academic/enrollment.js';
+import { closedYearName } from '../academic/school-year-guard.js';
+import { resolveViewYear } from '../academic/viewable-years.js';
 import { isHomeroomOf } from '../academic/homeroom.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { safeCell } from '../roster/excel.js';
@@ -444,18 +446,20 @@ export class ScoreViewsService {
   // ───────────── Kết quả học tập của một học sinh ─────────────
 
   // Học sinh xem điểm của chính mình: chỉ điểm đã công bố, không thấy điểm bạn khác, không xếp hạng.
-  async myReport(actor: AuthUser): Promise<StudentReportDto> {
+  // Bước 35: chọn được năm trước của chính em; em đã ra trường/chờ xếp lớp mặc định xem năm gần nhất.
+  async myReport(actor: AuthUser, schoolYearId?: string): Promise<StudentReportDto> {
     if (!actor.roles.includes('STUDENT')) throw new ForbiddenException('Chỉ học sinh xem được trang điểm của em');
     await this.limitReads(actor);
-    return this.report(BigInt(actor.id), true);
+    const view = await resolveViewYear(this.prisma, actor, schoolYearId);
+    return { ...(await this.report(BigInt(actor.id), true, view.year ? BigInt(view.year.id) : null)), years: view.years };
   }
 
   // BGH: mọi điểm (cả nháp, có đánh dấu). Giáo viên chủ nhiệm của lớp hiện tại của học sinh: chỉ điểm đã công bố.
-  async studentReport(actor: AuthUser, studentId: string): Promise<StudentReportDto> {
+  async studentReport(actor: AuthUser, studentId: string, schoolYearId?: string): Promise<StudentReportDto> {
     this.assertAnyScoreRole(actor);
     const sid = parseId(studentId);
     const reader = can(actor, 'score:read:all');
-    const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true } });
+    const year = await this.prisma.schoolYear.findFirst({ where: schoolYearId ? { id: parseId(schoolYearId) } : { isCurrent: true } });
     const enrollment = year ? await this.prisma.classEnrollment.findUnique({ where: { studentId_schoolYearId: { studentId: sid, schoolYearId: year.id } } }) : null;
     if (!reader) {
       const homeroom = !!enrollment && can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, enrollment.classId));
@@ -464,7 +468,7 @@ export class ScoreViewsService {
       throw new NotFoundException('Học sinh không tồn tại');
     }
     await this.limitReads(actor);
-    return this.report(sid, !reader);
+    return this.report(sid, !reader, year?.id ?? null);
   }
 
   // ───────────── Thống kê toàn trường (BGH) ─────────────
@@ -623,17 +627,20 @@ export class ScoreViewsService {
 
   // ───────────── Nội bộ ─────────────
 
-  private async report(studentId: bigint, publishedOnly: boolean): Promise<StudentReportDto> {
+  private async report(studentId: bigint, publishedOnly: boolean, schoolYearId: bigint | null): Promise<StudentReportDto> {
     const user = await this.prisma.user.findUnique({ where: { id: studentId }, include: { studentProfile: true } });
-    const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, include: { semesters: { orderBy: { number: 'asc' } } } });
+    const year = schoolYearId
+      ? await this.prisma.schoolYear.findUnique({ where: { id: schoolYearId }, include: { semesters: { orderBy: { number: 'asc' } } } })
+      : null;
     const base = {
       studentId: studentId.toString(),
       studentCode: user?.studentProfile?.studentCode ?? '',
       fullName: user?.fullName ?? '',
       publishedOnly,
       formulaNote: SCORE_FORMULA_NOTE,
+      years: [],
     };
-    if (!year) return { ...base, className: null, schoolYearName: null, semesters: [], year: [] };
+    if (!year) return { ...base, className: null, schoolYearId: null, schoolYearName: null, semesters: [], year: [] };
 
     const enrollment = await this.prisma.classEnrollment.findUnique({
       where: { studentId_schoolYearId: { studentId, schoolYearId: year.id } },
@@ -709,7 +716,7 @@ export class ScoreViewsService {
       .filter((r) => r.has)
       .map(({ has: _has, ...r }) => r);
 
-    return { ...base, className: enrollment?.class.name ?? null, schoolYearName: year.name, semesters, year: yearRows };
+    return { ...base, className: enrollment?.class.name ?? null, schoolYearId: year.id.toString(), schoolYearName: year.name, semesters, year: yearRows };
   }
 
   // Ai được xem sổ điểm lớp–môn–học kỳ và xem ở chế độ nào.
@@ -740,6 +747,10 @@ export class ScoreViewsService {
   // Em có mark xếp sau, cùng thứ tự tên.
   private async classRoster(cls: { id: bigint; schoolYearId: bigint }, at: Date, extraIds: bigint[] = []): Promise<RosterRow[]> {
     const placements = await placementsAt(this.prisma, cls.schoolYearId, at);
+    // Năm đã kết thúc (bước 35): em học trọn năm rồi mới rời trường (ra trường, nghỉ hè) không bị gắn nhãn.
+    const closedEnd = (await closedYearName(this.prisma, cls.schoolYearId))
+      ? ((await this.prisma.schoolYear.findUnique({ where: { id: cls.schoolYearId }, select: { endDate: true } }))?.endDate ?? null)
+      : null;
     const inClass = [...placements.values()].filter((p) => p.classId === cls.id).map((p) => p.studentId);
     const inClassSet = new Set(inClass.map(String));
     const ids = [...inClass, ...[...new Set(extraIds.map(String))].filter((id) => !inClassSet.has(id)).map((id) => BigInt(id))];
@@ -750,7 +761,7 @@ export class ScoreViewsService {
     ]);
     const rows = users.map((u): RosterRow => {
       const p = placements.get(u.id.toString());
-      const leftStatus = p && p.status !== 'STUDYING' ? p.status : null;
+      const leftStatus = p && p.status !== 'STUDYING' && !(closedEnd && enrolledThroughYear(p, closedEnd)) ? p.status : null;
       const movedToClassName = p && p.currentClassId !== cls.id ? (names.get(p.currentClassId.toString()) ?? null) : null;
       return {
         id: u.id,

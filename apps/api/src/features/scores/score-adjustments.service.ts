@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { GradingType, ScoreAdjustmentDto, ScoreStatus, ScoreVerdict } from '@pvh/shared';
+import type { AdjustmentReopenDto, GradingType, ScoreAdjustmentDto, ScoreStatus, ScoreVerdict } from '@pvh/shared';
 import { describeError } from '../../common/logging/log-format.js';
 import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -8,8 +8,9 @@ import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { assertYearOpen, closedYearMessage, closedYearName } from '../academic/school-year-guard.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import type { AdjustmentsQuery, CreateAdjustmentInput, ReviewAdjustmentInput } from './dto/score-views.dto.js';
+import type { AdjustmentReopenInput, AdjustmentsQuery, CreateAdjustmentInput, ReviewAdjustmentInput } from './dto/score-views.dto.js';
 import { desiredFromInput, diffScore, type DesiredScore } from './score-rules.js';
 import { ScoresService } from './scores.service.js';
 
@@ -53,6 +54,10 @@ export class ScoreAdjustmentsService {
     assertPermission(actor, 'score:enter');
     const ctx = await this.scores.access(actor, input.assessmentId, input.classId);
     if (!ctx.inScope) throw new ForbiddenException('Chỉ giáo viên được phân công lớp–môn này mới đề nghị điều chỉnh điểm');
+    // Năm học đã kết thúc (bước 35): chỉ gửi được khi BGH đang mở lại điều chỉnh cho lớp này.
+    if (ctx.yearClosed && !ctx.adjustOpenUntil) {
+      throw new ConflictException(`${closedYearMessage(ctx.yearClosed)} Lớp ${ctx.ac.class.name} chưa được mở lại.`);
+    }
     if (!ctx.deadlinePassed) throw new ConflictException('Đợt thi còn trong hạn nhập điểm, hãy sửa trực tiếp trên bảng điểm');
     await this.scores.limitWrites(actor);
 
@@ -115,9 +120,14 @@ export class ScoreAdjustmentsService {
     await this.scores.limitWrites(actor);
     const adjId = parseId(id);
     const applied = await this.prisma.$transaction(async (tx) => {
-      const adj = await tx.scoreAdjustment.findUnique({ where: { id: adjId }, include: { assessment: { select: { semesterId: true } } } });
+      const adj = await tx.scoreAdjustment.findUnique({
+        where: { id: adjId },
+        include: { assessment: { select: { semesterId: true, semester: { select: { schoolYearId: true } } } } },
+      });
       if (!adj) throw new NotFoundException('Đề nghị điều chỉnh không tồn tại');
       if (adj.status !== 'PENDING') throw new ConflictException('Đề nghị đã được xử lý');
+      // Năm cũ: chỉ duyệt khi lớp đang được mở lại (cùng ngoại lệ với lúc gửi).
+      await assertYearOpen(tx, adj.assessment.semester.schoolYearId, { kind: 'adjustment', classId: adj.classId });
       const current = await tx.score.findUnique({ where: { assessmentId_studentId: { assessmentId: adj.assessmentId, studentId: adj.studentId } } });
       const now = { value: num(current?.value ?? null), verdict: current?.verdict ?? null, status: current?.status ?? null };
       if (!sameScore(now, { value: num(adj.oldValue), verdict: adj.oldVerdict, status: adj.oldStatus })) {
@@ -210,6 +220,54 @@ export class ScoreAdjustmentsService {
     return this.toDto(row);
   }
 
+  // ───────────── Mở lại điều chỉnh điểm năm cũ (bước 35) ─────────────
+
+  // BGH mở lại cho một lớp của năm học đã kết thúc: trong hạn, giáo viên đã dạy lớp gửi đề nghị, BGH duyệt như thường.
+  async reopen(actor: AuthUser, input: AdjustmentReopenInput, ip?: string): Promise<AdjustmentReopenDto> {
+    assertPermission(actor, 'assessment:manage');
+    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(input.classId) }, include: { schoolYear: true } });
+    if (!cls) throw new NotFoundException('Lớp không tồn tại');
+    if (!(await closedYearName(this.prisma, cls.schoolYearId))) {
+      throw new BadRequestException(`Lớp ${cls.name} thuộc năm học còn mở; giáo viên gửi đề nghị điều chỉnh như thường`);
+    }
+    const now = new Date();
+    const row = await this.prisma.adjustmentReopen.create({
+      data: { classId: cls.id, reason: input.reason.trim(), until: new Date(now.getTime() + input.days * 86_400_000), openedBy: BigInt(actor.id), openedAt: now },
+      include: { class: { include: { schoolYear: true } }, opener: { select: { fullName: true } } },
+    });
+    const teachers = await this.prisma.teachingAssignment.findMany({ where: { classId: cls.id }, select: { teacherId: true }, distinct: ['teacherId'] });
+    await this.notifications.notify(
+      teachers.map((t) => ({
+        userId: t.teacherId,
+        title: `Mở lại điều chỉnh điểm lớp ${cls.name} (${cls.schoolYear.name})`,
+        body: `Ban giám hiệu mở lại điều chỉnh điểm lớp ${cls.name} năm học ${cls.schoolYear.name} đến ${row.until.toISOString()}. Lý do: ${row.reason}`,
+      })),
+      'web',
+    );
+    await this.audit.record({
+      userId: actor.id,
+      channel: 'web',
+      action: 'score.adjust.reopen',
+      targetType: 'class',
+      targetId: cls.id.toString(),
+      params: { class: cls.name, year: cls.schoolYear.name, days: input.days },
+      ok: true,
+      ip,
+    });
+    return reopenDto(row);
+  }
+
+  // Các lần mở lại còn hiệu lực (BGH xem ở trang Duyệt điều chỉnh điểm).
+  async reopens(actor: AuthUser): Promise<AdjustmentReopenDto[]> {
+    assertPermission(actor, 'assessment:manage');
+    const rows = await this.prisma.adjustmentReopen.findMany({
+      where: { until: { gt: new Date() } },
+      include: { class: { include: { schoolYear: true } }, opener: { select: { fullName: true } } },
+      orderBy: { until: 'desc' },
+    });
+    return rows.map(reopenDto);
+  }
+
   // ───────────── Nội bộ ─────────────
 
   private desired(gradingType: GradingType, input: CreateAdjustmentInput, studentCode: string): DesiredScore {
@@ -300,4 +358,25 @@ export class ScoreAdjustmentsService {
       reviewNote: r.reviewNote,
     };
   }
+}
+
+function reopenDto(r: {
+  id: bigint;
+  classId: bigint;
+  reason: string;
+  until: Date;
+  openedAt: Date;
+  class: { name: string; schoolYear: { name: string } };
+  opener: { fullName: string };
+}): AdjustmentReopenDto {
+  return {
+    id: r.id.toString(),
+    classId: r.classId.toString(),
+    className: r.class.name,
+    schoolYearName: r.class.schoolYear.name,
+    reason: r.reason,
+    until: r.until.toISOString(),
+    openedAt: r.openedAt.toISOString(),
+    openedByName: r.opener.fullName,
+  };
 }

@@ -18,6 +18,8 @@ import { AcademicService } from './academic.service.js';
 import {
   bulkSessionsSchema,
   classQuerySchema,
+  meQuerySchema,
+  type MeQuery,
   classSchema,
   departmentSchema,
   roomSchema,
@@ -59,8 +61,8 @@ export class AcademicController {
 
   // Thông tin học vụ của chính mình (không cần quyền học vụ).
   @Get('me')
-  me(@CurrentUser() user: AuthUser) {
-    return this.academic.me(user);
+  me(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(meQuerySchema)) q: MeQuery) {
+    return this.academic.me(user, q);
   }
 
   // ── Năm học & học kỳ

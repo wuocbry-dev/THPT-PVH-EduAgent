@@ -282,7 +282,10 @@ export class RosterService {
     const [classes, departments, students, teachers, users] = await Promise.all([
       this.prisma.schoolClass.findMany({ where: { schoolYearId: yearId } }),
       this.prisma.department.findMany(),
-      this.prisma.studentProfile.findMany({ where: { studentCode: { in: codes } }, select: { studentCode: true } }),
+      this.prisma.studentProfile.findMany({
+        where: { studentCode: { in: codes } },
+        select: { studentCode: true, user: { select: { enrollments: { where: { status: 'GRADUATED' }, select: { schoolYear: { select: { name: true } } } } } } },
+      }),
       this.prisma.teacherProfile.findMany({ where: { teacherCode: { in: codes } }, select: { teacherCode: true } }),
       emails.length ? this.prisma.user.findMany({ where: { email: { in: emails } }, select: { email: true } }) : [],
     ]);
@@ -292,6 +295,7 @@ export class RosterService {
       ),
       departments: new Map(departments.map((d) => [normalizeHeader(d.name), { id: d.id, name: d.name }])),
       existingStudentCodes: new Set(students.map((s) => s.studentCode)),
+      graduatedStudentCodes: new Map(students.flatMap((s) => (s.user.enrollments[0] ? [[s.studentCode, s.user.enrollments[0].schoolYear.name] as const] : []))),
       existingTeacherCodes: new Set(teachers.map((t) => t.teacherCode)),
       existingEmails: new Set(users.flatMap((u) => (u.email ? [u.email] : []))),
     };
