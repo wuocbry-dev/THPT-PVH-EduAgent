@@ -89,7 +89,7 @@ export function TeacherGradebook() {
             </Button>
           )}
         </div>
-        {pairs.length === 0 && <EmptyState>Bạn chưa được phân công lớp–môn tính điểm nào trong học kỳ này.</EmptyState>}
+        {pairs.length === 0 && <EmptyState>Bạn chưa được phân công lớp–môn nào trong học kỳ này.</EmptyState>}
         {gradebook.error && <ErrorState message={gradebook.error} onRetry={gradebook.reload} />}
         {gradebook.data && (
           <>

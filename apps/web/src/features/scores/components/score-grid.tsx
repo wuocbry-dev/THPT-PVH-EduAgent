@@ -4,7 +4,10 @@ import {
   ASSESSMENT_CLASS_STATUS_NAMES,
   formatScore,
   parseScore,
+  parseVerdict,
   SCORE_NOTE_MAX,
+  SCORE_VERDICT_NAMES,
+  type GradingType,
   type ScoreEntryInput,
   type ScoreRowDto,
   type ScoreSheetDto,
@@ -23,26 +26,32 @@ const AUTOSAVE_MS = 2000;
 // Ô trong lưới điểm: cùng kiểu ô nhập dùng chung (cỡ dense), giữ thẻ input vì viền đỏ/ghi chú đổi theo từng dòng.
 const cell = "h-9 rounded-xl border border-field-border bg-surface px-2 text-sm text-foreground transition-[border-color,box-shadow] duration-150 focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/35 focus-visible:outline-none disabled:opacity-60";
 
+// value: điểm dạng chữ ("8,5"); môn đánh giá bằng nhận xét: "PASS" | "FAIL" | "" (bước 34).
 interface Draft {
   value: string;
   absent: boolean;
   note: string;
 }
 
-const baseOf = (r: ScoreRowDto): Draft => ({ value: formatScore(r.value), absent: r.status === "ABSENT", note: r.note ?? "" });
+const baseOf = (r: ScoreRowDto): Draft => ({
+  value: r.verdict ?? formatScore(r.value),
+  absent: r.status === "ABSENT",
+  note: r.note ?? "",
+});
 // So sánh theo giá trị đã chuẩn hoá ("8,5" = "8.50").
-const normValue = (v: string) => {
-  const p = parseScore(v);
+const normValue = (v: string, kind: GradingType) => {
+  const p = kind === "COMMENT" ? parseVerdict(v) : parseScore(v);
   return p.ok ? String(p.value) : `!${v.trim()}`;
 };
-const sameDraft = (a: Draft, b: Draft) => a.absent === b.absent && a.note.trim() === b.note.trim() && normValue(a.value) === normValue(b.value);
+const sameDraft = (a: Draft, b: Draft, kind: GradingType) =>
+  a.absent === b.absent && a.note.trim() === b.note.trim() && normValue(a.value, kind) === normValue(b.value, kind);
 
-function problemOf(d: Draft): string | null {
+function problemOf(d: Draft, kind: GradingType): string | null {
   if (d.absent) {
-    if (d.value.trim()) return "Học sinh vắng thì để trống điểm";
+    if (d.value.trim()) return kind === "COMMENT" ? "Học sinh vắng thì để trống kết quả" : "Học sinh vắng thì để trống điểm";
     return d.note.trim() ? null : "Ghi lý do vắng (ốm, tai nạn…)";
   }
-  const parsed = parseScore(d.value);
+  const parsed = kind === "COMMENT" ? parseVerdict(d.value) : parseScore(d.value);
   return parsed.ok ? null : parsed.error;
 }
 
@@ -52,7 +61,8 @@ const toEntry = (studentId: string, d: Draft): ScoreEntryInput =>
     : { studentId, value: d.value.trim() || null, status: "GRADED", note: d.note.trim() || null };
 
 // Bảng điểm một lớp trong một đợt. Giáo viên được phân công: nhập trên lưới (Enter/mũi tên để di chuyển, kiểm tra 0–10 khi gõ,
-// tự lưu sau 2 giây), nhập Excel, công bố. BGH: chỉ xem, đặt/bỏ miễn kiểm tra.
+// tự lưu sau 2 giây), nhập Excel, công bố. Môn đánh giá bằng nhận xét: ô chọn Đạt/Chưa đạt thay cho ô điểm.
+// BGH: chỉ xem, đặt/bỏ miễn kiểm tra.
 export function ScoreGrid({
   sheet,
   onSheet,
@@ -68,22 +78,24 @@ export function ScoreGrid({
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const inputs = useRef<(HTMLInputElement | HTMLSelectElement | null)[]>([]);
   const savingRef = useRef(false);
+  const kind = sheet.gradingType;
+  const comment = kind === "COMMENT";
 
   const rowsById = new Map(sheet.rows.map((r) => [r.studentId, r]));
   const changed = Object.entries(drafts).filter(([id, d]) => {
     const row = rowsById.get(id);
-    return row && !sameDraft(d, baseOf(row));
+    return row && !sameDraft(d, baseOf(row), kind);
   });
-  const invalid = changed.filter(([, d]) => problemOf(d));
+  const invalid = changed.filter(([, d]) => problemOf(d, kind));
   const dirty = changed.length > 0;
   useUnsavedWarning(dirty);
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   const save = useCallback(async () => {
     if (savingRef.current) return false;
-    const ready = changed.filter(([, d]) => !problemOf(d));
+    const ready = changed.filter(([, d]) => !problemOf(d, kind));
     if (ready.length === 0) return invalid.length === 0;
     savingRef.current = true;
     setSaving(true);
@@ -103,7 +115,7 @@ export function ScoreGrid({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [changed, invalid.length, sheet.assessment.id, sheet.classId, onSheet]);
+  }, [changed, invalid.length, kind, sheet.assessment.id, sheet.classId, onSheet]);
 
   // Tự lưu nháp: 2 giây sau lần gõ cuối, chỉ gửi các ô hợp lệ.
   const readyCount = changed.length - invalid.length;
@@ -117,13 +129,15 @@ export function ScoreGrid({
     setDrafts((prev) => ({ ...prev, [row.studentId]: { ...(prev[row.studentId] ?? baseOf(row)), ...patch } }));
   }
 
-  function onKey(e: KeyboardEvent<HTMLInputElement>, index: number) {
+  function onKey(e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>, index: number) {
+    // Ô chọn Đạt/Chưa đạt: mũi tên lên/xuống đổi lựa chọn, chỉ Enter chuyển dòng.
+    if (comment && e.key !== "Enter") return;
     const move = e.key === "Enter" || e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!move) return;
     e.preventDefault();
     const next = inputs.current[index + move];
     next?.focus();
-    next?.select();
+    if (next instanceof HTMLInputElement) next.select();
   }
 
   async function onPublish() {
@@ -134,8 +148,8 @@ export function ScoreGrid({
     const missing = sheet.counts.missing;
     const message =
       `Công bố điểm đợt ${sheet.assessment.code} cho lớp ${sheet.className}?` +
-      (missing > 0 ? `\n\nCòn ${missing} học sinh chưa có điểm.` : "\n\nĐã đủ điểm cho cả lớp.") +
-      "\nSau khi công bố, học sinh sẽ xem được điểm; vẫn sửa được trong hạn nhập điểm.";
+      (missing > 0 ? `\n\nCòn ${missing} học sinh chưa có ${comment ? "kết quả" : "điểm"}.` : `\n\nĐã đủ ${comment ? "kết quả" : "điểm"} cho cả lớp.`) +
+      "\nSau khi công bố, học sinh sẽ xem được; vẫn sửa được trong hạn nhập điểm.";
     if (!(await ask(message))) return;
     try {
       onSheet(await publishScores(sheet.assessment.id, sheet.classId));
@@ -166,7 +180,7 @@ export function ScoreGrid({
           {sheet.publishedAt && ` lúc ${formatDateTime(sheet.publishedAt)}`}
         </span>
         <span>
-          Sĩ số {counts.students} · Có điểm {counts.graded} · Vắng {counts.absent} · Miễn {counts.exempt} ·{" "}
+          Sĩ số {counts.students} · {comment ? "Đã đánh giá" : "Có điểm"} {counts.graded} · Vắng {counts.absent} · Miễn {counts.exempt} ·{" "}
           <span className={counts.missing > 0 ? "text-warning" : ""}>Còn trống {counts.missing}</span>
         </span>
         {sheet.effectiveDeadline && (
@@ -184,6 +198,9 @@ export function ScoreGrid({
       {!sheet.canEdit && !sheet.deadlinePassed && (
         <p className="text-sm text-muted">Chế độ xem: chỉ giáo viên được phân công lớp–môn này mới nhập điểm.</p>
       )}
+      {comment && (
+        <p className="text-sm text-muted">Môn đánh giá bằng nhận xét: chọn Đạt hoặc Chưa đạt cho từng học sinh (Excel ghi Đ/CĐ).</p>
+      )}
       {error && <p className={errorClass}>{error}</p>}
 
       <Table stickyFirstColumn>
@@ -192,7 +209,7 @@ export function ScoreGrid({
             <th className="py-2 pr-3">STT</th>
             <th className="py-2 pr-3">Mã HS</th>
             <th className="py-2 pr-3">Họ và tên</th>
-            <th className="py-2 pr-3">Điểm</th>
+            <th className="py-2 pr-3">{comment ? "Đánh giá" : "Điểm"}</th>
             <th className="py-2 pr-3">Vắng</th>
             <th className="py-2 pr-3">Ghi chú</th>
             {sheet.canExempt && <th className="py-2">Miễn</th>}
@@ -201,7 +218,7 @@ export function ScoreGrid({
         <tbody className="divide-y divide-border">
           {sheet.rows.map((row, index) => {
             const d = drafts[row.studentId] ?? baseOf(row);
-            const problem = drafts[row.studentId] ? problemOf(d) : null;
+            const problem = drafts[row.studentId] ? problemOf(d, kind) : null;
             const exempt = row.status === "EXEMPT";
             // Điểm nhập ở lớp khác (đợt chung của khối, trước khi em chuyển đến) chỉ xem ở đây.
             const editable = sheet.canEdit && !exempt && row.editable;
@@ -221,6 +238,23 @@ export function ScoreGrid({
                 <td className="py-1 pr-3">
                   {exempt ? (
                     <span className="text-muted">Miễn</span>
+                  ) : editable && comment ? (
+                    <select
+                      ref={(el) => {
+                        inputs.current[index] = el;
+                      }}
+                      aria-label={`Đánh giá của ${row.fullName}`}
+                      aria-invalid={!!problem}
+                      value={d.value}
+                      disabled={d.absent}
+                      onChange={(e) => edit(row, { value: e.target.value })}
+                      onKeyDown={(e) => onKey(e, index)}
+                      className={`${cell} w-32 ${problem ? "border-danger" : ""}`}
+                    >
+                      <option value="">—</option>
+                      <option value="PASS">{SCORE_VERDICT_NAMES.PASS}</option>
+                      <option value="FAIL">{SCORE_VERDICT_NAMES.FAIL}</option>
+                    </select>
                   ) : editable ? (
                     <input
                       ref={(el) => {
@@ -237,7 +271,7 @@ export function ScoreGrid({
                       className={`${cell} w-20 text-right ${problem ? "border-danger" : ""}`}
                     />
                   ) : (
-                    <span>{d.absent ? "—" : d.value}</span>
+                    <span>{d.absent ? "—" : comment ? (row.verdict ? SCORE_VERDICT_NAMES[row.verdict] : "") : d.value}</span>
                   )}
                   {problem && <p className="text-xs text-danger">{problem}</p>}
                 </td>

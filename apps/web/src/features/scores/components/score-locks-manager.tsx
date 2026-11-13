@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { toIsoDay } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { getScoreFormula, getScoreLocks, setScoreDeadline, setScoreFormula, setScoreLock } from "../api/scores-api";
+import { RankingEditor } from "./ranking-editor";
 import { deadlineText } from "./score-views";
 import { Button, DateInput, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, useConfirm, useToast } from "@/shared/ui";
 
@@ -150,7 +151,7 @@ function FormulaEditor() {
 }
 
 // Cổng BGH: hạn nhập điểm chung theo học kỳ–loại đợt (hạn riêng của đợt vẫn được ưu tiên), khoá/mở khoá sổ học kỳ,
-// công thức điểm trung bình (mặc định Thông tư 22/2021).
+// công thức điểm trung bình và quy tắc xếp loại, tổng kết (mặc định Thông tư 22/2021).
 export function ScoreLocksManager() {
   const locks = useData(getScoreLocks, undefined);
   const [error, setError] = useState<string | null>(null);
@@ -169,6 +170,9 @@ export function ScoreLocksManager() {
           Hạn nhập điểm và khoá sổ
         </h2>
         <p className="max-w-3xl text-sm text-muted">
+          Khoá sổ học kỳ là điều kiện để chốt tổng kết (mục Tổng kết và xếp loại); đã chốt thì không mở khoá được nữa.
+        </p>
+        <p className="max-w-3xl text-sm text-muted">
           Qua hạn (hoặc khi học kỳ đã khoá sổ) giáo viên không sửa điểm trực tiếp được; muốn sửa phải gửi đề nghị điều chỉnh kèm lý do để
           Ban giám hiệu duyệt. Hạn riêng đặt cho từng đợt thi được ưu tiên hơn hạn chung ở đây.
         </p>
@@ -182,6 +186,12 @@ export function ScoreLocksManager() {
           Công thức điểm trung bình
         </h2>
         <FormulaEditor />
+      </section>
+      <section className="space-y-3" aria-labelledby="quy-tac-xep-loai">
+        <h2 id="quy-tac-xep-loai" className="text-xl font-semibold">
+          Quy tắc xếp loại và tổng kết
+        </h2>
+        <RankingEditor />
       </section>
     </div>
   );

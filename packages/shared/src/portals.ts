@@ -62,6 +62,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'thong-ke-diem', label: 'Xem và thống kê điểm', permissions: ['score:read:all'] },
       { slug: 'khoa-so-diem', label: 'Hạn nhập và khoá sổ', permissions: ['assessment:manage'] },
       { slug: 'dieu-chinh-diem', label: 'Duyệt điều chỉnh điểm', permissions: ['assessment:manage'] },
+      { slug: 'tong-ket', label: 'Tổng kết và xếp loại', permissions: ['score:read:all'] },
       { slug: 'thong-bao', label: 'Thông báo' },
       { slug: 'bai-viet', label: 'Bài viết và duyệt bài', permissions: ['post:create'] },
       { slug: 'thu-vien-so', label: 'Thư viện số', permissions: ['library:manage'] },

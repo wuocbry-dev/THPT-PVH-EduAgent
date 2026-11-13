@@ -4,6 +4,8 @@ import {
   type AssessmentType,
   type ClassSummaryDto,
   type GradebookDto,
+  type RankingRules,
+  type RankingRulesDto,
   type ScoreAdjustmentDto,
   type ScoreAdjustmentStatus,
   type ScoreFormula,
@@ -126,6 +128,10 @@ export const getScoreStats = (q: { semesterId?: string; gradeLevel?: number | ""
 export const getScoreFormula = () => api<ScoreFormulaDto>("/scores/formula");
 
 export const setScoreFormula = (formula: ScoreFormula) => api<ScoreFormulaDto>("/scores/formula", json("PUT", formula));
+
+export const getRanking = () => api<RankingRulesDto>("/scores/ranking");
+
+export const setRanking = (rules: RankingRules) => api<RankingRulesDto>("/scores/ranking", json("PUT", rules));
 
 export const getScoreLocks = () => api<ScoreLockDto[]>("/scores/locks");
 

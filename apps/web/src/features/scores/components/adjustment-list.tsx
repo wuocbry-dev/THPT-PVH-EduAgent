@@ -5,15 +5,19 @@ import {
   formatScore,
   SCORE_ADJUSTMENT_STATUS_NAMES,
   SCORE_STATUS_NAMES,
+  SCORE_VERDICT_NAMES,
   type ScoreAdjustmentDto,
   type ScoreStatus,
+  type ScoreVerdict,
 } from "@pvh/shared";
 import type { ReactNode } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { EmptyState } from "@/shared/ui";
 
-const scoreText = (value: string | null, status: ScoreStatus | null) =>
-  status === "GRADED" ? formatScore(value) : status ? SCORE_STATUS_NAMES[status] : "(trống)";
+const scoreText = (value: string | null, verdict: ScoreVerdict | null, status: ScoreStatus | null) => {
+  if (status === "GRADED") return verdict ? SCORE_VERDICT_NAMES[verdict] : formatScore(value);
+  return status ? SCORE_STATUS_NAMES[status] : "(trống)";
+};
 
 // Danh sách đề nghị điều chỉnh: giáo viên (huỷ đề nghị của mình) và BGH (duyệt/từ chối) dùng chung.
 export function AdjustmentList({
@@ -36,8 +40,8 @@ export function AdjustmentList({
             </span>
           </div>
           <p>
-            {a.studentName} ({a.studentCode}): <strong>{scoreText(a.oldValue, a.oldStatus)}</strong> →{" "}
-            <strong>{scoreText(a.newValue, a.newStatus)}</strong>
+            {a.studentName} ({a.studentCode}): <strong>{scoreText(a.oldValue, a.oldVerdict, a.oldStatus)}</strong> →{" "}
+            <strong>{scoreText(a.newValue, a.newVerdict, a.newStatus)}</strong>
             {a.newNote && <span className="text-muted"> · ghi chú: {a.newNote}</span>}
           </p>
           <p>Lý do: {a.reason}</p>

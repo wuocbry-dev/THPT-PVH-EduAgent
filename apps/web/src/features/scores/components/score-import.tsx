@@ -68,8 +68,11 @@ export function ScoreImport({ sheet, onSheet, disabled }: { sheet: ScoreSheetDto
         </Button>
       </div>
       <p className="text-sm text-muted">
-        Tải file mẫu đã điền sẵn mã và tên học sinh lớp {className}, điền cột Điểm (0–10, dấu phẩy hoặc chấm). Ô trống được giữ nguyên;
-        vắng có lý do thì để trống điểm và ghi lý do ở cột Ghi chú.
+        Tải file mẫu đã điền sẵn mã và tên học sinh lớp {className},{" "}
+        {sheet.gradingType === "COMMENT"
+          ? "điền cột Đánh giá: Đ (Đạt) hoặc CĐ (Chưa đạt)."
+          : "điền cột Điểm (0–10, dấu phẩy hoặc chấm)."}{" "}
+        Ô trống được giữ nguyên; vắng có lý do thì để trống và ghi lý do ở cột Ghi chú.
       </p>
       {disabled && <p className="text-sm text-warning">Còn điểm chưa lưu trên lưới: hãy lưu trước khi nhập từ Excel.</p>}
       <form onSubmit={onPreview} className="flex flex-wrap items-end gap-3">
@@ -120,7 +123,7 @@ export function ScoreImport({ sheet, onSheet, disabled }: { sheet: ScoreSheetDto
                 <th className="py-2 pr-3">Kết quả</th>
                 <th className="py-2 pr-3">Mã HS</th>
                 <th className="py-2 pr-3">Họ tên</th>
-                <th className="py-2 pr-3">Điểm</th>
+                <th className="py-2 pr-3">{sheet.gradingType === "COMMENT" ? "Đánh giá" : "Điểm"}</th>
                 <th className="py-2">Ghi chú / lỗi</th>
               </tr>
             </thead>

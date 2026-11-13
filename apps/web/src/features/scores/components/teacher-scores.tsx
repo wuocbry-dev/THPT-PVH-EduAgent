@@ -113,7 +113,7 @@ export function TeacherScores() {
       </div>
 
       {pairs.length === 0 && (
-        <EmptyState>Học kỳ này bạn chưa được phân công môn tính điểm nào. Liên hệ Ban giám hiệu nếu cần.</EmptyState>
+        <EmptyState>Học kỳ này bạn chưa được phân công môn nào. Liên hệ Ban giám hiệu nếu cần.</EmptyState>
       )}
       {error && <p className={errorClass}>{error}</p>}
       {assessments.error && <ErrorState message={assessments.error} onRetry={assessments.reload} />}

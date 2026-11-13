@@ -5,11 +5,14 @@ import {
   ASSESSMENT_TYPE_NAMES,
   formatScore,
   SCORE_STATUS_NAMES,
+  SCORE_VERDICT_NAMES,
   type ClassSummaryDto,
   type GradebookCellDto,
   type GradebookDto,
   type ScoreAverageDto,
   type StudentReportDto,
+  type StudentScoreEntryDto,
+  type SubjectVerdictDto,
 } from "@pvh/shared";
 import { formatDate, formatDateTime } from "@/shared/lib/format";
 import { buttonStyles, EmptyState, Table } from "@/shared/ui";
@@ -35,13 +38,29 @@ export function AverageCell({ average }: { average: ScoreAverageDto | null }) {
   );
 }
 
-function cellText(c: GradebookCellDto): string {
-  if (c.status === "GRADED") return formatScore(c.value);
+// Kết quả học kỳ của môn đánh giá bằng nhận xét: Đạt/Chưa đạt, hoặc "chưa đủ" kèm lần đánh giá còn thiếu.
+export function VerdictCell({ verdict }: { verdict: SubjectVerdictDto | null }) {
+  if (!verdict || verdict.value === null) {
+    return (
+      <span className="text-muted" title={verdict?.missing.join("; ") || undefined}>
+        {verdict?.provisional ? "Chưa đủ" : "–"}
+        {verdict?.provisional && <span className="sr-only">: {verdict.missing.join("; ")}</span>}
+      </span>
+    );
+  }
+  return <strong className={verdict.value === "FAIL" ? "text-danger" : undefined}>{SCORE_VERDICT_NAMES[verdict.value]}</strong>;
+}
+
+function cellText(c: Pick<GradebookCellDto, "status" | "value" | "verdict">): string {
+  if (c.status === "GRADED") return c.verdict ? SCORE_VERDICT_NAMES[c.verdict] : formatScore(c.value);
   if (c.status) return SCORE_STATUS_NAMES[c.status];
   return "";
 }
 
-// Sổ điểm một lớp–môn–học kỳ: cột là các đợt thi (kèm mã), dòng là học sinh, cột cuối là ĐTB môn.
+const entryText = (e: StudentScoreEntryDto) => cellText(e);
+
+// Sổ điểm một lớp–môn–học kỳ: cột là các đợt thi (kèm mã), dòng là học sinh, cột cuối là ĐTB môn (môn đánh giá bằng
+// nhận xét: kết quả học kỳ Đạt/Chưa đạt).
 // onCell: giáo viên bấm ô đã khoá để gửi đề nghị điều chỉnh.
 export function GradebookTable({
   g,
@@ -54,7 +73,9 @@ export function GradebookTable({
     <div className="space-y-2">
       <p className="text-sm">
         <strong>{g.subjectName}</strong> · lớp {g.className} · {g.semesterName} – {g.schoolYearName}
-        {g.periodsPerWeek !== null && ` · ${g.periodsPerWeek} tiết/tuần`} · cần tối thiểu {g.requiredRegular} điểm thường xuyên
+        {g.gradingType === "COMMENT"
+          ? ` · đánh giá bằng nhận xét, cần ${g.requiredRegular} lần đánh giá thường xuyên`
+          : `${g.periodsPerWeek !== null ? ` · ${g.periodsPerWeek} tiết/tuần` : ""} · cần tối thiểu ${g.requiredRegular} điểm thường xuyên`}
         {g.semesterLocked && <span className="ml-2 text-danger">· Học kỳ đã khoá sổ</span>}
       </p>
       {g.publishedOnly && <p className="text-sm text-muted">Chỉ hiện điểm đã được giáo viên công bố.</p>}
@@ -84,7 +105,7 @@ export function GradebookTable({
                   {c.fromClassName && <span className="block text-xs font-normal text-muted">từ lớp {c.fromClassName}</span>}
                 </th>
               ))}
-              <th className={`${th} text-center`}>ĐTB môn</th>
+              <th className={`${th} text-center`}>{g.gradingType === "COMMENT" ? "Kết quả học kỳ" : "ĐTB môn"}</th>
             </tr>
           </thead>
           <tbody>
@@ -125,7 +146,7 @@ export function GradebookTable({
                   );
                 })}
                 <td className={`${td} text-center`}>
-                  <AverageCell average={r.average} />
+                  {g.gradingType === "COMMENT" ? <VerdictCell verdict={r.verdict} /> : <AverageCell average={r.average} />}
                 </td>
               </tr>
             ))}
@@ -181,7 +202,7 @@ export function ClassSummaryTable({ s, onStudent }: { s: ClassSummaryDto; onStud
                 </td>
                 {r.averages.map((a, ai) => (
                   <td key={s.subjects[ai]!.id} className={`${td} text-center`}>
-                    <AverageCell average={a} />
+                    {s.subjects[ai]!.gradingType === "COMMENT" ? <VerdictCell verdict={r.verdicts[ai] ?? null} /> : <AverageCell average={a} />}
                   </td>
                 ))}
               </tr>
@@ -216,7 +237,7 @@ export function StudentReportView({ report }: { report: StudentReportDto }) {
               <tr>
                 <th className={th}>Môn</th>
                 <th className={th}>Các cột điểm</th>
-                <th className={`${th} text-center`}>ĐTB môn</th>
+                <th className={`${th} text-center`}>ĐTB / kết quả</th>
               </tr>
             </thead>
             <tbody>
@@ -224,10 +245,8 @@ export function StudentReportView({ report }: { report: StudentReportDto }) {
                 <tr key={sub.subjectId} className="border-b border-border align-top">
                   <td className={td}>{sub.subjectName}</td>
                   <td className="px-2 py-1.5">
-                    {sub.gradingType === "COMMENT" ? (
-                      <span className="text-muted">Đánh giá bằng nhận xét (Đạt/Chưa đạt)</span>
-                    ) : sub.entries.length === 0 ? (
-                      <span className="text-muted">Chưa có điểm</span>
+                    {sub.entries.length === 0 ? (
+                      <span className="text-muted">{sub.gradingType === "COMMENT" ? "Chưa có kết quả đánh giá" : "Chưa có điểm"}</span>
                     ) : (
                       <ul className="flex flex-wrap gap-2">
                         {sub.entries.map((e) => (
@@ -237,7 +256,7 @@ export function StudentReportView({ report }: { report: StudentReportDto }) {
                             title={`${e.code} · ${formatDate(e.testDate)}${e.note ? ` · ${e.note}` : ""}`}
                           >
                             <span className="text-xs text-muted">{ASSESSMENT_TYPE_NAMES[e.type]}: </span>
-                            <strong>{e.status === "GRADED" ? formatScore(e.value) : SCORE_STATUS_NAMES[e.status]}</strong>
+                            <strong>{entryText(e)}</strong>
                             <span className="ml-1 font-mono text-xs text-muted">{e.code}</span>
                             {!e.published && <span className="ml-1 text-xs text-warning">(nháp)</span>}
                           </li>
@@ -245,7 +264,9 @@ export function StudentReportView({ report }: { report: StudentReportDto }) {
                       </ul>
                     )}
                   </td>
-                  <td className={`${td} text-center`}>{sub.gradingType === "SCORE" ? <AverageCell average={sub.average} /> : ""}</td>
+                  <td className={`${td} text-center`}>
+                    {sub.gradingType === "SCORE" ? <AverageCell average={sub.average} /> : <VerdictCell verdict={sub.verdict} />}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -260,7 +281,7 @@ export function StudentReportView({ report }: { report: StudentReportDto }) {
             {report.year.map((y) => (
               <li key={y.subjectId} className="flex justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm">
                 <span>{y.subjectName}</span>
-                <AverageCell average={y.average} />
+                {y.gradingType === "COMMENT" ? <VerdictCell verdict={y.verdict} /> : <AverageCell average={y.average} />}
               </li>
             ))}
           </ul>

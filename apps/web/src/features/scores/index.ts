@@ -6,3 +6,4 @@ export { StudentScores } from "./components/student-scores";
 export { HomeroomScoreBoard } from "./components/homeroom-score-board";
 export { TeacherGradebook } from "./components/teacher-gradebook";
 export { TeacherScores } from "./components/teacher-scores";
+export { RosterMark } from "./components/roster-mark";
