@@ -72,6 +72,8 @@ export const SETTING_KEYS = [
   'timetable.frame',
   'scores.formula',
   'scores.ranking',
+  'academic.graduate_lock_days',
+  'academic.elective_review_below',
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
@@ -281,6 +283,20 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     defaultValue: JSON.stringify(DEFAULT_RANKING_RULES),
     optional: false,
     input: 'json',
+  },
+  'academic.graduate_lock_days': {
+    label: 'Khoá tài khoản học sinh ra trường sau (ngày)',
+    description: 'Sau khi chuyển năm học, học sinh ra trường vẫn đăng nhập để xem điểm của mình trong số ngày này rồi tài khoản tự khoá (0–365).',
+    defaultValue: '30',
+    optional: false,
+    input: 'number',
+  },
+  'academic.elective_review_below': {
+    label: 'Mốc xem lại tổ hợp khi chuyển năm (ĐTB môn lựa chọn dưới)',
+    description: 'Ở bước xếp học sinh, bộ lọc "môn lựa chọn có ĐTB < mốc" giúp BGH thấy nhanh em nào cần xem lại tổ hợp (0–10, vd. 5 hoặc 5.5). Không tự chuyển em nào.',
+    defaultValue: '5',
+    optional: false,
+    input: 'text',
   },
 };
 

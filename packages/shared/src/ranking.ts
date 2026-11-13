@@ -1,3 +1,4 @@
+import type { ViewableYearDto } from './rollover.js';
 // Đánh giá, xếp loại và tổng kết theo Thông tư 22/2021/TT-BGDĐT (bước 34). Mọi kết quả là HÀM THUẦN tính lại từ điểm,
 // đánh giá rèn luyện và quy tắc (khoá `scores.ranking`); chỉ lưu bản chụp khi Ban giám hiệu chốt tổng kết (term_results).
 // Ngưỡng dưới đây là MẶC ĐỊNH, nhà trường cần đối chiếu văn bản hiện hành (RANKING_NOTE luôn hiện ở giao diện).
@@ -366,6 +367,7 @@ export interface ClassTermResultsDto {
   className: string;
   gradeLevel: number;
   schoolYearName: string;
+  yearClosed: boolean; // năm học đã kết thúc: chỉ xem (kết quả sau hè của năm liền trước vẫn nhập được)
   semesterId: string | null; // null = cả năm
   periodName: string;
   view: ScoreView;
@@ -386,7 +388,9 @@ export interface ClassTermResultsDto {
 export interface MyTermResultsDto {
   studentCode: string;
   fullName: string;
+  schoolYearId: string | null;
   schoolYearName: string | null;
+  years: ViewableYearDto[]; // năm em xem được (năm trước của chính em)
   periods: { semesterId: string | null; periodName: string; subjects: TermSubjectColumnDto[]; result: TermStudentResultDto }[];
   note: string;
 }
@@ -421,7 +425,10 @@ export interface TermSummaryStudentDto {
 }
 
 export interface TermSummaryDto {
+  schoolYearId: string;
   schoolYearName: string;
+  yearClosed: boolean;
+  years: ViewableYearDto[];
   semesterId: string | null;
   periodName: string;
   locked: boolean;

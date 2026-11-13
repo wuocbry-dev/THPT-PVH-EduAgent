@@ -65,6 +65,7 @@ export interface SubjectDto {
   departmentId: string | null;
   departmentName: string | null;
   gradingType: GradingType;
+  isElective: boolean; // môn lựa chọn (bước 35: rà soát tổ hợp khi chuyển năm học)
 }
 
 export interface RoomDto {
@@ -197,7 +198,10 @@ export interface MyAcademicDto {
   // Học sinh: trạng thái trong lớp năm hiện hành; khác STUDYING thì cổng học sinh chỉ còn Hồ sơ và Điểm (bước 33).
   enrollmentStatus: EnrollmentStatus | null;
   leftAt: string | null;
-  homeroomClasses: { id: string; name: string; studentCount: number }[]; // giáo viên: lớp chủ nhiệm (năm hiện hành)
+  // Học sinh không có lớp ở năm hiện hành (bước 35): trạng thái lấy theo năm gần nhất (vd. GRADUATED), hoặc đang chờ xếp lớp.
+  lastSchoolYearName: string | null;
+  pendingPlacement: boolean;
+  homeroomClasses: { id: string; name: string; studentCount: number }[]; // giáo viên: lớp chủ nhiệm (năm đang xem)
 }
 
 // GET /api/system/overview – số liệu toàn trường cho trang tổng quan của Ban giám hiệu.

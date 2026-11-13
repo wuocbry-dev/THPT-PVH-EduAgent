@@ -1,3 +1,4 @@
+import type { ViewableYearDto } from './rollover.js';
 // Đợt thi/kiểm tra và nhập điểm (bước 18). Điểm là dữ liệu nhạy cảm: ADMIN, AI Agent, Telegram không đọc/ghi điểm.
 import type { EnrollmentStatus, GradingType } from './academic.js';
 import type { SubjectVerdictDto } from './ranking.js';
@@ -135,11 +136,25 @@ export interface ScoreSheetDto {
   deadlinePassed: boolean; // quá hạn có hiệu lực hoặc học kỳ đã khoá sổ
   effectiveDeadline: string | null; // hạn riêng của đợt, không có thì hạn chung theo học kỳ–loại (bước 19)
   semesterLocked: boolean;
+  yearClosed: boolean; // năm học đã kết thúc: chỉ xem (bước 35)
+  adjustOpenUntil: string | null; // năm cũ: BGH đang mở lại điều chỉnh điểm cho lớp tới lúc này
   canEdit: boolean; // giáo viên được phân công, chưa quá hạn
   canExempt: boolean; // BGH (assessment:manage)
   canPublish: boolean;
   rows: ScoreRowDto[];
   counts: { students: number; graded: number; absent: number; exempt: number; missing: number };
+}
+
+// Mở lại điều chỉnh điểm cho một lớp của năm học đã kết thúc (bước 35).
+export interface AdjustmentReopenDto {
+  id: string;
+  classId: string;
+  className: string;
+  schoolYearName: string;
+  reason: string;
+  until: string;
+  openedAt: string;
+  openedByName: string;
 }
 
 export interface ScoreEntryInput {
@@ -201,7 +216,9 @@ export interface ScoreContextDto {
   subjects: { id: string; code: string; name: string; gradingType: GradingType }[]; // cho BGH tạo đợt chung
   canManage: boolean;
   canReadAll: boolean; // BGH (score:read:all)
-  homeroomClasses: { id: string; name: string }[]; // lớp chủ nhiệm của giáo viên trong năm hiện hành (bước 19)
+  homeroomClasses: { id: string; name: string }[]; // lớp chủ nhiệm của giáo viên trong năm đang xem (bước 19)
+  years: ViewableYearDto[]; // bộ chọn năm học (bước 35)
+  yearClosed: boolean; // năm đang xem đã kết thúc: chỉ xem
 }
 
 export interface ScoreProgressClassDto extends AssessmentClassDto {
@@ -435,7 +452,9 @@ export interface StudentReportDto {
   studentCode: string;
   fullName: string;
   className: string | null;
+  schoolYearId: string | null;
   schoolYearName: string | null;
+  years: ViewableYearDto[]; // học sinh: năm em xem được (năm trước của chính em)
   publishedOnly: boolean;
   semesters: { semesterId: string; semesterName: string; subjects: StudentSubjectReportDto[] }[];
   year: { subjectId: string; subjectName: string; gradingType: GradingType; average: ScoreAverageDto | null; verdict: SubjectVerdictDto | null }[];
