@@ -27,6 +27,8 @@ export interface PublicPostDto extends PublicPostSummaryDto {
   content: string;
   authorName: string;
   thumbnailCaption: string | null;
+  // Bước 36: có sửa nội dung sau khi đăng thì hiện "Cập nhật lúc …".
+  revisedAt: string | null;
   attachments: PublicAttachmentDto[];
   // Tối đa 5 bài đã đăng cùng chuyên mục, mới nhất, trừ bài này.
   related: PublicPostSummaryDto[];

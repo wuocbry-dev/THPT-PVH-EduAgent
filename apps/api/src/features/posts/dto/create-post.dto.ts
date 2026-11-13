@@ -72,7 +72,17 @@ export const createPostFormSchema = createPostSchema.extend({
 });
 export type CreatePostFormInput = z.infer<typeof createPostFormSchema>;
 
-export const updatePostSchema = createPostFormSchema.partial();
+export const updatePostSchema = createPostFormSchema.partial().extend({
+  // Bước 36: ghi chú cho phiên bản (vd. "Sửa lỗi chính tả").
+  revisionNote: z.string().trim().max(300).nullish(),
+});
+
+// So sánh hai phiên bản: GET /posts/:id/revisions/compare?from=&to=
+export const compareRevisionsQuerySchema = z.object({
+  from: z.coerce.number().int().min(1),
+  to: z.coerce.number().int().min(1),
+});
+export type CompareRevisionsQuery = z.infer<typeof compareRevisionsQuerySchema>;
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 
 // publishAt là ISO string; bỏ trống khi duyệt = đăng ngay.

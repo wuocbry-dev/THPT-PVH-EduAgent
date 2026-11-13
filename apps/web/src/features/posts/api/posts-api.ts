@@ -1,4 +1,4 @@
-import type { CreatePostRequest, PostAction, PostDto, PostStatus, UpdatePostRequest } from "@pvh/shared";
+import type { CreatePostRequest, PostAction, PostDto, PostRevisionDiffDto, PostRevisionDto, PostStatus, UpdatePostRequest } from "@pvh/shared";
 import { api } from "@/shared/lib/api-client";
 
 export function listManagePosts(filters: { status: PostStatus | ""; categoryId: string }) {
@@ -20,8 +20,15 @@ export function updatePost(id: string, body: UpdatePostRequest) {
   return api<PostDto>(`/posts/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 }
 
+// Phiên bản bài viết (bước 36).
+export const getPostRevisions = (id: string) => api<PostRevisionDto[]>(`/posts/${id}/revisions`);
+export const comparePostRevisions = (id: string, from: number, to: number) =>
+  api<PostRevisionDiffDto>(`/posts/${id}/revisions/compare?from=${from}&to=${to}`);
+export const restorePostRevision = (id: string, version: number) =>
+  api<PostDto>(`/posts/${id}/revisions/${version}/restore`, { method: "POST" });
+
 // Đường dẫn của từng thao tác chuyển trạng thái (khớp posts.controller.ts).
-const ACTION_PATHS: Record<Exclude<PostAction, "edit" | "delete">, string> = {
+const ACTION_PATHS: Record<Exclude<PostAction, "edit" | "revise" | "delete">, string> = {
   submit: "submit",
   approve: "approve",
   reject: "reject",

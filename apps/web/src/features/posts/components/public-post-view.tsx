@@ -1,6 +1,6 @@
 import type { PublicPostDto } from "@pvh/shared";
 import { env } from "@/shared/config/env";
-import { formatDate } from "@/shared/lib/format";
+import { formatDate, formatDateTime } from "@/shared/lib/format";
 import { Breadcrumbs } from "@/shared/ui";
 import { PostArticle } from "./view/post-article";
 import { RelatedPosts } from "./view/related-posts";
@@ -28,6 +28,12 @@ export function PublicPostView({ post }: { post: PublicPostDto }) {
           <>
             <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time> · {post.authorName} ·{" "}
             {post.viewCount.toLocaleString("vi-VN")} lượt xem
+            {post.revisedAt && (
+              <>
+                {" "}
+                · Cập nhật lúc <time dateTime={post.revisedAt}>{formatDateTime(post.revisedAt)}</time>
+              </>
+            )}
           </>
         }
         post={{

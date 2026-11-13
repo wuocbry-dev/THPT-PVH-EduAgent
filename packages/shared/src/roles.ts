@@ -11,6 +11,8 @@ export const PERMISSIONS = [
   'post:schedule',
   'post:unpublish',
   'post:delete',
+  // Bước 36: sửa nội dung bài của người khác đang chờ duyệt, đã hẹn giờ hoặc đã đăng (không đổi trạng thái).
+  'post:edit:any',
   'user:manage',
   'setting:manage',
   'academic:manage',
@@ -61,7 +63,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   PRINCIPAL: PERMISSIONS.filter(
     (p) => p !== 'user:manage' && p !== 'setting:manage' && p !== 'student:import' && p !== 'score:enter',
   ),
-  EDITOR: ['task:read:all', 'post:create', 'post:approve', 'post:schedule', 'post:unpublish'],
+  EDITOR: ['task:read:all', 'post:create', 'post:approve', 'post:schedule', 'post:unpublish', 'post:edit:any'],
   // Thủ thư (bước 21): quản lý danh mục, duyệt/ẩn tài liệu, xem thống kê thư viện số; cũng tự gửi tài liệu.
   // quiz:manage (bước 22): quản lý mọi bộ trắc nghiệm ôn tập; quiz:create (giáo viên) chỉ môn mình dạy.
   LIBRARIAN: ['library:submit', 'library:manage', 'quiz:manage'],

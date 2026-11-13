@@ -22,6 +22,9 @@ const PAST = new Date('2026-10-24T00:00:00Z');
 const EDGES: [PostAction, PostStatus, PostStatus, { publishAt?: Date }?][] = [
   ['edit', 'DRAFT', 'DRAFT'],
   ['edit', 'REJECTED', 'DRAFT'], // chỉnh sửa bài bị từ chối → quay về nháp
+  ['revise', 'PENDING_REVIEW', 'PENDING_REVIEW'], // bước 36: sửa không đổi trạng thái
+  ['revise', 'SCHEDULED', 'SCHEDULED'],
+  ['revise', 'PUBLISHED', 'PUBLISHED'],
   ['submit', 'DRAFT', 'PENDING_REVIEW'],
   ['reject', 'PENDING_REVIEW', 'REJECTED'],
   ['approve', 'PENDING_REVIEW', 'SCHEDULED', { publishAt: FUTURE }],
@@ -111,12 +114,12 @@ describe('posts.state-machine', () => {
     it('biên tập viên duyệt/từ chối bài chờ duyệt, hẹn giờ/đăng/gỡ/khôi phục', () => {
       const editor = actor('2', 'EDITOR');
       expect(allowedActions(post('PENDING_REVIEW'), editor).sort()).toEqual(
-        ['approve', 'reject'].sort(),
+        ['approve', 'reject', 'revise'].sort(),
       );
       expect(allowedActions(post('SCHEDULED'), editor).sort()).toEqual(
-        ['cancel_schedule', 'publish', 'reschedule'].sort(),
+        ['cancel_schedule', 'publish', 'reschedule', 'revise'].sort(),
       );
-      expect(allowedActions(post('PUBLISHED'), editor)).toEqual(['unpublish']);
+      expect(allowedActions(post('PUBLISHED'), editor).sort()).toEqual(['revise', 'unpublish']);
       expect(allowedActions(post('ARCHIVED'), editor)).toEqual(['restore']);
     });
 
@@ -129,6 +132,16 @@ describe('posts.state-machine', () => {
       expect(allowedActions(post('ARCHIVED', '1'), actor('1', 'TEACHER'))).toEqual([]);
       // BGH không xoá nháp của người khác (nháp chỉ tác giả xoá).
       expect(allowedActions(post('DRAFT', '1'), actor('9', 'PRINCIPAL'))).not.toContain('delete');
+    });
+
+    it('bước 36: chỉ post:edit:any (BGH, biên tập) chỉnh sửa bài chờ duyệt/hẹn giờ/đã đăng; tác giả và ADMIN không', () => {
+      for (const status of ['PENDING_REVIEW', 'SCHEDULED', 'PUBLISHED'] as const) {
+        expect(allowedActions(post(status, '1'), actor('9', 'PRINCIPAL'))).toContain('revise');
+        expect(allowedActions(post(status, '1'), actor('1', 'TEACHER'))).not.toContain('revise');
+        expect(allowedActions(post(status, '1'), actor('3', 'ADMIN'))).not.toContain('revise');
+      }
+      expect(allowedActions(post('DRAFT', '1'), actor('2', 'EDITOR'))).not.toContain('revise');
+      expect(allowedActions(post('ARCHIVED', '1'), actor('2', 'EDITOR'))).not.toContain('revise');
     });
 
     it('học sinh (không có quyền nào) không làm được gì', () => {

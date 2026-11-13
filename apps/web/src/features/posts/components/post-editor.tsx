@@ -12,10 +12,11 @@ import { mediaSrc } from "@/shared/lib/media-url";
 import { createPost, getManagePost, updatePost } from "../api/posts-api";
 import { AttachmentsField } from "./attachments-field";
 import { PostActions } from "./post-actions";
+import { PostRevisions } from "./post-revisions";
 import { PostStatusBadge } from "./post-status-badge";
 import { RichTextEditor } from "./rich-text-editor";
 import { PostArticle, type ArticleData } from "./view/post-article";
-import { Button, Dialog, errorClass, ErrorState, FormActions, Input, Skeleton, Textarea } from "@/shared/ui";
+import { Alert, Button, Dialog, errorClass, ErrorState, FormActions, Input, Skeleton, Textarea } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -61,7 +62,11 @@ export function PostEditor({ postId }: { postId?: string }) {
 function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostDto) => void }) {
   const base = usePortalBase();
   const router = useRouter();
-  const editable = !post || post.actions.includes("edit");
+  // Bước 36: người có post:edit:any chỉnh sửa bài chờ duyệt / đã hẹn giờ / đã đăng (`revise`): bấm "Chỉnh sửa bài" mới mở form.
+  const canRevise = !!post && post.actions.includes("revise");
+  const [revising, setRevising] = useState(false);
+  const [revisionNote, setRevisionNote] = useState("");
+  const editable = !post || post.actions.includes("edit") || (canRevise && revising);
   const [title, setTitle] = useState(post?.title ?? "");
   const [summary, setSummary] = useState(post?.summary ?? "");
   const [content, setContent] = useState(post?.content ?? "");
@@ -81,7 +86,8 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const body: CreatePostRequest = {
+    const body: CreatePostRequest & { revisionNote?: string | null } = {
+      ...(canRevise ? { revisionNote: revisionNote.trim() || null } : {}),
       title,
       summary: summary.trim() || null,
       content,
@@ -135,11 +141,23 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
               <b>Bị từ chối:</b> {post.rejectReason}
             </p>
           )}
+          {post.revisedAt && <p className="text-sm text-muted">Cập nhật sau khi đăng lúc {formatDateTime(post.revisedAt)}</p>}
           <PostActions
             post={post}
             onChanged={onPost}
             onDeleted={() => router.replace(`${base}/bai-viet`)}
           />
+          {canRevise && !revising && (
+            <Button variant="secondary" onClick={() => setRevising(true)}>
+              Chỉnh sửa bài
+            </Button>
+          )}
+          {canRevise && revising && (
+            <Alert tone="info" title="Đang chỉnh sửa bài của người khác">
+              Bài giữ nguyên trạng thái ({post.status === "PUBLISHED" ? "đã đăng: trang công khai cập nhật ngay khi lưu" : "chưa đăng"}); mỗi lần lưu tạo một phiên bản và tác
+              giả được báo.
+            </Alert>
+          )}
         </div>
       )}
 
@@ -225,6 +243,12 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
             <RichTextEditor initialHtml={content} onChange={setContent} defaultAlt={title} />
           </div>
           <AttachmentsField value={attachments} onChange={setAttachments} />
+          {canRevise && (
+            <label className="block space-y-1 text-sm">
+              <span>Ghi chú cho phiên bản (tuỳ chọn, vd. &ldquo;Sửa lỗi chính tả&rdquo;)</span>
+              <Input value={revisionNote} onChange={(e) => setRevisionNote(e.target.value)} maxLength={300} />
+            </label>
+          )}
           {error && <p className={errorClass}>{error}</p>}
           <FormActions>
             <Button type="submit" disabled={pending}>
@@ -233,6 +257,11 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
             <Button type="button" variant="secondary" onClick={() => setPreviewing(true)}>
               <Eye className="size-4" aria-hidden /> Xem trước
             </Button>
+            {canRevise && (
+              <Button type="button" variant="ghost" onClick={() => setRevising(false)}>
+                Thôi sửa
+              </Button>
+            )}
             {saved && <p className="text-sm text-success" role="status">Đã lưu.</p>}
           </FormActions>
           {previewing && (
@@ -252,6 +281,7 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
       ) : (
         post && <PostArticle post={articleOf(post)} meta={post.categoryName ?? "Chưa phân loại"} />
       )}
+      {post && <PostRevisions key={`${post.id}-${post.revisedAt ?? ""}-${post.title}-${post.content.length}`} post={post} onRestored={onPost} />}
     </div>
   );
 }

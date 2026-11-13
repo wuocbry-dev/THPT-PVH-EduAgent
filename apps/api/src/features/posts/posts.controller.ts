@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   Query,
@@ -16,12 +17,14 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import {
   approvePostSchema,
+  compareRevisionsQuerySchema,
   createPostFormSchema,
   listPostsQuerySchema,
   rejectPostSchema,
   reschedulePostSchema,
   updatePostSchema,
   type ApprovePostInput,
+  type CompareRevisionsQuery,
   type CreatePostFormInput,
   type ListPostsQuery,
   type RejectPostInput,
@@ -64,6 +67,27 @@ export class PostsController {
     @Req() req: Request,
   ) {
     return this.posts.update(user, id, body, { ip: req.ip });
+  }
+
+  // ── Phiên bản (bước 36) ──
+  @Get(':id/revisions')
+  revisions(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.posts.revisions(user, id);
+  }
+
+  @Get(':id/revisions/compare')
+  compareRevisions(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Query(new ZodValidationPipe(compareRevisionsQuerySchema)) query: CompareRevisionsQuery,
+  ) {
+    return this.posts.compareRevisions(user, id, query.from, query.to);
+  }
+
+  @Post(':id/revisions/:version/restore')
+  @HttpCode(200)
+  restoreRevision(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('version', ParseIntPipe) version: number, @Req() req: Request) {
+    return this.posts.restoreRevision(user, id, version, { ip: req.ip });
   }
 
   @Post(':id/submit')

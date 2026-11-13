@@ -9,9 +9,12 @@ import {
 import {
   cleanAttachmentName,
   POST_ATTACHMENTS_MAX,
+  POST_STATUS_NAMES,
   type PostAction,
   type PostAttachmentInput,
   type PostDto,
+  type PostRevisionDiffDto,
+  type PostRevisionDto,
   type PostStatus,
 } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
@@ -41,6 +44,7 @@ import {
   PostContentError,
   type ResolvedMedia,
 } from './post-content.js';
+import { diffBlocks, revisionMediaIds } from './post-diff.js';
 import {
   actorMay,
   allowedActions,
@@ -94,6 +98,27 @@ interface PreparedDraft {
 export interface ActionMeta {
   ip?: string;
   channel?: AuditChannel;
+}
+
+// Bước 36: tuỳ chọn của đường sửa bài.
+export interface UpdateOptions {
+  // Web (PATCH /posts/:id): người có post:edit:any sửa bài chờ duyệt/hẹn giờ/đã đăng (thao tác `revise`). Tool AI không bật,
+  // nên AI vẫn chỉ sửa bài nháp của chính người ra lệnh (giữ hẹp bề mặt tấn công).
+  allowRevise?: boolean;
+  // Ghi chú của phiên bản (vd. "Sửa lỗi chính tả", "Khôi phục bản 3").
+  note?: string | null;
+  // Media được dùng lại dù không do người sửa tải lên (khôi phục: media đã có trong các phiên bản của bài).
+  extraMedia?: Set<string>;
+}
+
+// Nội dung một phiên bản (bảng post_revisions).
+interface RevisionData {
+  title: string;
+  summary: string | null;
+  content: string;
+  thumbnailUrl: string | null;
+  thumbnailCaption: string | null;
+  attachments: { mediaId: string; name: string }[];
 }
 
 // Dữ liệu kèm theo các thao tác chuyển trạng thái.
@@ -187,7 +212,9 @@ export class PostsService {
         },
       });
       await writeAttachments(tx, created.id, prepared.attachments ?? []);
-      return tx.post.findUniqueOrThrow({ where: { id: created.id }, include: WITH_RELATIONS });
+      const row = await tx.post.findUniqueOrThrow({ where: { id: created.id }, include: WITH_RELATIONS });
+      await addRevision(tx, row, BigInt(user.id), null);
+      return row;
     });
     await this.record(user, 'create', post, meta, {
       title: post.title,
@@ -267,9 +294,11 @@ export class PostsService {
     user: AuthUser,
     input: Partial<DraftInput> & { title: string },
     existing: PostRow | null,
+    extraMedia?: Set<string>,
   ): Promise<PreparedDraft> {
     const keyFromUrl = (url: string) => this.storage.keyFromUrl(url);
     const inPost = existing ? await this.mediaIdsOfPost(existing) : new Set<string>();
+    for (const id of extraMedia ?? []) inPost.add(id);
     const out: PreparedDraft = { images: 0, videos: 0 };
     const extraIds = input.mediaIds ?? [];
     let extraDocs: Media[] = [];
@@ -367,13 +396,15 @@ export class PostsService {
   }
 
   // Tác giả sửa bài khi DRAFT hoặc REJECTED (bài bị từ chối sửa xong thì về nháp).
+  // Web PATCH /posts/:id: tác giả sửa nháp/bài bị từ chối, hoặc người có post:edit:any chỉnh sửa bài chờ duyệt/hẹn giờ/đã đăng.
   async update(
     user: AuthUser,
     id: string,
-    input: Partial<DraftInput>,
+    input: Partial<DraftInput> & { revisionNote?: string | null },
     meta: ActionMeta = {},
   ): Promise<PostDto> {
-    return (await this.updateDraft(user, id, input, meta)).post;
+    const { revisionNote, ...fields } = input;
+    return (await this.updateDraft(user, id, fields, meta, { allowRevise: true, note: revisionNote ?? null })).post;
   }
 
   // Sửa bài (web PATCH /posts/:id và tool update_post_draft của agent): cùng đường lưu với lúc tạo. Không có trường nào
@@ -383,13 +414,20 @@ export class PostsService {
     id: string,
     input: Partial<DraftInput>,
     meta: ActionMeta = {},
+    opts: UpdateOptions = {},
   ): Promise<{ post: PostDto; changed: string[] }> {
     assertPermission(user, 'post:create');
     const post = await this.findOrThrow(id);
-    const to = this.authorize(user, post, 'edit');
+    const action: 'edit' | 'revise' = opts.allowRevise && POST_RULES.revise.from.includes(post.status) ? 'revise' : 'edit';
+    if (action === 'revise' && !can(user, 'post:edit:any')) {
+      throw new ForbiddenException(
+        `Bài đang ở trạng thái "${POST_STATUS_NAMES[post.status]}": chỉ Ban giám hiệu hoặc biên tập viên sửa được. Tác giả nhờ người duyệt sửa, hoặc gỡ bài rồi khôi phục để sửa.`,
+      );
+    }
+    const to = this.authorize(user, post, action);
 
     const title = input.title !== undefined ? stripHtml(input.title) : post.title;
-    const prepared = await this.prepareDraft(user, { ...input, title }, post);
+    const prepared = await this.prepareDraft(user, { ...input, title }, post, opts.extraMedia);
     const data: Prisma.PostUncheckedUpdateManyInput = {};
     if (title !== post.title) data.title = title;
     if (input.summary !== undefined) {
@@ -414,13 +452,117 @@ export class PostsService {
         : undefined;
     const changed = [...Object.keys(data), ...(attachments ? ['attachments'] : [])];
     if (changed.length === 0 && to === post.status) return { post: toPostDto(post, user), changed };
+    // Mỗi lần nội dung đổi thì thêm một phiên bản (đổi chuyên mục thôi thì không).
+    const contentChanged = changed.some((f) => f !== 'categoryId');
+    if (action === 'revise' && post.status === 'PUBLISHED' && contentChanged) data.revisedAt = new Date();
 
-    const updated = await this.apply(post, { ...data, status: to }, attachments);
-    await this.record(user, 'update', updated, meta, {
+    const updated = await this.apply(post, { ...data, status: to }, attachments, contentChanged ? { editorId: BigInt(user.id), note: opts.note ?? null } : undefined);
+    await this.record(user, action === 'revise' ? 'revise' : 'update', updated, meta, {
       fields: changed,
+      status: action === 'revise' ? post.status : undefined,
       ...(attachments ? { attachments: attachments.length } : {}),
     });
+    if (action === 'revise') {
+      // Bài đã đăng sửa xong: trang công khai làm mới ngay; tác giả được báo (kênh web, không kèm nội dung).
+      if (post.status === 'PUBLISHED') await this.revalidate.revalidate('posts');
+      if (post.authorId.toString() !== user.id) {
+        await this.notifications.notify(
+          [{ userId: post.authorId, title: 'Bài viết đã được chỉnh sửa', body: `Bài "${updated.title}" đã được ${user.fullName} chỉnh sửa.` }],
+          'web',
+        );
+      }
+    }
     return { post: toPostDto(updated, user), changed };
+  }
+
+  // ── Phiên bản (bước 36) ─────────────────────────────────────────────────────────────────────
+
+  // Tác giả, người duyệt (post:approve) hoặc người có post:edit:any xem được phiên bản của bài.
+  async revisions(user: AuthUser, id: string): Promise<PostRevisionDto[]> {
+    const post = await this.revisionAccess(user, id);
+    const rows = await this.prisma.postRevision.findMany({
+      where: { postId: post.id },
+      include: { editor: { select: { fullName: true } } },
+      orderBy: { version: 'desc' },
+    });
+    return rows.map((r, i) => ({
+      version: r.version,
+      title: r.title,
+      editorName: r.editor.fullName,
+      note: r.note,
+      createdAt: r.createdAt.toISOString(),
+      current: i === 0,
+    }));
+  }
+
+  async compareRevisions(user: AuthUser, id: string, from: number, to: number): Promise<PostRevisionDiffDto> {
+    const post = await this.revisionAccess(user, id);
+    const [a, b] = await Promise.all([this.revisionOrThrow(post.id, from), this.revisionOrThrow(post.id, to)]);
+    return {
+      from,
+      to,
+      title: { from: a.title, to: b.title },
+      summary: { from: a.summary, to: b.summary },
+      thumbnailChanged: a.thumbnailUrl !== b.thumbnailUrl || a.thumbnailCaption !== b.thumbnailCaption,
+      attachmentsChanged: JSON.stringify(a.attachments) !== JSON.stringify(b.attachments),
+      blocks: diffBlocks(a.content, b.content),
+    };
+  }
+
+  // Khôi phục: tạo phiên bản mới bằng nội dung bản cũ, qua đúng đường sửa (quyền như sửa: nháp/bị từ chối thì tác giả,
+  // chờ duyệt/hẹn giờ/đã đăng thì post:edit:any). Media của bản cũ đã bị xoá thì báo rõ, không âm thầm bỏ.
+  async restoreRevision(user: AuthUser, id: string, version: number, meta: ActionMeta = {}): Promise<PostDto> {
+    const post = await this.revisionAccess(user, id);
+    const rev = await this.revisionOrThrow(post.id, version);
+    const data = rev.attachments as unknown as RevisionData['attachments'];
+    const ids = revisionMediaIds(rev.content, data);
+    const alive = new Set(
+      (await this.prisma.media.findMany({ where: { id: { in: ids.map((x) => BigInt(x)) }, status: 'READY' }, select: { id: true } })).map((m) =>
+        m.id.toString(),
+      ),
+    );
+    const lost: string[] = [];
+    const lostInContent = revisionMediaIds(rev.content, []).filter((x) => !alive.has(x));
+    if (lostInContent.length) lostInContent.forEach((x) => lost.push(`ảnh/video #${x} trong nội dung`));
+    for (const a of data) if (!alive.has(a.mediaId)) lost.push(`tệp đính kèm "${a.name}"`);
+    if (rev.thumbnailUrl && !(await this.prisma.media.count({ where: { url: rev.thumbnailUrl, status: 'READY' } }))) lost.push('ảnh đại diện');
+    if (lost.length) throw new BadRequestException(`Không khôi phục được bản ${version}: media đã bị xoá (${lost.join('; ')})`);
+
+    // Media đã từng có trong các phiên bản của bài được dùng lại (dù do người khác tải lên).
+    const all = await this.prisma.postRevision.findMany({ where: { postId: post.id }, select: { content: true, attachments: true } });
+    const extra = new Set(all.flatMap((r) => revisionMediaIds(r.content, r.attachments as unknown as RevisionData['attachments'])));
+    const thumb = rev.thumbnailUrl ? await this.prisma.media.findFirst({ where: { url: rev.thumbnailUrl, status: 'READY' }, select: { id: true } }) : null;
+    if (thumb) extra.add(thumb.id.toString());
+    const { post: restored } = await this.updateDraft(
+      user,
+      id,
+      {
+        title: rev.title,
+        summary: rev.summary,
+        content: rev.content,
+        thumbnailMediaId: thumb ? thumb.id.toString() : null,
+        thumbnailCaption: rev.thumbnailCaption,
+        attachments: data.map((a) => ({ mediaId: a.mediaId, name: a.name })),
+      },
+      meta,
+      { allowRevise: true, note: `Khôi phục bản ${version}`, extraMedia: extra },
+    );
+    return restored;
+  }
+
+  private async revisionAccess(user: AuthUser, id: string): Promise<PostRow> {
+    assertPermission(user, 'post:create');
+    const post = await this.findOrThrow(id);
+    if (post.authorId.toString() !== user.id && !can(user, 'post:approve') && !can(user, 'post:edit:any')) {
+      throw new ForbiddenException('Bạn không có quyền xem phiên bản của bài viết này');
+    }
+    return post;
+  }
+
+  private async revisionOrThrow(postId: bigint, version: number) {
+    const rev = await this.prisma.postRevision.findUnique({ where: { postId_version: { postId, version } } });
+    if (!rev) throw new NotFoundException(`Không có phiên bản ${version}`);
+    return rev;
   }
 
   // Các thao tác chuyển trạng thái: gửi duyệt, duyệt, từ chối, dời lịch, đăng ngay,
@@ -428,7 +570,7 @@ export class PostsService {
   async transition(
     user: AuthUser,
     id: string,
-    action: Exclude<PostAction, 'edit' | 'delete'>,
+    action: Exclude<PostAction, 'edit' | 'revise' | 'delete'>,
     input: ActionInput = {},
     meta: ActionMeta = {},
   ): Promise<PostDto> {
@@ -529,7 +671,7 @@ export class PostsService {
   async previewTransition(
     user: AuthUser,
     id: string,
-    action: Exclude<PostAction, 'edit' | 'delete'>,
+    action: Exclude<PostAction, 'edit' | 'revise' | 'delete'>,
     input: ActionInput = {},
   ): Promise<{ id: string; title: string; status: PostStatus; to: PostStatus }> {
     this.assertActionPermission(user, action);
@@ -677,10 +819,12 @@ export class PostsService {
 
   // Cập nhật có điều kiện theo trạng thái đã đọc: hai người thao tác cùng lúc thì chỉ một người thành công.
   // `attachments` có giá trị thì thay toàn bộ danh sách tệp đính kèm trong cùng giao dịch.
+  // `revision` có giá trị thì thêm một phiên bản (nội dung sau khi sửa) trong cùng giao dịch.
   private async apply(
     post: PostRow,
     data: Prisma.PostUncheckedUpdateManyInput,
     attachments?: PreparedAttachment[],
+    revision?: { editorId: bigint; note: string | null },
   ): Promise<PostRow> {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.post.updateMany({
@@ -692,10 +836,12 @@ export class PostsService {
         await tx.postAttachment.deleteMany({ where: { postId: post.id } });
         await writeAttachments(tx, post.id, attachments);
       }
-      return tx.post.findUniqueOrThrow({
+      const row = await tx.post.findUniqueOrThrow({
         where: { id: post.id },
         include: WITH_RELATIONS,
       });
+      if (revision) await addRevision(tx, row, revision.editorId, revision.note);
+      return row;
     });
   }
 
@@ -783,6 +929,26 @@ const sameAttachments = (next: PreparedAttachment[], current: PostRow['attachmen
   next.length === current.length &&
   next.every((a, i) => a.mediaId === current[i].mediaId && a.displayName === current[i].displayName);
 
+// Thêm phiên bản kế tiếp của bài (chỉ thêm; trigger CSDL chặn sửa).
+async function addRevision(tx: Prisma.TransactionClient, post: PostRow, editorId: bigint, note: string | null): Promise<void> {
+  const last = await tx.postRevision.findFirst({ where: { postId: post.id }, orderBy: { version: 'desc' }, select: { version: true } });
+  const attachments: RevisionData['attachments'] = post.attachments.map((a) => ({ mediaId: a.mediaId.toString(), name: a.displayName }));
+  await tx.postRevision.create({
+    data: {
+      postId: post.id,
+      version: (last?.version ?? 0) + 1,
+      title: post.title,
+      summary: post.summary,
+      content: post.content,
+      thumbnailUrl: post.thumbnailUrl,
+      thumbnailCaption: post.thumbnailCaption,
+      attachments: attachments as unknown as Prisma.InputJsonValue,
+      editorId,
+      note: note?.trim().slice(0, 300) || null,
+    },
+  });
+}
+
 function writeAttachments(tx: Prisma.TransactionClient, postId: bigint, items: PreparedAttachment[]) {
   if (items.length === 0) return Promise.resolve();
   return tx.postAttachment.createMany({
@@ -817,6 +983,7 @@ function toPostDto(post: PostRow, viewer?: AuthUser): PostDto {
     })),
     publishAt: post.publishAt?.toISOString() ?? null,
     publishedAt: post.publishedAt?.toISOString() ?? null,
+    revisedAt: post.revisedAt?.toISOString() ?? null,
     createdAt: post.createdAt.toISOString(),
     actions: viewer ? allowedActions({ status: post.status, authorId }, viewer) : [],
   };

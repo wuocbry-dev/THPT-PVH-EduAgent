@@ -21,6 +21,9 @@ interface Rule {
 export const POST_RULES: Record<PostAction, Rule> = {
   // Sửa nội dung; bài bị từ chối được sửa thì quay về nháp.
   edit: { from: ['DRAFT', 'REJECTED'], permissions: ['post:create'], authorOnly: true },
+  // Bước 36: người có post:edit:any (BGH, biên tập) sửa nội dung bài chờ duyệt / đã hẹn giờ / đã đăng mà không đổi trạng thái.
+  // Tác giả không tự sửa bài đã đăng (phải nhờ người có quyền, hoặc gỡ → khôi phục như cũ).
+  revise: { from: ['PENDING_REVIEW', 'SCHEDULED', 'PUBLISHED'], permissions: ['post:edit:any'] },
   submit: { from: ['DRAFT'], permissions: ['post:create'], authorOnly: true },
   // Duyệt dẫn thẳng tới SCHEDULED (có publishAt) hoặc PUBLISHED (đăng ngay),
   // nên cần cả quyền duyệt lẫn quyền hẹn giờ/đăng.
@@ -58,6 +61,8 @@ export function nextStatus(
   switch (action) {
     case 'edit':
       return 'DRAFT';
+    case 'revise':
+      return from;
     case 'submit':
       return 'PENDING_REVIEW';
     case 'reject':
@@ -92,6 +97,7 @@ function scheduled({ publishAt, now = new Date() }: TransitionInput): 'SCHEDULED
 
 const ACTION_LABELS: Record<PostAction, string> = {
   edit: 'sửa',
+  revise: 'chỉnh sửa',
   submit: 'gửi duyệt',
   approve: 'duyệt',
   reject: 'từ chối',

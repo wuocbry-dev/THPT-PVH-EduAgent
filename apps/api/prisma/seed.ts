@@ -27,6 +27,7 @@ const PERMISSION_DESCRIPTIONS: Record<Permission, string> = {
   'post:schedule': 'Hẹn giờ / đăng bài',
   'post:unpublish': 'Gỡ / ẩn bài',
   'post:delete': 'Xoá vĩnh viễn bài viết đã gỡ',
+  'post:edit:any': 'Sửa bài của người khác đang chờ duyệt, đã hẹn giờ hoặc đã đăng',
   'user:manage': 'Quản lý người dùng và phân quyền',
   'setting:manage': 'Sửa cấu hình hệ thống',
   'academic:manage': 'Quản lý năm học, lớp, môn, phòng bộ môn',

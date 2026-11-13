@@ -214,9 +214,9 @@ describe('Bài viết, chuyên mục, media (F12, F13, e2e)', () => {
       await editor.post(`/posts/${post.id}/restore`).expect(400);
 
       await teacher.post(`/posts/${post.id}/submit`).expect(200);
-      // Đã gửi duyệt thì tác giả không sửa/gửi lại/xóa được.
-      const edit = await teacher.patch(`/posts/${post.id}`).send({ title: 'Tiêu đề khác nữa' }).expect(400);
-      expect(edit.body.message).toMatch(/Không thể sửa bài viết đang ở trạng thái "Chờ duyệt"/);
+      // Đã gửi duyệt thì tác giả không sửa/gửi lại/xóa được (bước 36: sửa bài chờ duyệt là việc của người có post:edit:any).
+      const edit = await teacher.patch(`/posts/${post.id}`).send({ title: 'Tiêu đề khác nữa' }).expect(403);
+      expect(edit.body.message).toMatch(/"Chờ duyệt": chỉ Ban giám hiệu hoặc biên tập viên sửa được/);
       await teacher.post(`/posts/${post.id}/submit`).expect(400);
       await teacher.delete(`/posts/${post.id}`).expect(400);
 

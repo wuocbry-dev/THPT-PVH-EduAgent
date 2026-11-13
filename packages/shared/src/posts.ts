@@ -23,6 +23,8 @@ export const POST_STATUS_NAMES: Record<PostStatus, string> = {
 // Các thao tác trong vòng đời bài viết (sơ đồ trạng thái, hình 21).
 export const POST_ACTIONS = [
   'edit',
+  // Bước 36: người có post:edit:any sửa bài chờ duyệt / đã hẹn giờ / đã đăng, giữ nguyên trạng thái.
+  'revise',
   'submit',
   'approve',
   'reject',
@@ -60,6 +62,8 @@ export interface PostDto {
   attachments: PostAttachmentDto[];
   publishAt: string | null;
   publishedAt: string | null;
+  // Lần sửa nội dung gần nhất sau khi bài đã đăng (bước 36).
+  revisedAt: string | null;
   createdAt: string;
   // Thao tác người đang xem được phép làm với bài này (server tính theo quyền + trạng thái).
   actions: PostAction[];
@@ -78,8 +82,32 @@ export interface CreatePostRequest {
   attachments?: PostAttachmentInput[];
 }
 
-// PATCH /api/posts/:id
-export type UpdatePostRequest = Partial<CreatePostRequest>;
+// PATCH /api/posts/:id. `revisionNote`: ghi chú cho phiên bản (vd. "Sửa lỗi chính tả").
+export type UpdatePostRequest = Partial<CreatePostRequest> & { revisionNote?: string | null };
+
+// ───────────────────────────── Phiên bản bài viết (bước 36) ─────────────────────────────
+
+export interface PostRevisionDto {
+  version: number;
+  title: string;
+  editorName: string;
+  note: string | null;
+  createdAt: string;
+  current: boolean; // bản đang hiển thị
+}
+
+export type PostDiffKind = 'same' | 'added' | 'removed';
+
+// So sánh hai phiên bản theo đoạn (khối nội dung). `text` là chữ thuần của đoạn (đã bỏ thẻ HTML).
+export interface PostRevisionDiffDto {
+  from: number;
+  to: number;
+  title: { from: string; to: string };
+  summary: { from: string | null; to: string | null };
+  thumbnailChanged: boolean;
+  attachmentsChanged: boolean;
+  blocks: { kind: PostDiffKind; text: string }[];
+}
 
 // ───────────────────────────── Chuyên mục (F13) ─────────────────────────────
 

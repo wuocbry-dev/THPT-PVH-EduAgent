@@ -55,6 +55,10 @@ describe('bảng quyền (@pvh/shared)', () => {
     expect(ROLES.filter((r) => hasPermission(r, 'teaching:read') || hasPermission(r, 'timetable:read'))).toEqual(['PRINCIPAL']);
   });
 
+  it('sửa bài của người khác, bài đã đăng (post:edit:any) chỉ BGH và biên tập viên có; ADMIN không (bước 36)', () => {
+    expect(ROLES.filter((r) => hasPermission(r, 'post:edit:any'))).toEqual(['PRINCIPAL', 'EDITOR']);
+  });
+
   it('mọi quyền của vai trò đều nằm trong danh sách PERMISSIONS', () => {
     for (const role of ROLES) for (const p of ROLE_PERMISSIONS[role]) expect(PERMISSIONS).toContain(p);
   });

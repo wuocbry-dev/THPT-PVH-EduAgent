@@ -86,6 +86,9 @@ export const ROUTES: Record<string, Access> = {
   'GET /posts/manage/:id': ['post:create'],
   'POST /posts': ['post:create'],
   'PATCH /posts/:id': ['post:create'],
+  'GET /posts/:id/revisions': ['post:create'], // bước 36: tác giả, post:approve hoặc post:edit:any
+  'GET /posts/:id/revisions/compare': ['post:create'],
+  'POST /posts/:id/revisions/:version/restore': ['post:create'], // nháp/bị từ chối: tác giả; chờ duyệt/hẹn giờ/đã đăng: post:edit:any
   'POST /posts/:id/submit': ['post:create'],
   'POST /posts/:id/approve': ['post:approve', 'post:schedule'],
   'POST /posts/:id/reject': ['post:approve'],

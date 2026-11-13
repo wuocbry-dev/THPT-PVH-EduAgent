@@ -129,6 +129,7 @@ model User {
   termResultChanges    TermResultHistory[] @relation("TermResultHistoryChanger")
 
   adjustmentReopens AdjustmentReopen[] @relation("AdjustmentReopener")
+  postRevisions     PostRevision[]     @relation("PostRevisionEditor")
   rollovers         YearRollover[]     @relation("RolloverActor")
 
   @@map("users")
@@ -210,12 +211,15 @@ model Post {
   // Nơi bài được tạo; TELEGRAM = người dùng soạn qua bot (AI Agent).
   source           PostSource @default(WEB)
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  // Bước 36: lần sửa nội dung gần nhất SAU khi bài đã đăng (trang công khai hiện "Cập nhật lúc …").
+  revisedAt        DateTime?  @map("revised_at") @db.Timestamptz
 
   category    Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   author      User             @relation("PostAuthor", fields: [authorId], references: [id])
   reviewer    User?            @relation("PostReviewer", fields: [reviewerId], references: [id])
   media       Media[]
   attachments PostAttachment[]
+  revisions   PostRevision[]
 
   // Scheduler quét bài SCHEDULED có publish_at đã đến hạn.
   @@index([status, publishAt])
@@ -250,6 +254,30 @@ model PostAttachment {
   @@unique([postId, mediaId])
   @@index([mediaId])
   @@map("post_attachments")
+}
+
+// Phiên bản nội dung bài viết (bước 36): mỗi lần lưu nội dung (tạo, tác giả sửa nháp, người có post:edit:any sửa bài
+// chờ duyệt/hẹn giờ/đã đăng, khôi phục) thêm một bản. Chỉ thêm: trigger chặn UPDATE; bản bị xoá theo bài khi bài bị xoá vĩnh viễn.
+model PostRevision {
+  id               BigInt   @id @default(autoincrement())
+  postId           BigInt   @map("post_id")
+  version          Int
+  title            String   @db.VarChar(255)
+  summary          String?  @db.VarChar(500)
+  content          String
+  thumbnailUrl     String?  @map("thumbnail_url") @db.VarChar(500)
+  thumbnailCaption String?  @map("thumbnail_caption") @db.VarChar(300)
+  // [{ mediaId, name }] theo thứ tự hiển thị.
+  attachments      Json
+  editorId         BigInt   @map("editor_id")
+  note             String?  @db.VarChar(300)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  editor User @relation("PostRevisionEditor", fields: [editorId], references: [id])
+
+  @@unique([postId, version])
+  @@map("post_revisions")
 }
 
 model Media {

@@ -352,10 +352,13 @@ export class MediaService {
 
   // Job định kỳ: xoá bản ghi chờ quá 1 giờ chưa hoàn tất cùng object mồ côi. Trả số bản ghi đã dọn.
   async cleanupStale(now = new Date()): Promise<number> {
-    const stale = await this.prisma.media.findMany({
+    const found = await this.prisma.media.findMany({
       where: { status: 'PENDING', createdAt: { lt: new Date(now.getTime() - PENDING_TTL_MS) } },
       take: 200,
     });
+    // Bước 36: media còn được phiên bản bài tham chiếu (nội dung, ảnh đại diện, tệp đính kèm) coi là đang dùng.
+    const used = await this.revisionsUsing(found);
+    const stale = found.filter((m) => !used.has(m.id.toString()));
     let cleaned = 0;
     for (const media of stale) {
       try {
@@ -391,6 +394,28 @@ export class MediaService {
       throw new NotFoundException('Không tìm thấy file');
     }
     return media;
+  }
+
+  // Media nào đang được phiên bản bài (post_revisions) tham chiếu: id media → tiêu đề các bài.
+  async revisionsUsing(items: Pick<Media, 'id' | 'url' | 'storageKey'>[]): Promise<Map<string, string[]>> {
+    const result = new Map<string, string[]>();
+    for (const m of items) {
+      const rows = await this.prisma.postRevision.findMany({
+        where: {
+          OR: [
+            { content: { contains: `data-media-id="${m.id}"` } },
+            { content: { contains: m.storageKey } },
+            { thumbnailUrl: m.url },
+            { attachments: { array_contains: [{ mediaId: m.id.toString() }] } },
+          ],
+        },
+        select: { post: { select: { title: true } } },
+        distinct: ['postId'],
+        take: 5,
+      });
+      if (rows.length) result.set(m.id.toString(), rows.map((r) => r.post.title));
+    }
+    return result;
   }
 
   private async discard(media: Media): Promise<void> {

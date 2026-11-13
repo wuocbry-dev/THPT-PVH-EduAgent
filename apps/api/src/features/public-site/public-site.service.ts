@@ -107,6 +107,7 @@ export class PublicSiteService {
       content: post.content,
       authorName: post.author.fullName,
       thumbnailCaption: post.thumbnailCaption,
+      revisedAt: post.revisedAt?.toISOString() ?? null,
       attachments: post.attachments.map((a) => ({
         id: a.mediaId.toString(),
         name: a.displayName,
