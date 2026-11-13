@@ -199,6 +199,22 @@ export const ROUTES: Record<string, Access> = {
   'POST /scores/adjustments/:id/approve': ['assessment:manage'],
   'POST /scores/adjustments/:id/reject': ['assessment:manage'],
   'POST /scores/adjustments/:id/cancel': ['score:enter'], // chính người gửi
+  'GET /scores/ranking': 'self', // quy tắc xếp loại, không chứa kết quả của ai
+  'PUT /scores/ranking': ['assessment:manage|setting:manage'], // hoặc setting:manage (ADMIN)
+
+  // Rèn luyện và tổng kết (bước 34): ADMIN không có quyền nào.
+  'GET /conduct/classes/:classId': ['score:enter|score:read:all'], // chủ nhiệm lớp, hoặc score:read:all
+  'PUT /conduct/classes/:classId': ['score:enter'], // chỉ chủ nhiệm lớp, còn hạn hoặc được BGH mở lại
+  'POST /conduct/classes/:classId/reopen': ['assessment:manage'],
+  'GET /term-results/me': 'student', // chỉ học sinh, chỉ kỳ đã công bố
+  'GET /term-results/summary': ['score:read:all'],
+  'GET /term-results/summary/export': ['score:read:all'],
+  'GET /term-results/classes/:classId': ['score:enter|score:read:all'], // chủ nhiệm lớp, hoặc score:read:all
+  'GET /term-results/classes/:classId/export': ['score:enter|score:read:all'], // như trên
+  'GET /term-results/students/:studentId': ['score:read:all|score:enter'], // hoặc chủ nhiệm lớp hiện tại của học sinh
+  'PUT /term-results/students/:studentId/summer': ['assessment:manage'],
+  'POST /term-results/finalize': ['assessment:manage'],
+  'POST /term-results/publish': ['assessment:manage'],
   // Bước 20 – thông báo theo đối tượng, hộp thông báo.
   'GET /announcements/inbox': 'self', // thông báo đúng đối tượng của chính mình + thông báo hệ thống của mình
   'GET /announcements/unread-count': 'self',

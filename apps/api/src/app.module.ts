@@ -17,6 +17,7 @@ import { PostsModule } from './features/posts/posts.module.js';
 import { PublicSiteModule } from './features/public-site/public-site.module.js';
 import { RosterModule } from './features/roster/roster.module.js';
 import { ScoresModule } from './features/scores/scores.module.js';
+import { TermResultsModule } from './features/term-results/term-results.module.js';
 import { AnnouncementsModule } from './features/announcements/announcements.module.js';
 import { LibraryModule } from './features/library/library.module.js';
 import { QuizzesModule } from './features/quizzes/quizzes.module.js';
@@ -57,6 +58,7 @@ import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.
     TeachingModule,
     TimetableModule,
     ScoresModule,
+    TermResultsModule,
     AnnouncementsModule,
     LibraryModule,
     QuizzesModule,

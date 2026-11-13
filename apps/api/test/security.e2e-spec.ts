@@ -279,10 +279,12 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       const providers = app.get<AgentToolProvider[]>(AGENT_TOOL_PROVIDERS, { strict: false });
       const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL' as const], permissions: [] };
       const tools = providers.flatMap((p) => p.buildTools({ user, channel: 'telegram' }));
-      for (const t of tools) expect(`${t.name} ${t.description}`, t.name).not.toMatch(/score|assessment|điểm số|bảng điểm|đợt thi/i);
+      for (const t of tools) {
+        expect(`${t.name} ${t.description}`, t.name).not.toMatch(/score|assessment|điểm số|bảng điểm|đợt thi|conduct|term.?result|rèn luyện|tổng kết|xếp loại/i);
+      }
 
       // Quét mã nguồn: mọi file tool của agent, thư mục agent, telegram và trung tâm giám sát (bước 26: cảnh báo cho ADMIN)
-      // không được nhắc tới bảng/dịch vụ điểm.
+      // không được nhắc tới bảng/dịch vụ điểm, rèn luyện, tổng kết (bước 34).
       const src = fileURLToPath(new URL('../src/features', import.meta.url));
       const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
         .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
@@ -292,6 +294,9 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       for (const f of files) {
         const code = readFileSync(join(src, f), 'utf8');
         expect(code, f).not.toMatch(/\.scores?\b|scoreHistory|\.assessments?\b|assessmentClass|ScoresService|features\/scores|['"]\.\.\/scores\//);
+        expect(code, f).not.toMatch(
+          /conductRatings?\b|conductHistory|conductReopens?\b|termResults?\b|termResultHistory|ConductService|TermResultsService|term-results\//,
+        );
       }
     });
 
