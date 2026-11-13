@@ -118,6 +118,16 @@ model User {
   transfersAbout     ClassTransfer[] @relation("ClassTransferStudent")
   transfersPerformed ClassTransfer[] @relation("ClassTransferActor")
 
+  conductRatings ConductRating[]  @relation("ConductStudent")
+  conductRated   ConductRating[]  @relation("ConductRater")
+  conductHistory ConductHistory[] @relation("ConductHistoryStudent")
+  conductChanges ConductHistory[] @relation("ConductHistoryChanger")
+  conductReopens ConductReopen[]  @relation("ConductReopener")
+
+  termResults          TermResult[]        @relation("TermResultStudent")
+  finalizedTermResults TermResult[]        @relation("TermResultFinalizer")
+  termResultChanges    TermResultHistory[] @relation("TermResultHistoryChanger")
+
   @@map("users")
 }
 
@@ -482,6 +492,7 @@ model SchoolYear {
   classTransfers      ClassTransfer[]
   periodQuotas        SubjectPeriodQuota[]
   teachingAssignments TeachingAssignment[]
+  termResults         TermResult[]
 
   @@map("school_years")
 }
@@ -502,6 +513,10 @@ model Semester {
 
   scoreDeadlines ScoreDeadline[]
   scoreLock      ScoreLock?
+
+  conductRatings ConductRating[]
+  conductReopens ConductReopen[]
+  termResults    TermResult[]
 
   @@unique([schoolYearId, number])
   @@map("semesters")
@@ -589,6 +604,10 @@ model SchoolClass {
   events            Event[]
   libraryItems      LibraryItemClass[]
   quizzes           QuizClass[]
+
+  conductRatings ConductRating[]
+  conductReopens ConductReopen[]
+  termResults    TermResult[]
 
   @@unique([schoolYearId, name])
   @@index([homeroomTeacherId])
@@ -1043,6 +1062,154 @@ model ScoreAdjustment {
   @@index([status])
   @@index([assessmentId, studentId])
   @@map("score_adjustments")
+}
+
+// ───────────────────────────── Rèn luyện (bước 34) ─────────────────────────────
+// Kết quả học tập và rèn luyện dùng chung bốn mức của Thông tư 22/2021.
+enum ResultLevel {
+  TOT
+  KHA
+  DAT
+  CHUA_DAT
+}
+
+// Kết quả rèn luyện theo học kỳ do giáo viên chủ nhiệm đánh giá (cả năm tính từ hai học kỳ, không lưu riêng), kèm tổng số
+// buổi nghỉ trong học kỳ (chưa có điểm danh). class_id: lớp của em lúc đánh giá. Khoá theo khoá sổ học kỳ (score_locks) và
+// hạn chung cuối kỳ (score_deadlines); BGH mở lại theo lớp ở conduct_reopens.
+model ConductRating {
+  id                BigInt      @id @default(autoincrement())
+  studentId         BigInt      @map("student_id")
+  semesterId        BigInt      @map("semester_id")
+  classId           BigInt      @map("class_id")
+  level             ResultLevel
+  comment           String?     @db.VarChar(500)
+  absencesExcused   Int         @default(0) @map("absences_excused")
+  absencesUnexcused Int         @default(0) @map("absences_unexcused")
+  ratedBy           BigInt      @map("rated_by")
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  student  User        @relation("ConductStudent", fields: [studentId], references: [id])
+  semester Semester    @relation(fields: [semesterId], references: [id])
+  class    SchoolClass @relation(fields: [classId], references: [id])
+  rater    User        @relation("ConductRater", fields: [ratedBy], references: [id])
+
+  @@unique([studentId, semesterId])
+  @@index([classId, semesterId])
+  @@map("conduct_ratings")
+}
+
+// Lịch sử đánh giá rèn luyện: chỉ thêm (trigger chặn sửa/xoá như score_history).
+model ConductHistory {
+  id                   BigInt       @id @default(autoincrement())
+  studentId            BigInt       @map("student_id")
+  semesterId           BigInt       @map("semester_id")
+  classId              BigInt       @map("class_id")
+  action               String       @db.VarChar(10) // CREATE | UPDATE | DELETE
+  oldLevel             ResultLevel? @map("old_level")
+  newLevel             ResultLevel? @map("new_level")
+  oldAbsencesExcused   Int?         @map("old_absences_excused")
+  newAbsencesExcused   Int?         @map("new_absences_excused")
+  oldAbsencesUnexcused Int?         @map("old_absences_unexcused")
+  newAbsencesUnexcused Int?         @map("new_absences_unexcused")
+  comment              String?      @db.VarChar(500)
+  source               String       @db.VarChar(10) // GRID | REOPEN (sửa trong thời gian BGH mở lại)
+  changedBy            BigInt       @map("changed_by")
+  changedAt            DateTime     @default(now()) @map("changed_at") @db.Timestamptz
+
+  student User @relation("ConductHistoryStudent", fields: [studentId], references: [id])
+  changer User @relation("ConductHistoryChanger", fields: [changedBy], references: [id])
+
+  @@index([studentId, semesterId])
+  @@map("conduct_history")
+}
+
+// BGH mở lại việc sửa rèn luyện của một lớp trong một học kỳ đã khoá/quá hạn, có lý do và thời hạn.
+model ConductReopen {
+  id         BigInt   @id @default(autoincrement())
+  classId    BigInt   @map("class_id")
+  semesterId BigInt   @map("semester_id")
+  reason     String   @db.VarChar(300)
+  until      DateTime @db.Timestamptz
+  openedBy   BigInt   @map("opened_by")
+  openedAt   DateTime @default(now()) @map("opened_at") @db.Timestamptz
+
+  class    SchoolClass @relation(fields: [classId], references: [id])
+  semester Semester    @relation(fields: [semesterId], references: [id])
+  opener   User        @relation("ConductReopener", fields: [openedBy], references: [id])
+
+  @@index([classId, semesterId])
+  @@map("conduct_reopens")
+}
+
+// ───────────────────────────── Tổng kết (bước 34) ─────────────────────────────
+
+enum YearOutcome {
+  LEN_LOP
+  HOAN_THANH
+  KIEM_TRA_LAI
+  REN_LUYEN_HE
+  KIEM_TRA_LAI_REN_LUYEN_HE
+  O_LAI_LOP
+}
+
+enum StudentTitle {
+  XUAT_SAC
+  GIOI
+}
+
+// Bản chụp tổng kết khi BGH chốt (học kỳ đã khoá sổ; cả năm: cả hai học kỳ). semester_id rỗng = cả năm. Xem lại luôn đọc
+// bản chụp, kể cả khi công thức/ngưỡng đổi về sau (rules giữ quy tắc và công thức đã dùng). data: kết quả từng môn, lý do,
+// kết quả kiểm tra lại. Chỉ sửa qua điều chỉnh điểm, rèn luyện được BGH mở lại, hoặc kết quả sau hè; mỗi lần sửa tăng version
+// và ghi term_result_history. Duy nhất theo học sinh–học kỳ / học sinh–năm học: index một phần trong migration.
+model TermResult {
+  id             BigInt        @id @default(autoincrement())
+  schoolYearId   BigInt        @map("school_year_id")
+  semesterId     BigInt?       @map("semester_id")
+  studentId      BigInt        @map("student_id")
+  classId        BigInt        @map("class_id")
+  learning       ResultLevel?
+  conduct        ResultLevel?
+  absences       Int?
+  initialOutcome YearOutcome?  @map("initial_outcome")
+  outcome        YearOutcome?
+  title          StudentTitle?
+  summerResult   ScoreVerdict? @map("summer_result")
+  data           Json
+  rules          Json
+  version        Int           @default(1)
+  finalizedBy    BigInt        @map("finalized_by")
+  finalizedAt    DateTime      @default(now()) @map("finalized_at") @db.Timestamptz
+  publishedAt    DateTime?     @map("published_at") @db.Timestamptz
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  schoolYear SchoolYear          @relation(fields: [schoolYearId], references: [id])
+  semester   Semester?           @relation(fields: [semesterId], references: [id])
+  student    User                @relation("TermResultStudent", fields: [studentId], references: [id])
+  class      SchoolClass         @relation(fields: [classId], references: [id])
+  finalizer  User                @relation("TermResultFinalizer", fields: [finalizedBy], references: [id])
+  history    TermResultHistory[]
+
+  @@index([schoolYearId, semesterId, classId])
+  @@map("term_results")
+}
+
+// Mọi phiên bản của bản chụp (kể cả bản đầu tiên khi chốt): chỉ thêm, trigger chặn sửa/xoá.
+model TermResultHistory {
+  id           BigInt   @id @default(autoincrement())
+  termResultId BigInt   @map("term_result_id")
+  version      Int
+  snapshot     Json
+  source       String   @db.VarChar(10) // FINALIZE | ADJUST | CONDUCT | SUMMER
+  reason       String?  @db.VarChar(300)
+  changedBy    BigInt   @map("changed_by")
+  changedAt    DateTime @default(now()) @map("changed_at") @db.Timestamptz
+
+  termResult TermResult @relation(fields: [termResultId], references: [id])
+  changer    User       @relation("TermResultHistoryChanger", fields: [changedBy], references: [id])
+
+  @@unique([termResultId, version])
+  @@map("term_result_history")
 }
 
 // ───────────────────────────── Thư viện số (bước 21) ─────────────────────────────
