@@ -97,10 +97,11 @@ export class UsersService {
     };
   }
 
+  // Người dùng tự đặt mật khẩu (đổi mật khẩu, đặt lại qua quên mật khẩu): bỏ cờ buộc đổi mật khẩu (bước 36).
   async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
     await this.prisma.user.update({
       where: { id: BigInt(id) },
-      data: { passwordHash },
+      data: { passwordHash, mustChangePassword: false },
     });
   }
 }
@@ -118,5 +119,6 @@ function toAuthUser(user: UserWithPermissions | null): AuthUser | null {
     fullName: user.fullName,
     roles: roles.map((r) => r.code as Role),
     permissions: [...permissions] as Permission[],
+    mustChangePassword: user.mustChangePassword,
   };
 }

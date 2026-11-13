@@ -13,7 +13,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { AuthMeDto } from '@pvh/shared';
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { Public } from '../../common/decorators/public.decorator.js';
+import { AllowWhilePasswordChangeRequired, Public } from '../../common/decorators/public.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Env } from '../../config/env.validation.js';
@@ -114,11 +114,13 @@ export class AuthController {
   }
 
   @Get('me')
+  @AllowWhilePasswordChangeRequired()
   me(@CurrentUser() user: AuthUser): AuthMeDto {
     return toAuthMeDto(user);
   }
 
   @Post('change-password')
+  @AllowWhilePasswordChangeRequired()
   @HttpCode(204)
   async changePassword(
     @CurrentUser() user: AuthUser,

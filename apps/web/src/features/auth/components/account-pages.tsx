@@ -1,7 +1,8 @@
-import type { Portal } from "@pvh/shared";
+import { PORTAL_INFO, type Portal } from "@pvh/shared";
 import { Suspense } from "react";
 import { TelegramLinkCard } from "@/features/telegram";
-import { Card, PageHeader, Skeleton } from "@/shared/ui";
+import { Alert, Card, PageHeader, Skeleton } from "@/shared/ui";
+import { getCurrentUser } from "../api/get-current-user";
 import { AccountInfo, accountHref } from "./account-info";
 import { ChangePasswordForm } from "./change-password-form";
 
@@ -30,8 +31,25 @@ export function ChangePasswordPage({ portal }: { portal: Portal }) {
         back={{ href: accountHref(portal), label: portal === "hoc-sinh" ? "Về hồ sơ" : "Về tài khoản" }}
       />
       <Card className="max-w-md">
-        <ChangePasswordForm />
+        <Suspense fallback={<ChangePasswordForm />}>
+          <RequiredAwareForm portal={portal} />
+        </Suspense>
       </Card>
+    </div>
+  );
+}
+
+// Bước 36: quản trị vừa đặt mật khẩu hộ → giải thích vì sao phải đổi; đổi xong tải lại trang chủ của cổng.
+async function RequiredAwareForm({ portal }: { portal: Portal }) {
+  const me = await getCurrentUser().catch(() => null);
+  if (!me?.mustChangePassword) return <ChangePasswordForm />;
+  return (
+    <div className="space-y-4">
+      <Alert tone="warning" title="Bạn cần đổi mật khẩu trước khi tiếp tục">
+        Quản trị vừa đặt lại mật khẩu cho tài khoản của bạn, nên người khác có thể đã biết mật khẩu này. Hãy nhập mật khẩu quản trị
+        đã báo ở ô &ldquo;Mật khẩu hiện tại&rdquo; rồi đặt mật khẩu mới chỉ mình bạn biết.
+      </Alert>
+      <ChangePasswordForm afterChange={PORTAL_INFO[portal].path} />
     </div>
   );
 }

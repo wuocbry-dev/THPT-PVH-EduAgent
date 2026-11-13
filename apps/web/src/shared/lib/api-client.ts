@@ -1,9 +1,12 @@
 import { env } from "@/shared/config/env";
+import { PASSWORD_CHANGE_REQUIRED } from "@pvh/shared";
 
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    // Mã máy đọc được do API trả (vd. PASSWORD_CHANGE_REQUIRED, bước 36); xử lý theo mã, không theo câu chữ.
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -22,7 +25,8 @@ export function apiFetch(path: string, { headers, ...init }: RequestInit = {}): 
 export async function parseResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null);
-    throw new ApiError(res.status, errorMessage(body) ?? res.statusText);
+    const code = body && typeof body === "object" && typeof (body as { code?: unknown }).code === "string" ? (body as { code: string }).code : undefined;
+    throw new ApiError(res.status, errorMessage(body) ?? res.statusText, code);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -78,7 +82,21 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
   if (browser && entry && res.ok && (path.startsWith("/auth/login") || path.startsWith("/auth/activate"))) sessionExpired = false;
-  return parseResponse<T>(res);
+  try {
+    return await parseResponse<T>(res);
+  } catch (err) {
+    if (browser && err instanceof ApiError && err.status === 403 && err.code === PASSWORD_CHANGE_REQUIRED) toPasswordChange();
+    throw err;
+  }
+}
+
+// Bước 36: quản trị vừa đặt mật khẩu hộ → API trả 403 PASSWORD_CHANGE_REQUIRED; đang ở trong cổng thì chuyển tới trang đổi
+// mật khẩu của cổng (403 thường vẫn hiện lỗi như cũ).
+function toPasswordChange(): void {
+  const { pathname } = window.location;
+  const portal = PORTAL_PREFIXES.find((p) => pathname === p || pathname.startsWith(`${p}/`));
+  if (!portal || pathname === `${portal}/doi-mat-khau`) return;
+  window.location.replace(`${portal}/doi-mat-khau`);
 }
 
 // Gộp các lần refresh đồng thời: refresh token chỉ dùng được một lần.

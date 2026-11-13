@@ -7,7 +7,12 @@ export interface AuthMeDto {
   fullName: string;
   roles: Role[];
   permissions: Permission[];
+  // Bước 36: quản trị đặt mật khẩu hộ → phải đổi mật khẩu trước khi dùng.
+  mustChangePassword: boolean;
 }
+
+// Mã lỗi 403 khi tài khoản phải đổi mật khẩu (giao diện chuyển tới trang đổi mật khẩu theo mã này).
+export const PASSWORD_CHANGE_REQUIRED = 'PASSWORD_CHANGE_REQUIRED';
 
 export interface LoginRequest {
   // Email, hoặc mã học sinh / mã giáo viên.

@@ -497,4 +497,18 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
       await say(chat, '/unlink');
     });
   });
+
+  describe('buộc đổi mật khẩu (bước 36)', () => {
+    it('quản trị vừa đặt mật khẩu hộ: bot không xử lý lệnh, hướng dẫn đổi mật khẩu trên web', async () => {
+      const chat = await linkChat(TEACHER);
+      await prisma.user.update({ where: { email: TEACHER }, data: { mustChangePassword: true } });
+      try {
+        const replies = await say(chat, '/start');
+        expect(replies.join(' ')).toMatch(/đổi mật khẩu/);
+        expect(await say(chat, 'Bài viết mới nhất là gì?')).toEqual([]); // báo một lần mỗi 10 phút, không xử lý lệnh
+      } finally {
+        await prisma.user.update({ where: { email: TEACHER }, data: { mustChangePassword: false } });
+      }
+    });
+  });
 });

@@ -263,7 +263,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
   describe('dữ liệu học sinh không đi qua agent/Telegram', () => {
     it('bộ tool của agent chỉ gồm các tool đã duyệt (không có tool xem người dùng, học sinh, liên hệ)', () => {
       const providers = app.get<AgentToolProvider[]>(AGENT_TOOL_PROVIDERS, { strict: false });
-      const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['ADMIN' as const], permissions: [] };
+      const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['ADMIN' as const], permissions: [], mustChangePassword: false };
       const names = providers.flatMap((p) => p.buildTools({ user, channel: 'telegram' })).map((t) => t.name).sort();
       expect(names).toEqual(
         [
@@ -277,7 +277,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
 
     it('không tool nào của agent và không đường Telegram nào truy cập bảng điểm (bước 18)', () => {
       const providers = app.get<AgentToolProvider[]>(AGENT_TOOL_PROVIDERS, { strict: false });
-      const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL' as const], permissions: [] };
+      const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL' as const], permissions: [], mustChangePassword: false };
       const tools = providers.flatMap((p) => p.buildTools({ user, channel: 'telegram' }));
       for (const t of tools) {
         expect(`${t.name} ${t.description}`, t.name).not.toMatch(/score|assessment|điểm số|bảng điểm|đợt thi|conduct|term.?result|rèn luyện|tổng kết|xếp loại/i);

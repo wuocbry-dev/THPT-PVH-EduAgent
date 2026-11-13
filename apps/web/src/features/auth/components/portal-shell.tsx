@@ -6,6 +6,7 @@ import { Skeleton } from "@/shared/ui";
 import { PortalDot } from "./portal-dot";
 import { PortalFrame } from "./portal-frame";
 import { PortalNav } from "./portal-nav";
+import { PasswordChangeGuard } from "./password-change-guard";
 import { PortalSwitcher } from "./portal-switcher";
 import { SessionWatch } from "./session-watch";
 import { UserAvatarLink, UserMenu } from "./user-menu";
@@ -62,6 +63,9 @@ export function PortalShell({ portal, children }: { portal: Portal; children: Re
       }
     >
       <SessionWatch />
+      <Suspense fallback={null}>
+        <PasswordChangeGuard portal={portal} />
+      </Suspense>
       {children}
     </PortalFrame>
   );

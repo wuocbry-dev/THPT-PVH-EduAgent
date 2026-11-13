@@ -108,7 +108,7 @@ export class ActivationService {
         // Tài khoản bị khóa không kích hoạt được (đặt lại mật khẩu cũng không mở khóa).
         const updated = await tx.user.updateMany({
           where: { id: BigInt(userId), status: { in: ['PENDING', 'ACTIVE'] } },
-          data: { passwordHash, status: 'ACTIVE' },
+          data: { passwordHash, status: 'ACTIVE', mustChangePassword: false },
         });
         if (used.count !== 1 || updated.count !== 1) throw new RedeemRejected();
       });

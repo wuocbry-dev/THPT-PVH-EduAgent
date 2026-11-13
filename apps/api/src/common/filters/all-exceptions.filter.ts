@@ -97,7 +97,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (obj.formErrors || obj.fieldErrors) return { statusCode: status, message: 'Dữ liệu không hợp lệ', ...obj };
       const raw = obj.message;
       const text = Array.isArray(raw) ? raw.join(', ') : typeof raw === 'string' ? raw : '';
-      return { statusCode: status, message: this.translate(status, text) };
+      // Mã máy đọc được (vd. PASSWORD_CHANGE_REQUIRED, bước 36): giao diện xử lý theo mã, không theo câu tiếng Việt.
+      const code = typeof obj.code === 'string' && /^[A-Z_]{3,40}$/.test(obj.code) ? obj.code : undefined;
+      return { statusCode: status, message: this.translate(status, text), ...(code ? { code } : {}) };
     }
 
     // Lỗi của body-parser/multer... có status 4xx và `type`.

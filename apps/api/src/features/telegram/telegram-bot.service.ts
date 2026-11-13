@@ -30,6 +30,9 @@ import { TelegramFileService } from './telegram-file.service.js';
 import { TelegramLinkService, type LinkResult } from './telegram-link.service.js';
 import { TelegramRateLimiter } from './telegram-rate-limiter.js';
 import { SettingsService } from '../settings/settings.service.js';
+
+const PASSWORD_CHANGE_TELEGRAM =
+  'Tài khoản của bạn vừa được quản trị đặt lại mật khẩu. Hãy đăng nhập website và đổi mật khẩu trước, sau đó quay lại dùng bot.';
 import { TelegramReviewService } from './telegram-review.service.js';
 
 // Mỗi chat tối đa 20 tin / phút; tin vượt hạn mức bị bỏ qua (chỉ cảnh báo một lần).
@@ -287,6 +290,12 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
       if ((await this.settings.effective('telegram.bot_enabled')) !== 'true') {
         if (callback) await ctx.answerCallbackQuery({ text: BOT_PAUSED }).catch(() => undefined);
         else if ((await this.limiter.increment('paused', chatId, 600)) === 1) await this.sendText(chatId, BOT_PAUSED);
+        return;
+      }
+      // Bước 36: quản trị vừa đặt mật khẩu hộ → bot không xử lý lệnh, hướng dẫn đổi mật khẩu trên web (báo một lần mỗi 10 phút).
+      if ((await this.links.findUserByChat(chatId))?.mustChangePassword) {
+        if (callback) await ctx.answerCallbackQuery({ text: PASSWORD_CHANGE_TELEGRAM }).catch(() => undefined);
+        else if ((await this.limiter.increment('pwd', chatId, 600)) === 1) await this.sendText(chatId, PASSWORD_CHANGE_TELEGRAM);
         return;
       }
       await next();

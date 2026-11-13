@@ -562,7 +562,7 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
       const tools = app.get(TimetableAgentTools);
       const run = async (email: string, args: Record<string, unknown>) => {
         const login = await prisma.user.findUniqueOrThrow({ where: { email } });
-        const user = { id: login.id.toString(), email, fullName: login.fullName, roles: [] as never[], permissions: [] as never[] };
+        const user = { id: login.id.toString(), email, fullName: login.fullName, roles: [] as never[], permissions: [] as never[], mustChangePassword: false };
         // Quyền thật của người dùng (đọc như JwtAuthGuard).
         const perms = await prisma.rolePermission.findMany({ where: { role: { users: { some: { userId: login.id } } } }, include: { permission: true } });
         user.permissions = perms.map((p) => p.permission.code) as never[];

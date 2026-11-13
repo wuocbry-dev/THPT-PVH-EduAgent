@@ -5,7 +5,8 @@ import { Alert, Button, PasswordInput } from "@/shared/ui";
 import { changePassword } from "../api/auth-api";
 import { NewPasswordFields, readNewPassword } from "./password-fields";
 
-export function ChangePasswordForm() {
+// `afterChange`: tài khoản đang bị buộc đổi mật khẩu (bước 36) → đổi xong tải lại cổng (bỏ trạng thái chặn của trang cũ).
+export function ChangePasswordForm({ afterChange }: { afterChange?: string } = {}) {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -24,6 +25,7 @@ export function ChangePasswordForm() {
       });
       formEl.reset();
       setDone(true);
+      if (afterChange) window.location.replace(afterChange);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

@@ -9,4 +9,6 @@ export interface AuthUser {
   roles: Role[];
   // Gộp quyền của mọi vai trò, đọc từ bảng role_permissions.
   permissions: Permission[];
+  // Bước 36: quản trị đặt mật khẩu hộ → phải đổi mật khẩu trước khi dùng (JwtAuthGuard chặn mọi route khác).
+  mustChangePassword: boolean;
 }

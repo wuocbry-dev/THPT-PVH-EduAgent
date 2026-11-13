@@ -95,19 +95,20 @@ export function UserManager() {
 
   async function resetPassword(user: UserDto) {
     const newPassword = await promptFor({
-      title: `Đặt lại mật khẩu cho ${user.fullName}`,
-      message: "Mọi phiên đăng nhập của người này sẽ bị đăng xuất.",
+      title: `Đặt mật khẩu hộ cho ${user.fullName}`,
+      message:
+        "Nên dùng “Cấp lại mã kích hoạt” thay thế: người dùng tự đặt mật khẩu, quản trị không biết mật khẩu. Nếu vẫn đặt hộ: mọi phiên đăng nhập của người này bị đăng xuất, và họ phải đổi mật khẩu ngay lần đăng nhập tới (web và Telegram đều bị chặn đến khi đổi).",
       label: "Mật khẩu mới",
       hint: `Ít nhất ${PASSWORD_MIN_LENGTH} ký tự.`,
       kind: "password",
       required: true,
       minLength: PASSWORD_MIN_LENGTH,
-      confirmLabel: "Đặt lại mật khẩu",
+      confirmLabel: "Đặt mật khẩu hộ",
     });
     if (!newPassword) return;
     try {
       await resetUserPassword(user.id, newPassword);
-      toast.success("Đã đặt lại mật khẩu. Các phiên đăng nhập của người này đã bị đăng xuất.");
+      toast.success("Đã đặt mật khẩu hộ. Phiên đăng nhập của người này đã bị đăng xuất; họ phải đổi mật khẩu khi đăng nhập lại.");
     } catch (err) {
       setError(errorText(err));
     }
@@ -236,8 +237,8 @@ export function UserManager() {
                       <Button size="sm" variant="ghost" onClick={() => toggleLock(user)}>
                         {user.status === "LOCKED" ? "Mở khóa" : "Khóa"}
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => resetPassword(user)}>
-                        Đặt lại mật khẩu
+                      <Button size="sm" variant="ghost" onClick={() => resetPassword(user)} title="Khuyên dùng Cấp lại mã kích hoạt thay thế">
+                        Đặt mật khẩu hộ
                       </Button>
                       {/* Bước 26: xem/thu hồi phiên, buộc đăng xuất ở trang Bảo mật và đăng nhập. */}
                       <Link className={buttonStyles({ variant: "ghost", size: "sm" })} href={`${base}/giam-sat?tab=phien&user=${user.id}`}>

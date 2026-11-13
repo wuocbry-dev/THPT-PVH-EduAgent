@@ -193,6 +193,8 @@ export class UsersAdminService {
         passwordHash: await hashPassword(newPassword),
         // Quản trị đặt mật khẩu cho tài khoản chờ kích hoạt thì tài khoản dùng được ngay.
         status: target.status === 'PENDING' ? 'ACTIVE' : undefined,
+        // Bước 36: quản trị biết mật khẩu này, nên người dùng phải đổi trước khi dùng tiếp.
+        mustChangePassword: true,
       },
     });
     await this.revokeSessions(target.id);

@@ -365,5 +365,6 @@ export function toAuthMeDto(user: AuthUser): AuthMeDto {
     fullName: user.fullName,
     roles: user.roles,
     permissions: user.permissions,
+    mustChangePassword: user.mustChangePassword,
   };
 }
