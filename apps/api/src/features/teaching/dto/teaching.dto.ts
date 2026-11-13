@@ -65,3 +65,13 @@ export const teacherQuotaSchema = z.object({
   weeklyQuota: z.number().int().min(0).max(40).nullable(),
 });
 export type TeacherQuotaInput = z.infer<typeof teacherQuotaSchema>;
+
+// Đổi giáo viên giữa năm (bước 36): lý do bắt buộc (ghi audit `teaching.reassign`).
+export const reassignSchema = z.object({
+  teacherId: id,
+  fromSemesterId: id,
+  reason: z.string().trim().min(5, 'Lý do cần ít nhất 5 ký tự').max(300, 'Lý do tối đa 300 ký tự'),
+  confirmSameSemester: z.boolean().optional(),
+  confirmCrossDepartment: z.boolean().optional(),
+});
+export type ReassignInput = z.infer<typeof reassignSchema>;

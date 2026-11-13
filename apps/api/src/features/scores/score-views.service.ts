@@ -161,6 +161,12 @@ export class ScoreViewsService {
       }),
     ]);
     const gate = gates.get(semester.id.toString());
+    // Giáo viên dạy lớp–môn ở học kỳ này (bước 36: đổi giáo viên giữa năm tách phân công theo học kỳ).
+    const teaching = await this.prisma.teachingAssignment.findFirst({
+      where: { classId: cls.id, subjectId: subject.id, OR: [{ semesterId: semester.id }, { semesterId: null }] },
+      orderBy: { semesterId: { sort: 'desc', nulls: 'last' } },
+      select: { teacher: { select: { fullName: true } } },
+    });
     const roster = await this.classRoster(cls, semester.endDate, former.map((f) => f.studentId));
     const facts = await this.studentSubjectFacts({
       studentIds: roster.map((r) => r.id),
@@ -259,6 +265,7 @@ export class ScoreViewsService {
       requiredRegular: subject.gradingType === 'COMMENT' ? rules.comment.regularCount : requiredRegularCount(formula, periodsPerWeek),
       semesterLocked: !!gate?.locked,
       canRequestAdjustment: access.view === 'TEACHER' && columns.some((c) => c.locked && !c.fromClassName),
+      teacherName: teaching?.teacher.fullName ?? null,
       columns,
       rows,
       formulaNote: SCORE_FORMULA_NOTE,

@@ -164,6 +164,7 @@ export const ROUTES: Record<string, Access> = {
   'POST /teaching/assignments': ['teaching:assign'],
   'POST /teaching/assignments/copy': ['teaching:assign'],
   'PATCH /teaching/assignments/:id': ['teaching:assign'],
+  'POST /teaching/assignments/:id/reassign': ['teaching:assign'], // bước 36: đổi giáo viên giữa năm
   'DELETE /teaching/assignments/:id': ['teaching:assign'],
   'GET /teaching/summary': ['teaching:read'],
   'GET /teaching/summary/export': ['teaching:read'],

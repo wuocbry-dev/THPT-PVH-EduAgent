@@ -26,6 +26,7 @@ import {
   setGradeQuotaSchema,
   summaryQuerySchema,
   teacherQuotaSchema,
+  reassignSchema,
   updateAssignmentSchema,
   type AssignmentsQuery,
   type CopyAssignmentsInput,
@@ -35,6 +36,7 @@ import {
   type SetGradeQuotaInput,
   type SummaryQuery,
   type TeacherQuotaInput,
+  type ReassignInput,
   type UpdateAssignmentInput,
 } from './dto/teaching.dto.js';
 import { TeachingService } from './teaching.service.js';
@@ -102,6 +104,18 @@ export class TeachingController {
     @Req() req: Request,
   ) {
     return this.teaching.updateAssignment(user, id, body, req.ip);
+  }
+
+  // Bước 36: đổi giáo viên giữa năm (tách phân công theo học kỳ, chuyển tiết thời khoá biểu).
+  @Post('assignments/:id/reassign')
+  @HttpCode(200)
+  reassign(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reassignSchema)) body: ReassignInput,
+    @Req() req: Request,
+  ) {
+    return this.teaching.reassign(user, id, body, req.ip);
   }
 
   @Delete('assignments/:id')

@@ -6,7 +6,9 @@ import {
 } from '@nestjs/common';
 import {
   TEACHING_DEFAULT_WEEKLY_QUOTA,
+  TIMETABLE_DAY_NAMES,
   type CopyAssignmentsResultDto,
+  type ReassignTeacherResultDto,
   type MyTeachingDto,
   type PeriodQuotasDto,
   type TeachingAssignmentDto,
@@ -28,6 +30,7 @@ import type {
   CopyAssignmentsInput,
   CreateAssignmentInput,
   QuotasQuery,
+  ReassignInput,
   SetClassQuotaInput,
   SetGradeQuotaInput,
   SummaryQuery,
@@ -36,6 +39,7 @@ import type {
 } from './dto/teaching.dto.js';
 import { computeSummary } from './teaching-summary.js';
 import { assertYearOpen } from '../academic/school-year-guard.js';
+import { vnToday } from '../timetable/timetable-dates.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 const ASSIGNMENT_INCLUDE = {
@@ -252,6 +256,134 @@ export class TeachingService {
       timetableSlotsSynced: teacherChanged ? publishedAffected : undefined,
     });
     return toAssignmentDto(row);
+  }
+
+  // ───────────── Đổi giáo viên giữa năm (bước 36) ─────────────
+
+  // Đổi giáo viên của một phân công từ một học kỳ. Phân công cả năm, đổi từ học kỳ sau: tách thành phân công theo học kỳ
+  // (học kỳ trước giữ giáo viên cũ, nên giáo viên cũ vẫn xem/sửa trong hạn điểm mình đã nhập; giáo viên mới chỉ nhập từ học
+  // kỳ áp dụng). Học kỳ áp dụng đã bắt đầu thì giáo viên mới có quyền với cả điểm đã nhập của học kỳ đó: phải xác nhận.
+  // Tiết thời khoá biểu (nháp + đã công bố) của các học kỳ áp dụng chuyển sang giáo viên mới; trùng tiết thì 409 và không
+  // đổi gì. Tất cả trong một giao dịch.
+  async reassign(actor: AuthUser, id: string, input: ReassignInput, ip?: string): Promise<ReassignTeacherResultDto> {
+    assertPermission(actor, 'teaching:assign');
+    const current = await this.assignmentOrThrow(id);
+    await assertYearOpen(this.prisma, current.schoolYearId);
+    const teacher = await this.teacherOrThrow(input.teacherId);
+    if (teacher.id === current.teacherId) throw new BadRequestException('Giáo viên mới trùng giáo viên hiện tại');
+    this.assertCrossDepartment(teacher, current.subject, input.confirmCrossDepartment);
+    const semesters = await this.prisma.semester.findMany({ where: { schoolYearId: current.schoolYearId }, orderBy: { number: 'asc' } });
+    const from = semesters.find((s) => s.id.toString() === input.fromSemesterId);
+    if (!from) throw new BadRequestException('Học kỳ không thuộc năm học của lớp');
+    if (current.semester && current.semester.number !== from.number) {
+      throw new BadRequestException(`Phân công này chỉ của ${current.semester.name}; hãy đổi ở phân công của ${from.name}`);
+    }
+    const started = from.startDate.toISOString().slice(0, 10) <= vnToday();
+    if (started && !input.confirmSameSemester) {
+      throw new ConflictException(
+        `${from.name} đã bắt đầu: giáo viên mới sẽ có quyền với điểm học kỳ này kể cả điểm đã nhập. Cần xác nhận để đổi.`,
+      );
+    }
+    // Học kỳ giữ giáo viên cũ (trước học kỳ áp dụng) và học kỳ chuyển cho giáo viên mới.
+    const earlier = current.semesterId === null ? semesters.filter((s) => s.number < from.number) : [];
+    const later = current.semesterId === null ? semesters.filter((s) => s.number >= from.number) : [from];
+    const affectedSemesterIds = later.map((s) => s.id);
+
+    // Tiết cần chuyển và kiểm tra trùng tiết của giáo viên mới trong cùng phiên bản thời khoá biểu.
+    const slots = await this.prisma.timetableSlot.findMany({
+      where: { assignmentId: current.id, timetable: { status: { in: ['DRAFT', 'PUBLISHED'] }, semesterId: { in: affectedSemesterIds } } },
+      include: { timetable: { select: { name: true } } },
+    });
+    if (slots.length > 0) {
+      const clashes = await this.prisma.timetableSlot.findMany({
+        where: {
+          teacherId: teacher.id,
+          OR: slots.map((s) => ({ timetableId: s.timetableId, day: s.day, period: s.period })),
+        },
+        include: { class: { select: { name: true } }, timetable: { select: { name: true } } },
+        orderBy: [{ day: 'asc' }, { period: 'asc' }],
+      });
+      if (clashes.length > 0) {
+        throw new ConflictException(
+          `Giáo viên ${teacher.fullName} đã có tiết trùng giờ: ${clashes
+            .map((c) => `${TIMETABLE_DAY_NAMES[c.day] ?? `thứ ${c.day + 1}`} tiết ${c.period} lớp ${c.class.name} (${c.timetable.name})`)
+            .join('; ')}. Hãy dời các tiết đó trước khi đổi giáo viên.`,
+        );
+      }
+    }
+    const unavailable = slots.length
+      ? await this.prisma.teacherUnavailability.findMany({
+          where: { teacherId: teacher.id, OR: slots.map((s) => ({ day: s.day, period: s.period })) },
+          orderBy: [{ day: 'asc' }, { period: 'asc' }],
+        })
+      : [];
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        if (earlier.length === 0) {
+          // Đổi cả phân công (từ đầu năm, hoặc phân công theo đúng học kỳ áp dụng).
+          await tx.teachingAssignment.update({ where: { id: current.id }, data: { teacherId: teacher.id } });
+        } else {
+          // Tách: phân công hiện có thành học kỳ đầu (giáo viên cũ), thêm các học kỳ còn lại.
+          await tx.teachingAssignment.update({ where: { id: current.id }, data: { semesterId: earlier[0]!.id } });
+          for (const s of earlier.slice(1)) {
+            await tx.teachingAssignment.create({ data: { ...base(current), semesterId: s.id, teacherId: current.teacherId } });
+          }
+          const created = [];
+          for (const s of later) created.push(await tx.teachingAssignment.create({ data: { ...base(current), semesterId: s.id, teacherId: teacher.id } }));
+          // Tiết của từng học kỳ chuyển sang phân công mới của đúng học kỳ đó.
+          for (const c of created) {
+            await tx.timetableSlot.updateMany({
+              where: { id: { in: slots.map((x) => x.id) }, timetable: { semesterId: c.semesterId! } },
+              data: { assignmentId: c.id, teacherId: teacher.id },
+            });
+          }
+        }
+        if (earlier.length === 0 && slots.length > 0) {
+          await tx.timetableSlot.updateMany({ where: { id: { in: slots.map((x) => x.id) } }, data: { teacherId: teacher.id } });
+        }
+      });
+    } catch (err) {
+      throw isUniqueViolation(err)
+        ? new ConflictException('Giáo viên mới đã có tiết khác trùng giờ trong thời khoá biểu, hãy gỡ hoặc dời tiết đó trước khi đổi giáo viên')
+        : err;
+    }
+    const pendingAdjustments = await this.prisma.scoreAdjustment.count({
+      where: { status: 'PENDING', requestedBy: current.teacherId, classId: current.classId, assessment: { subjectId: current.subjectId } },
+    });
+    const scope = earlier.length ? `từ ${from.name}` : current.semester ? current.semester.name : 'cả năm';
+    const text = `Lớp ${current.class.name} môn ${current.subject.name} đổi giáo viên ${scope}: ${current.teacher.fullName} → ${teacher.fullName}.${
+      slots.length ? ' Xem lại thời khoá biểu của bạn.' : ''
+    }`;
+    await this.notifications.notify(
+      [
+        { userId: current.teacherId, title: 'Thay đổi phân công giảng dạy', body: text },
+        { userId: teacher.id, title: 'Thay đổi phân công giảng dạy', body: text },
+      ],
+      'web',
+    );
+    await this.record(actor, 'teaching.reassign', 'class', current.classId, ip, {
+      class: current.class.name,
+      subject: current.subject.code,
+      from: current.teacher.teacherProfile?.teacherCode,
+      to: teacher.teacherProfile?.teacherCode,
+      fromSemester: from.number,
+      split: earlier.length > 0,
+      sameSemester: started,
+      reason: input.reason,
+      timetableSlotsMoved: slots.length,
+    });
+    const assignments = await this.prisma.teachingAssignment.findMany({
+      where: { classId: current.classId, subjectId: current.subjectId, schoolYearId: current.schoolYearId },
+      include: ASSIGNMENT_INCLUDE,
+      orderBy: [{ semesterId: 'asc' }],
+    });
+    return {
+      assignments: assignments.map(toAssignmentDto),
+      movedSlots: slots.length,
+      pendingAdjustments,
+      unavailableWarnings: unavailable.map((u) => `${TIMETABLE_DAY_NAMES[u.day] ?? `thứ ${u.day + 1}`} tiết ${u.period}${u.note ? ` (${u.note})` : ''}`),
+    };
   }
 
   async deleteAssignment(actor: AuthUser, id: string, ip?: string): Promise<void> {
@@ -614,4 +746,9 @@ function toAssignmentDto(a: AssignmentRow): TeachingAssignmentDto {
     periodsPerWeek: a.periodsPerWeek,
     crossDepartment: !!teacherDept && !!subjectDept && teacherDept !== subjectDept,
   };
+}
+
+// Trường chung khi tách phân công (cùng năm, lớp, môn, số tiết).
+function base(a: { schoolYearId: bigint; classId: bigint; subjectId: bigint; periodsPerWeek: number }) {
+  return { schoolYearId: a.schoolYearId, classId: a.classId, subjectId: a.subjectId, periodsPerWeek: a.periodsPerWeek };
 }

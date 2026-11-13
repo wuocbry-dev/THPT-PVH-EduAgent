@@ -73,6 +73,7 @@ export function GradebookTable({
     <div className="space-y-2">
       <p className="text-sm">
         <strong>{g.subjectName}</strong> · lớp {g.className} · {g.semesterName} – {g.schoolYearName}
+        {g.teacherName && ` · giáo viên: ${g.teacherName}`}
         {g.gradingType === "COMMENT"
           ? ` · đánh giá bằng nhận xét, cần ${g.requiredRegular} lần đánh giá thường xuyên`
           : `${g.periodsPerWeek !== null ? ` · ${g.periodsPerWeek} tiết/tuần` : ""} · cần tối thiểu ${g.requiredRegular} điểm thường xuyên`}

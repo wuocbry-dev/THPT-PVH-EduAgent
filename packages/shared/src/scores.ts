@@ -396,6 +396,7 @@ export interface GradebookDto {
   requiredRegular: number;
   semesterLocked: boolean;
   canRequestAdjustment: boolean;
+  teacherName: string | null; // giáo viên dạy lớp–môn ở học kỳ này (bước 36)
   columns: GradebookColumnDto[];
   rows: GradebookRowDto[];
   formulaNote: string;

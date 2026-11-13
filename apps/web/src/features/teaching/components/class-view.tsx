@@ -5,6 +5,7 @@ import { ApiError } from "@/shared/lib/api-client";
 
 import { createAssignment, deleteAssignment, updateAssignment } from "../api/teaching-api";
 import type { TeachingContext } from "./context";
+import { ReassignDialog } from "./reassign-dialog";
 import { Button, errorClass, Input, Select, Table, useConfirm } from "@/shared/ui";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -30,6 +31,7 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
   const [classId, setClassId] = useState(summary.classes[0]?.classId ?? "");
   const [error, setError] = useState<string | null>(null);
   const [extraSubject, setExtraSubject] = useState("");
+  const [reassigning, setReassigning] = useState<string | null>(null);
   const cls = summary.classes.find((c) => c.classId === classId);
   const semesterId = scope.semesterId || null;
   const semesterName = semesters.find((s) => s.id === scope.semesterId)?.name ?? "cả năm";
@@ -163,13 +165,18 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
                 <td className="py-2 pr-3">{status.label}</td>
                 <td className="py-2">
                   {a && !readOnly && (
-                    <Button size="sm"
-                      
-                      variant="ghost"
-                      onClick={async () => (await ask(`Bỏ phân công ${row.subjectName} của lớp?`)) && run(() => deleteAssignment(a.id))}
-                    >
-                      Bỏ
-                    </Button>
+                    <div className="flex flex-wrap gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => setReassigning(a.id)}>
+                        Đổi giáo viên
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={async () => (await ask(`Bỏ phân công ${row.subjectName} của lớp?`)) && run(() => deleteAssignment(a.id))}
+                      >
+                        Bỏ
+                      </Button>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -197,6 +204,9 @@ export function ClassView({ ctx }: { ctx: TeachingContext }) {
             ))}
           </Select>
         </label>
+      )}
+      {reassigning && assignments.find((x) => x.id === reassigning) && (
+        <ReassignDialog assignment={assignments.find((x) => x.id === reassigning)!} ctx={ctx} onClose={() => setReassigning(null)} />
       )}
     </section>
   );

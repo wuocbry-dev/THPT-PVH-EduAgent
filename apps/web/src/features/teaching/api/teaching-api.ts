@@ -1,4 +1,6 @@
 import type {
+  ReassignTeacherInput,
+  ReassignTeacherResultDto,
   ClassDto,
   CopyAssignmentsResultDto,
   MyTeachingDto,
@@ -48,6 +50,10 @@ export const updateAssignment = (
 ) => api<TeachingAssignmentDto>(`/teaching/assignments/${id}`, json("PATCH", body));
 
 export const deleteAssignment = (id: string) => api<void>(`/teaching/assignments/${id}`, json("DELETE"));
+
+// Bước 36: đổi giáo viên giữa năm (tách phân công theo học kỳ, chuyển tiết thời khoá biểu).
+export const reassignTeacher = (id: string, body: ReassignTeacherInput) =>
+  api<ReassignTeacherResultDto>(`/teaching/assignments/${id}/reassign`, json("POST", body));
 
 export const setGradeQuota = (body: { schoolYearId: string; gradeLevel: number; subjectId: string; periodsPerWeek: number | null }) =>
   api<PeriodQuotasDto>("/teaching/quotas", json("PUT", body));

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { copyAssignments, downloadSummary, listSemesterOptions } from "../api/teaching-api";
 import { type TeachingContext } from "./context";
+import { ReassignDialog } from "./reassign-dialog";
 import { Alert, Button, errorClass, Select, Table, useConfirm } from "@/shared/ui";
 
 // Học kỳ của năm học nguồn (chưa chọn năm thì không gọi API).
@@ -18,6 +19,7 @@ export function SummaryView({ ctx }: { ctx: TeachingContext }) {
   const { summary, scope } = ctx;
   const [filter, setFilter] = useState<TeachingIssueType | "">("");
   const [error, setError] = useState<string | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
   const [copyResult, setCopyResult] = useState<CopyAssignmentsResultDto | null>(null);
   const [fromYear, setFromYear] = useState("");
   const [fromSemester, setFromSemester] = useState("");
@@ -50,12 +52,24 @@ export function SummaryView({ ctx }: { ctx: TeachingContext }) {
       {error && <p className={errorClass}>{error}</p>}
       {locked.length > 0 && (
         <Alert tone="danger" title={`${locked.length} giáo viên đã khoá tài khoản vẫn còn phân công`}>
-          <ul className="list-disc pl-5">
+          <ul className="list-disc space-y-1 pl-5">
             {locked.map((i) => (
-              <li key={i.teacherId}>{i.message}</li>
+              <li key={i.teacherId}>
+                {i.message}
+                {!ctx.readOnly && (
+                  <span className="ml-2 inline-flex flex-wrap gap-1">
+                    {ctx.assignments
+                      .filter((a) => a.teacherId === i.teacherId)
+                      .map((a) => (
+                        <Button key={a.id} size="sm" variant="secondary" onClick={() => setMoving(a.id)}>
+                          Chuyển phân công {a.className} – {a.subjectName}
+                        </Button>
+                      ))}
+                  </span>
+                )}
+              </li>
             ))}
           </ul>
-          <p className="mt-1">Vào thẻ “Theo lớp”, chọn lại giáo viên cho từng lớp–môn của các thầy cô này.</p>
         </Alert>
       )}
 
@@ -196,6 +210,9 @@ export function SummaryView({ ctx }: { ctx: TeachingContext }) {
             </div>
           )}
         </div>
+      )}
+      {moving && ctx.assignments.find((a) => a.id === moving) && (
+        <ReassignDialog assignment={ctx.assignments.find((a) => a.id === moving)!} ctx={ctx} onClose={() => setMoving(null)} />
       )}
     </section>
   );

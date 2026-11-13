@@ -144,3 +144,22 @@ export interface CopyAssignmentsResultDto {
   copied: number;
   skipped: { className: string; subjectName: string; reason: string }[];
 }
+
+// ───────────── Đổi giáo viên giữa năm (bước 36) ─────────────
+
+// POST /teaching/assignments/:id/reassign. Phân công cả năm, đổi từ học kỳ sau: tách thành phân công theo học kỳ (học kỳ đã
+// qua giữ giáo viên cũ). Học kỳ áp dụng đã bắt đầu: phải `confirmSameSemester` (giáo viên mới có quyền với điểm học kỳ đó).
+export interface ReassignTeacherInput {
+  teacherId: string;
+  fromSemesterId: string;
+  reason: string;
+  confirmSameSemester?: boolean;
+  confirmCrossDepartment?: boolean;
+}
+
+export interface ReassignTeacherResultDto {
+  assignments: TeachingAssignmentDto[]; // các phân công của lớp–môn sau khi đổi
+  movedSlots: number; // tiết thời khoá biểu (nháp + đã công bố của học kỳ áp dụng) chuyển sang giáo viên mới
+  pendingAdjustments: number; // đề nghị điều chỉnh điểm do giáo viên cũ gửi, đang chờ duyệt (BGH vẫn duyệt/từ chối bình thường)
+  unavailableWarnings: string[]; // tiết bận đã khai của giáo viên mới trùng tiết được chuyển (chỉ cảnh báo)
+}
