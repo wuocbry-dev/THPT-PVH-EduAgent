@@ -295,7 +295,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
         const code = readFileSync(join(src, f), 'utf8');
         expect(code, f).not.toMatch(/\.scores?\b|scoreHistory|\.assessments?\b|assessmentClass|ScoresService|features\/scores|['"]\.\.\/scores\//);
         expect(code, f).not.toMatch(
-          /conductRatings?\b|conductHistory|conductReopens?\b|termResults?\b|termResultHistory|ConductService|TermResultsService|term-results\//,
+          /conductRatings?\b|conductHistory|conductReopens?\b|termResults?\b|termResultHistory|ConductService|TermResultsService|term-results\/|yearRollovers?\b|RolloverService|adjustmentReopens?\b/,
         );
       }
     });

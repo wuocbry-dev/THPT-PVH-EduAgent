@@ -4,6 +4,7 @@ import { AgentActionsModule } from '../agent-actions/agent-actions.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { MonitoringModule } from '../monitoring/monitoring.module.js';
 import { PostsModule } from '../posts/posts.module.js';
+import { RolloverModule } from '../rollover/rollover.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
 import { DeadlineReminderProcessor } from './deadline-reminder.processor.js';
@@ -20,8 +21,9 @@ import { SchedulerService } from './scheduler.service.js';
 // Mọi job thất bại hẳn được ghi vào system_errors (thất bại liên tiếp thì cảnh báo ADMIN).
 // Kết quả ghi vào notifications (bot Telegram gửi cho người đã liên kết) và audit_logs (channel = scheduler).
 // - hàng đợi monitoring, job backup (bước 32)  sao lưu CSDL mỗi đêm theo backup.time (BACKUP_ENABLED)
+// - hàng đợi monitoring, job graduate-lock (bước 35)  khoá tài khoản học sinh ra trường quá N ngày, 03:30 mỗi ngày
 @Module({
-  imports: [PostsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule],
+  imports: [PostsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule],
   providers: [
     PublishPostProcessor,
     DeadlineReminderProcessor,

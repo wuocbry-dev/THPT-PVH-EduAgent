@@ -20,6 +20,7 @@ export const JOB_HEALTH_CHECK = 'health'; // bước 26: mỗi phút
 export const JOB_STORAGE_USAGE = 'storage'; // bước 26: mỗi giờ
 export const JOB_MONITOR_CLEANUP = 'cleanup'; // bước 26: mỗi ngày
 export const JOB_BACKUP = 'backup'; // bước 32: sao lưu CSDL mỗi đêm theo backup.time
+export const JOB_GRADUATE_LOCK = 'graduate-lock'; // bước 35: khoá tài khoản học sinh ra trường quá N ngày, mỗi ngày
 
 // Mã bộ lập lịch lặp (job scheduler) trong Redis.
 export const SCHEDULER_PUBLISH_SWEEP = 'publish-sweep';
@@ -32,6 +33,8 @@ export const SCHEDULER_STORAGE_USAGE = 'monitor-storage';
 export const SCHEDULER_MONITOR_CLEANUP = 'monitor-cleanup';
 export const MONITOR_CLEANUP_CRON = '15 3 * * *'; // 03:15 giờ Việt Nam
 export const SCHEDULER_BACKUP = 'backup-nightly';
+export const SCHEDULER_GRADUATE_LOCK = 'graduate-lock-daily';
+export const GRADUATE_LOCK_CRON = '30 3 * * *'; // 03:30 giờ Việt Nam
 
 export const PUBLISH_ATTEMPTS = 3;
 export const PUBLISH_BACKOFF_MS = 5_000;

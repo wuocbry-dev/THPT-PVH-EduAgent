@@ -118,6 +118,7 @@ describe('cổng theo vai trò (@pvh/shared)', () => {
       ['Tài khoản', 'Vai trò và quyền'],
       ['Tài khoản', 'Bảo mật và đăng nhập'],
       ['Dữ liệu trường', 'Học vụ'],
+      ['Dữ liệu trường', 'Chuyển năm học'], // bước 35: chỉ xem trạng thái, việc chuyển do BGH
       ['Hệ thống', 'Cấu hình'],
       ['Hệ thống', 'Trợ lý AI'],
       ['Hệ thống', 'Nhật ký hoạt động'],

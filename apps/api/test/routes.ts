@@ -199,6 +199,8 @@ export const ROUTES: Record<string, Access> = {
   'POST /scores/adjustments/:id/approve': ['assessment:manage'],
   'POST /scores/adjustments/:id/reject': ['assessment:manage'],
   'POST /scores/adjustments/:id/cancel': ['score:enter'], // chính người gửi
+  'GET /scores/adjustments/reopens': ['assessment:manage'], // bước 35: lần mở lại điều chỉnh điểm năm cũ còn hiệu lực
+  'POST /scores/adjustments/reopens': ['assessment:manage'], // mở lại cho một lớp của năm học đã kết thúc
   'GET /scores/ranking': 'self', // quy tắc xếp loại, không chứa kết quả của ai
   'PUT /scores/ranking': ['assessment:manage|setting:manage'], // hoặc setting:manage (ADMIN)
 
@@ -215,6 +217,16 @@ export const ROUTES: Record<string, Access> = {
   'PUT /term-results/students/:studentId/summer': ['assessment:manage'],
   'POST /term-results/finalize': ['assessment:manage'],
   'POST /term-results/publish': ['assessment:manage'],
+
+  // Bước 35: kết thúc năm học. Trình hướng dẫn cần cả score:read:all (dùng kết quả cuối năm) nên ADMIN chỉ xem trạng thái.
+  'GET /rollover/status': ['academic:manage'],
+  'GET /rollover/check': ['academic:manage', 'score:read:all'],
+  'GET /rollover/draft': ['academic:manage', 'score:read:all'],
+  'POST /rollover/preview': ['academic:manage', 'score:read:all'],
+  'POST /rollover': ['academic:manage', 'score:read:all'],
+  'POST /rollover/:id/undo': ['academic:manage', 'score:read:all'],
+  'GET /rollover/pending': ['academic:manage', 'score:read:all'],
+  'POST /rollover/pending/place': ['academic:manage', 'score:read:all'],
   // Bước 20 – thông báo theo đối tượng, hộp thông báo.
   'GET /announcements/inbox': 'self', // thông báo đúng đối tượng của chính mình + thông báo hệ thống của mình
   'GET /announcements/unread-count': 'self',

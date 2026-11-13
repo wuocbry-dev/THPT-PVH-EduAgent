@@ -18,6 +18,9 @@ import {
   JOB_DEADLINE_SCAN,
   JOB_HEALTH_CHECK,
   JOB_BACKUP,
+  JOB_GRADUATE_LOCK,
+  GRADUATE_LOCK_CRON,
+  SCHEDULER_GRADUATE_LOCK,
   JOB_MONITOR_CLEANUP,
   JOB_PUBLISH_SWEEP,
   JOB_STORAGE_USAGE,
@@ -43,6 +46,7 @@ import { BackupService } from '../backup/backup.service.js';
 import { MonitoringService } from '../monitoring/monitoring.service.js';
 import { SystemErrorsService } from '../monitoring/system-errors.service.js';
 import { PostsService } from '../posts/posts.service.js';
+import { RolloverService } from '../rollover/rollover.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
 import { DeadlineReminderProcessor } from './deadline-reminder.processor.js';
@@ -66,6 +70,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly media: MediaService,
     private readonly monitoring: MonitoringService,
     private readonly backups: BackupService,
+    private readonly rollover: RolloverService,
     private readonly systemErrors: SystemErrorsService,
   ) {}
 
@@ -131,6 +136,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       if (job.name === JOB_STORAGE_USAGE) return this.monitoring.measureStorage();
       if (job.name === JOB_MONITOR_CLEANUP) return this.monitoring.cleanup();
       if (job.name === JOB_BACKUP) return this.backups.runScheduled();
+      if (job.name === JOB_GRADUATE_LOCK) return this.rollover.lockGraduates();
       return this.monitoring.runHealthCheck();
     });
   }
@@ -166,6 +172,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       await this.queue.scheduleDailyReport(await this.settings.effective('report.daily_time'));
       // Bước 32: sao lưu hằng đêm theo backup.time; BACKUP_ENABLED=false thì gỡ lịch.
       await this.queue.scheduleBackup(await this.settings.effective('backup.time'), this.backups.enabled);
+      // Bước 35: khoá tài khoản học sinh ra trường sau `academic.graduate_lock_days` ngày.
+      await monitor?.upsertJobScheduler(SCHEDULER_GRADUATE_LOCK, { pattern: GRADUATE_LOCK_CRON, tz: TIME_ZONE }, { name: JOB_GRADUATE_LOCK, opts: jobOpts });
       // Bước 26: tắt bằng MONITORING_ENABLED=false (e2e) thì gỡ lịch cũ nếu có.
       if (this.monitoring.enabled) {
         await monitor?.upsertJobScheduler(SCHEDULER_HEALTH_CHECK, { every: MONITOR_INTERVAL_SEC * 1000 }, { name: JOB_HEALTH_CHECK, opts: jobOpts });

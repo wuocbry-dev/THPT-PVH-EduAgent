@@ -18,6 +18,7 @@ import { PublicSiteModule } from './features/public-site/public-site.module.js';
 import { RosterModule } from './features/roster/roster.module.js';
 import { ScoresModule } from './features/scores/scores.module.js';
 import { TermResultsModule } from './features/term-results/term-results.module.js';
+import { RolloverModule } from './features/rollover/rollover.module.js';
 import { AnnouncementsModule } from './features/announcements/announcements.module.js';
 import { LibraryModule } from './features/library/library.module.js';
 import { QuizzesModule } from './features/quizzes/quizzes.module.js';
@@ -59,6 +60,7 @@ import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.
     TimetableModule,
     ScoresModule,
     TermResultsModule,
+    RolloverModule,
     AnnouncementsModule,
     LibraryModule,
     QuizzesModule,
