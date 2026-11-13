@@ -248,7 +248,7 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
       const body = JSON.stringify(report);
       for (const other of [studentsP[1]!, studentsP[2]!, studentQ]) {
         expect(body).not.toContain(other.code);
-        expect(body).not.toContain(other.id);
+        expect(body).not.toContain(`"${other.id}"`); // id có ngoặc kép: tránh trùng ngẫu nhiên với hậu tố mã
       }
     });
 
