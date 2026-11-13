@@ -8,7 +8,7 @@ import { RedisService } from '../../infrastructure/queue/redis.service.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { readSheet, safeCell, type RawRow } from '../roster/excel.js';
-import { SCORE_COLUMNS, validateScoreRows, type ImportStudent } from './score-import.js';
+import { SCORE_COLUMNS, validateScoreRows, valueColumnLabel, type ImportStudent } from './score-import.js';
 import { ScoresService, type SheetAccess } from './scores.service.js';
 
 const PREVIEW_TTL_SEC = 30 * 60;
@@ -41,11 +41,13 @@ export class ScoresImportService {
 
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Điểm');
-    sheet.addRow(['STT', ...SCORE_COLUMNS.map((c) => c.label)]);
+    const comment = assessment.subject.gradingType === 'COMMENT';
+    sheet.addRow(['STT', ...SCORE_COLUMNS.map((c) => (c.key === 'value' ? valueColumnLabel(assessment.subject.gradingType) : c.label))]);
     sheet.getRow(1).font = { bold: true };
     for (const [i, s] of students.entries()) sheet.addRow([i + 1, safeCell(s.code), safeCell(s.fullName), '', '']);
     [6, 16, 30, 10, 36].forEach((w, i) => (sheet.getColumn(i + 1).width = w));
-    sheet.getColumn(4).numFmt = '0.00';
+    if (comment) sheet.getColumn(4).numFmt = '@';
+    else sheet.getColumn(4).numFmt = '0.00';
 
     const info = workbook.addWorksheet('Thông tin');
     info.addRows(
@@ -56,7 +58,12 @@ export class ScoresImportService {
         ['Lớp', cls.name],
         ['Học kỳ', `${assessment.semester.name} – ${assessment.semester.schoolYear.name}`],
         ['Ngày kiểm tra', assessment.testDate.toISOString().slice(0, 10)],
-        ['Hướng dẫn', 'Điểm từ 0 đến 10, dùng dấu phẩy hoặc chấm (8,5). Ô trống được giữ nguyên. Vắng có lý do: để trống điểm, ghi lý do vào cột Ghi chú.'],
+        [
+          'Hướng dẫn',
+          comment
+            ? 'Môn đánh giá bằng nhận xét: cột Đánh giá ghi Đ (Đạt) hoặc CĐ (Chưa đạt). Ô trống được giữ nguyên. Vắng có lý do: để trống, ghi lý do vào cột Ghi chú.'
+            : 'Điểm từ 0 đến 10, dùng dấu phẩy hoặc chấm (8,5). Ô trống được giữ nguyên. Vắng có lý do: để trống điểm, ghi lý do vào cột Ghi chú.',
+        ],
       ].map((r) => r.map(safeCell)),
     );
     info.getColumn(1).width = 16;
@@ -129,7 +136,9 @@ export class ScoresImportService {
 
     const validated = await this.validate(ctx, stored.raw);
     const entries = validated.flatMap((v) =>
-      v.entry ? [{ studentId: BigInt(v.entry.studentId), desired: { value: v.entry.value, status: v.entry.status, note: v.entry.note } }] : [],
+      v.entry
+        ? [{ studentId: BigInt(v.entry.studentId), desired: { value: v.entry.value, verdict: v.entry.verdict, status: v.entry.status, note: v.entry.note } }]
+        : [],
     );
     const result = await this.scores.apply(actor, ctx, entries, 'EXCEL');
     const skipped = validated.length - entries.length;
@@ -157,6 +166,6 @@ export class ScoresImportService {
         .filter((s) => s.code)
         .map((s) => [s.code.toUpperCase(), { id: s.id.toString(), fullName: s.fullName, exempt: exemptIds.has(s.id.toString()) }]),
     );
-    return validateScoreRows(raw, byCode);
+    return validateScoreRows(raw, byCode, ctx.ac.assessment.subject.gradingType);
   }
 }

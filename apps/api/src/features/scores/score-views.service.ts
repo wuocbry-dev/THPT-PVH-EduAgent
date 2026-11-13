@@ -7,9 +7,14 @@ import {
   SCORE_FORMULA_NOTE,
   SCORE_STATS_NOTE,
   SCORE_STATUS_NAMES,
+  SCORE_VERDICT_SHORT,
   subjectAverage,
+  subjectVerdict,
   yearAverage,
+  yearVerdict,
   type AssessmentType,
+  type GradingType,
+  type RankingRules,
   type ClassSummaryDto,
   type GradebookColumnDto,
   type GradebookDto,
@@ -20,9 +25,11 @@ import {
   type ScoreStatGroupDto,
   type ScoreStatsDto,
   type ScoreStatus,
+  type ScoreVerdict,
   type ScoreView,
   type StudentReportDto,
   type StudentSubjectReportDto,
+  type SubjectVerdictDto,
 } from '@pvh/shared';
 import ExcelJS from 'exceljs';
 import { assertPermission, can } from '../../common/guards/permission.js';
@@ -60,9 +67,31 @@ interface ScoreFact {
   studentId: bigint;
   classId: bigint;
   value: number | null;
+  verdict: ScoreVerdict | null;
   status: ScoreStatus;
   note: string | null;
   published: boolean;
+}
+
+// Kết quả một môn của một học sinh trong một kỳ (học kỳ hoặc cả năm), dùng cho tổng kết (bước 34).
+export interface TermSubjectFact {
+  subjectId: bigint;
+  code: string;
+  name: string;
+  gradingType: GradingType;
+  average: number | null;
+  verdict: ScoreVerdict | null;
+  provisional: boolean;
+  missing: string[];
+  exempt: boolean; // được miễn mọi lần kiểm tra của môn trong kỳ: không tính khi xếp loại
+}
+
+export interface TermStudentFacts {
+  id: bigint;
+  code: string;
+  fullName: string;
+  classId: bigint; // lớp của em lúc cuối kỳ
+  subjects: TermSubjectFact[];
 }
 
 // Một dòng học sinh của sổ điểm / bảng tổng hợp lớp.
@@ -110,7 +139,7 @@ export class ScoreViewsService {
     const access = await this.gradebookAccess(actor, cls.id, subject.id, semester);
     await this.limitReads(actor);
 
-    const [acs, formula, gates, former] = await Promise.all([
+    const [acs, formula, rules, gates, former] = await Promise.all([
       this.prisma.assessmentClass.findMany({
         where: {
           classId: cls.id,
@@ -120,6 +149,7 @@ export class ScoreViewsService {
         include: { assessment: true },
       }),
       this.calendar.formula(),
+      this.calendar.ranking(),
       this.calendar.gates([semester.id]),
       // Học sinh đã rời lớp nhưng còn điểm nhập ở lớp này trong môn–học kỳ: vẫn hiện (mờ) để giữ lịch sử.
       this.prisma.score.findMany({
@@ -191,25 +221,22 @@ export class ScoreViewsService {
         const f = factOf.get(pairKey(c.assessment.id, st.id));
         return {
           value: f?.value == null ? null : String(f.value),
+          verdict: f?.verdict ?? null,
           status: f?.status ?? null,
           note: f?.note ?? null,
           pendingAdjustmentId: pendingOf.get(pairKey(c.assessment.id, st.id)) ?? null,
           enteredInClassName: f && !c.fromClassName && f.classId !== cls.id ? (names.get(f.classId.toString()) ?? null) : null,
         };
       });
+      // Kết quả tính từ MỌI điểm của em trong môn–học kỳ, như trang điểm của học sinh.
+      const mine = facts.filter((f) => f.studentId === st.id);
       return {
         studentId: st.id.toString(),
         studentCode: st.code,
         fullName: st.fullName,
         cells,
-        // ĐTB tính từ MỌI điểm của em trong môn–học kỳ, như trang điểm của học sinh.
-        average: this.averageOf(
-          facts.filter((f) => f.studentId === st.id),
-          st.placementClassId,
-          subject.id,
-          periods,
-          formula,
-        ),
+        average: subject.gradingType === 'SCORE' ? this.averageOf(mine, st.placementClassId, subject.id, periods, formula) : null,
+        verdict: subject.gradingType === 'COMMENT' ? subjectVerdict(mine, rules) : null,
         mark: st.mark,
       };
     });
@@ -220,13 +247,14 @@ export class ScoreViewsService {
       className: cls.name,
       subjectId: subject.id.toString(),
       subjectName: subject.name,
+      gradingType: subject.gradingType,
       semesterId: semester.id.toString(),
       semesterName: semester.name,
       schoolYearName: semester.schoolYear.name,
       view: access.view,
       publishedOnly: access.publishedOnly,
       periodsPerWeek,
-      requiredRegular: requiredRegularCount(formula, periodsPerWeek),
+      requiredRegular: subject.gradingType === 'COMMENT' ? rules.comment.regularCount : requiredRegularCount(formula, periodsPerWeek),
       semesterLocked: !!gate?.locked,
       canRequestAdjustment: access.view === 'TEACHER' && columns.some((c) => c.locked && !c.fromClassName),
       columns,
@@ -258,8 +286,9 @@ export class ScoreViewsService {
     // Học sinh của lớp lúc cuối học kỳ (cả năm: lúc cuối năm học); điểm lấy theo học sinh, không theo lớp lúc nhập.
     const roster = await this.classRoster(cls, semester ? semester.endDate : cls.schoolYear.endDate);
     const studentIds = roster.map((r) => r.id);
-    const [formula, assignments, facts, placements] = await Promise.all([
+    const [formula, rules, assignments, facts, placements] = await Promise.all([
       this.calendar.formula(),
+      this.calendar.ranking(),
       this.prisma.teachingAssignment.findMany({ where: { classId: cls.id }, include: { subject: true } }),
       // Bảng tổng hợp là kết quả chính thức: chỉ điểm đã công bố, kể cả với BGH.
       this.studentSubjectFacts({ studentIds, semesterIds: semesters.map((s) => s.id), publishedOnly: true }),
@@ -268,15 +297,22 @@ export class ScoreViewsService {
     const placementOf = (studentId: bigint, semesterIndex: number) =>
       placements[semesterIndex]?.get(studentId.toString())?.classId ?? cls.id;
     const periods = await this.periodsMap([cls.id, ...placements.flatMap((m) => [...m.values()].map((p) => p.classId))]);
-    const subjects = await this.scoreSubjects(
-      assignments.filter((a) => a.subject.gradingType === 'SCORE').map((a) => a.subjectId),
-      facts.map((f) => f.subjectId),
+    // Môn tính điểm trước, môn đánh giá bằng nhận xét sau (bước 34).
+    const subjects = (await this.subjectsByIds(assignments.map((a) => a.subjectId), facts.map((f) => f.subjectId))).sort(
+      (a, b) => Number(a.gradingType === 'COMMENT') - Number(b.gradingType === 'COMMENT') || a.name.localeCompare(b.name, 'vi'),
     );
-    const bySemester = (studentId: bigint, subjectId: bigint, index: number): ScoreAverageDto | null => {
+    const entriesOf = (studentId: bigint, subjectId: bigint, index: number) => {
       const sem = semesters[index]!;
-      const entries = facts.filter((f) => f.studentId === studentId && f.subjectId === subjectId && f.semesterId === sem.id);
+      return facts.filter((f) => f.studentId === studentId && f.subjectId === subjectId && f.semesterId === sem.id);
+    };
+    const bySemester = (studentId: bigint, subjectId: bigint, index: number): ScoreAverageDto | null => {
+      const entries = entriesOf(studentId, subjectId, index);
       if (entries.length === 0) return null;
       return this.averageOf(entries, placementOf(studentId, index), subjectId, periods, formula);
+    };
+    const verdictOf = (studentId: bigint, subjectId: bigint, index: number): SubjectVerdictDto | null => {
+      const entries = entriesOf(studentId, subjectId, index);
+      return entries.length === 0 ? null : subjectVerdict(entries, rules);
     };
     const selected = semester ? semesters.indexOf(semester) : -1;
 
@@ -285,10 +321,18 @@ export class ScoreViewsService {
       studentCode: st.code,
       fullName: st.fullName,
       averages: subjects.map((sub) => {
+        if (sub.gradingType !== 'SCORE') return null;
         if (selected >= 0) return bySemester(st.id, sub.id, selected);
         const a1 = semesters[0] ? bySemester(st.id, sub.id, 0) : null;
         const a2 = semesters[1] ? bySemester(st.id, sub.id, 1) : null;
         return a1 || a2 ? yearAverage(a1, a2, formula) : null;
+      }),
+      verdicts: subjects.map((sub) => {
+        if (sub.gradingType !== 'COMMENT') return null;
+        if (selected >= 0) return verdictOf(st.id, sub.id, selected);
+        const v1 = semesters[0] ? verdictOf(st.id, sub.id, 0) : null;
+        const v2 = semesters[1] ? verdictOf(st.id, sub.id, 1) : null;
+        return v1 || v2 ? yearVerdict(v2) : null;
       }),
       mark: st.mark,
     }));
@@ -301,10 +345,100 @@ export class ScoreViewsService {
       periodName: semester ? semester.name : 'Cả năm',
       view,
       publishedOnly: true,
-      subjects: subjects.map((s) => ({ id: s.id.toString(), code: s.code, name: s.name })),
+      subjects: subjects.map((s) => ({ id: s.id.toString(), code: s.code, name: s.name, gradingType: s.gradingType })),
       rows,
       formulaNote: SCORE_FORMULA_NOTE,
     };
+  }
+
+  // ───────────── Kết quả từng môn cho tổng kết (bước 34) ─────────────
+
+  // Học sinh của lớp lúc cuối kỳ (còn học tới ngày đó) và kết quả từng môn: học kỳ = ĐTB/kết quả nhận xét của học kỳ;
+  // cả năm (semesterId null) = ĐTB cả năm / kết quả học kỳ II của môn nhận xét. Chỉ điểm đã công bố (kết quả chính thức),
+  // cùng hàm tính với sổ điểm và bảng tổng hợp. Môn của em: môn có phân công cho lớp của em, cộng môn em đã có điểm.
+  async termFacts(
+    cls: { id: bigint; schoolYearId: bigint },
+    semesterId: bigint | null,
+    rules: RankingRules,
+    formula: ScoreFormula,
+    onlyStudentIds?: bigint[],
+  ): Promise<TermStudentFacts[]> {
+    const year = await this.prisma.schoolYear.findUniqueOrThrow({
+      where: { id: cls.schoolYearId },
+      include: { semesters: { orderBy: { number: 'asc' } } },
+    });
+    const semesters = year.semesters;
+    const selected = semesterId === null ? null : semesters.findIndex((s) => s.id === semesterId);
+    if (selected === -1) throw new BadRequestException('Học kỳ không thuộc năm học của lớp');
+    const at = selected === null ? year.endDate : semesters[selected]!.endDate;
+    const placed = [...(await placementsAt(this.prisma, cls.schoolYearId, at, { studentIds: onlyStudentIds })).values()].filter(
+      (p) => p.classId === cls.id && studyingAt(p, at),
+    );
+    if (placed.length === 0) return [];
+    const studentIds = placed.map((p) => p.studentId);
+    const indexes = selected === null ? semesters.map((_, i) => i) : [selected];
+    const [users, facts, perSemester] = await Promise.all([
+      this.prisma.user.findMany({ where: { id: { in: studentIds } }, select: { id: true, fullName: true, studentProfile: { select: { studentCode: true } } } }),
+      this.studentSubjectFacts({ studentIds, semesterIds: indexes.map((i) => semesters[i]!.id), publishedOnly: true }),
+      Promise.all(semesters.map((s) => placementsAt(this.prisma, cls.schoolYearId, s.endDate, { studentIds }))),
+    ]);
+    const semClass = (studentId: bigint, i: number) => perSemester[i]?.get(studentId.toString())?.classId ?? cls.id;
+    const classIds = [cls.id, ...perSemester.flatMap((m) => [...m.values()].map((p) => p.classId))];
+    const [periods, assignments] = await Promise.all([
+      this.periodsMap(classIds),
+      this.prisma.teachingAssignment.findMany({
+        where: {
+          classId: cls.id,
+          OR: selected === null ? undefined : [{ semesterId: null }, { semesterId: semesters[selected]!.id }],
+        },
+        select: { subjectId: true },
+      }),
+    ]);
+    const subjects = new Map((await this.subjectsByIds(assignments.map((a) => a.subjectId), facts.map((f) => f.subjectId))).map((s) => [s.id.toString(), s]));
+    const assigned = new Set(assignments.map((a) => a.subjectId.toString()));
+    const userOf = new Map(users.map((u) => [u.id.toString(), u]));
+
+    return placed
+      .map((p): TermStudentFacts => {
+        const mine = facts.filter((f) => f.studentId === p.studentId);
+        const ids = new Set([...assigned, ...mine.map((f) => f.subjectId.toString())]);
+        const list = [...ids].map((id) => subjects.get(id)).filter((s): s is NonNullable<typeof s> => !!s);
+        const u = userOf.get(p.studentId.toString());
+        return {
+          id: p.studentId,
+          code: u?.studentProfile?.studentCode ?? '',
+          fullName: u?.fullName ?? '',
+          classId: cls.id,
+          subjects: list
+            .map((sub): TermSubjectFact => {
+              const entriesIn = (i: number) => mine.filter((f) => f.subjectId === sub.id && f.semesterId === semesters[i]!.id);
+              const all = indexes.flatMap(entriesIn);
+              const exempt = all.length > 0 && all.every((f) => f.status === 'EXEMPT');
+              const base = { subjectId: sub.id, code: sub.code, name: sub.name, gradingType: sub.gradingType, exempt };
+              if (sub.gradingType === 'COMMENT') {
+                const result =
+                  selected === null
+                    ? yearVerdict(semesters[1] ? subjectVerdict(entriesIn(1), rules) : null)
+                    : subjectVerdict(entriesIn(selected), rules);
+                return { ...base, average: null, verdict: result.value, provisional: result.provisional, missing: result.missing };
+              }
+              const avg = (i: number) => this.averageOf(entriesIn(i), semClass(p.studentId, i), sub.id, periods, formula);
+              const result =
+                selected === null ? yearAverage(semesters[0] ? avg(0) : null, semesters[1] ? avg(1) : null, formula) : avg(selected);
+              return { ...base, average: result.value, verdict: null, provisional: result.provisional, missing: result.missing };
+            })
+            .sort((a, b) => Number(a.gradingType === 'COMMENT') - Number(b.gradingType === 'COMMENT') || a.name.localeCompare(b.name, 'vi')),
+        };
+      })
+      .sort((a, b) => byVietnameseName(a.fullName, b.fullName));
+  }
+
+  async limitReadsFor(actor: AuthUser): Promise<void> {
+    await this.limitReads(actor);
+  }
+
+  async limitExportsFor(actor: AuthUser): Promise<void> {
+    await this.limitExports(actor);
   }
 
   // ───────────── Kết quả học tập của một học sinh ─────────────
@@ -432,17 +566,30 @@ export class ScoreViewsService {
     const sheet = wb.addWorksheet('Sổ điểm');
     sheet.addRow([safeCell(`Sổ điểm ${g.subjectName} – lớp ${g.className} – ${g.semesterName} – ${g.schoolYearName}`)]);
     if (g.publishedOnly) sheet.addRow(['Chỉ gồm điểm đã công bố']);
-    sheet.addRow(['STT', 'Mã HS', 'Họ và tên', ...g.columns.map((c) => safeCell(`${c.code}${c.status === 'DRAFT' ? ' (nháp)' : ''}`)), 'ĐTB môn', 'Ghi chú']);
-    g.rows.forEach((r, i) =>
+    const comment = g.gradingType === 'COMMENT';
+    sheet.addRow([
+      'STT',
+      'Mã HS',
+      'Họ và tên',
+      ...g.columns.map((c) => safeCell(`${c.code}${c.status === 'DRAFT' ? ' (nháp)' : ''}`)),
+      comment ? 'Kết quả học kỳ' : 'ĐTB môn',
+      'Ghi chú',
+    ]);
+    g.rows.forEach((r, i) => {
+      const result = comment ? r.verdict : r.average;
+      const cell = (c: (typeof r.cells)[number]) => {
+        if (c.status !== 'GRADED') return c.status ? SCORE_STATUS_NAMES[c.status] : '';
+        return c.verdict ? SCORE_VERDICT_SHORT[c.verdict] : Number(c.value);
+      };
       sheet.addRow([
         i + 1,
         safeCell(r.studentCode),
         safeCell(r.fullName),
-        ...r.cells.map((c) => (c.status === 'GRADED' ? Number(c.value) : c.status ? SCORE_STATUS_NAMES[c.status] : '')),
-        r.average.value ?? '',
-        safeCell(r.average.provisional ? `Tạm tính: ${r.average.missing.join('; ')}` : ''),
-      ]),
-    );
+        ...r.cells.map(cell),
+        comment ? (r.verdict?.value ? SCORE_VERDICT_SHORT[r.verdict.value] : '') : (r.average?.value ?? ''),
+        safeCell(result?.provisional ? `${comment ? 'Chưa đủ' : 'Tạm tính'}: ${result.missing.join('; ')}` : ''),
+      ]);
+    });
     sheet.addRow([]);
     sheet.addRow([safeCell(g.formulaNote)]);
     await this.recordExport(actor, 'gradebook', ip, { class: g.className, subject: g.subjectName, semester: g.semesterName, rows: g.rows.length });
@@ -461,7 +608,11 @@ export class ScoreViewsService {
         i + 1,
         safeCell(r.studentCode),
         safeCell(r.fullName),
-        ...r.averages.map((a) => (a?.value == null ? '' : a.provisional ? `${formatScore(a.value)} (tạm tính)` : a.value)),
+        ...r.averages.map((a, j) => {
+          const v = r.verdicts[j];
+          if (v) return v.value ? SCORE_VERDICT_SHORT[v.value] : v.provisional ? 'Chưa đủ' : '';
+          return a?.value == null ? '' : a.provisional ? `${formatScore(a.value)} (tạm tính)` : a.value;
+        }),
       ]),
     );
     sheet.addRow([]);
@@ -492,8 +643,9 @@ export class ScoreViewsService {
     // Lớp của em lúc cuối mỗi học kỳ: số tiết/tuần dùng khi tính ĐTB (giống sổ điểm và thống kê).
     const placements = await Promise.all(year.semesters.map((s) => placementsAt(this.prisma, year.id, s.endDate, { studentIds: [studentId] })));
     const semesterClass = year.semesters.map((_, i) => placements[i]!.get(studentId.toString())?.classId ?? classId);
-    const [formula, periods, facts, assigned] = await Promise.all([
+    const [formula, rules, periods, facts, assigned] = await Promise.all([
       this.calendar.formula(),
+      this.calendar.ranking(),
       this.periodsMap(semesterClass.filter((c): c is bigint => c !== null)),
       this.studentSubjectFacts({ studentIds: [studentId], semesterIds: year.semesters.map((s) => s.id), publishedOnly }),
       classId ? this.prisma.teachingAssignment.findMany({ where: { classId }, select: { subjectId: true } }) : [],
@@ -502,6 +654,7 @@ export class ScoreViewsService {
     const subjects = (await this.prisma.subject.findMany({ where: { id: { in: subjectIds } } })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 
     const semesterAverages = new Map<string, ScoreAverageDto>();
+    const semesterVerdicts = new Map<string, SubjectVerdictDto>();
     const semesters = year.semesters.map((sem, index) => ({
       semesterId: sem.id.toString(),
       semesterName: sem.name,
@@ -517,6 +670,8 @@ export class ScoreViewsService {
               : subjectAverage(entries, null, formula)
             : null;
         if (average) semesterAverages.set(pairKey(sem.id, sub.id), average);
+        const verdict = sub.gradingType === 'COMMENT' && entries.length > 0 ? subjectVerdict(entries, rules) : null;
+        if (verdict) semesterVerdicts.set(pairKey(sem.id, sub.id), verdict);
         return {
           subjectId: sub.id.toString(),
           subjectCode: sub.code,
@@ -528,21 +683,28 @@ export class ScoreViewsService {
             type: f.type,
             testDate: day(f.testDate),
             value: f.value === null ? null : String(f.value),
+            verdict: f.verdict,
             status: f.status,
             note: f.note,
             published: f.published,
           })),
           average,
+          verdict,
         };
       }),
     }));
     const [hk1, hk2] = year.semesters;
     const yearRows = subjects
-      .filter((sub) => sub.gradingType === 'SCORE')
       .map((sub) => {
+        const base = { subjectId: sub.id.toString(), subjectName: sub.name, gradingType: sub.gradingType };
+        if (sub.gradingType === 'COMMENT') {
+          const v1 = hk1 ? (semesterVerdicts.get(pairKey(hk1.id, sub.id)) ?? null) : null;
+          const v2 = hk2 ? (semesterVerdicts.get(pairKey(hk2.id, sub.id)) ?? null) : null;
+          return { ...base, average: null, verdict: yearVerdict(v2), has: !!(v1 || v2) };
+        }
         const a1 = hk1 ? (semesterAverages.get(pairKey(hk1.id, sub.id)) ?? null) : null;
         const a2 = hk2 ? (semesterAverages.get(pairKey(hk2.id, sub.id)) ?? null) : null;
-        return { subjectId: sub.id.toString(), subjectName: sub.name, average: yearAverage(a1, a2, formula), has: !!(a1 || a2) };
+        return { ...base, average: yearAverage(a1, a2, formula), verdict: null, has: !!(a1 || a2) };
       })
       .filter((r) => r.has)
       .map(({ has: _has, ...r }) => r);
@@ -651,6 +813,7 @@ export class ScoreViewsService {
         studentId: s.studentId,
         classId: s.classId,
         value: num(s.value),
+        verdict: s.verdict,
         status: s.status,
         note: s.note,
         published: published.has(pairKey(s.assessmentId, s.classId)),
@@ -680,9 +843,9 @@ export class ScoreViewsService {
     return result;
   }
 
-  private async scoreSubjects(...idLists: bigint[][]) {
+  private async subjectsByIds(...idLists: bigint[][]) {
     const ids = [...new Set(idLists.flat().map(String))].map((s) => BigInt(s));
-    return (await this.prisma.subject.findMany({ where: { id: { in: ids }, gradingType: 'SCORE' } })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    return (await this.prisma.subject.findMany({ where: { id: { in: ids } } })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
   }
 
   private async currentSemester() {

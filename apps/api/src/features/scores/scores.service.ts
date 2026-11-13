@@ -8,7 +8,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  parseScore,
   type AssessmentClassDto,
   type AssessmentDto,
   type ScoreContextDto,
@@ -17,6 +16,7 @@ import {
   type ScoreRowDto,
   type ScoreSheetDto,
   type ScoreStatus,
+  type ScoreVerdict,
 } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -41,6 +41,7 @@ import {
   assignmentCovers,
   buildAssessmentCode,
   codeStem,
+  desiredFromInput,
   diffScore,
   type AssignmentScope,
   type CodeInput,
@@ -135,12 +136,12 @@ export class ScoresService {
 
     const pairs = can(actor, 'score:enter')
       ? await this.prisma.teachingAssignment.findMany({
-          where: { teacherId: BigInt(actor.id), schoolYearId: year.id, subject: { gradingType: 'SCORE' } },
+          where: { teacherId: BigInt(actor.id), schoolYearId: year.id },
           include: { class: { include: { grade: true } }, subject: true },
         })
       : [];
     const subjects = canManage
-      ? await this.prisma.subject.findMany({ where: { gradingType: 'SCORE' }, orderBy: { name: 'asc' } })
+      ? await this.prisma.subject.findMany({ orderBy: { name: 'asc' } })
       : [];
     return {
       schoolYearId: year.id.toString(),
@@ -161,10 +162,11 @@ export class ScoresService {
           subjectId: p.subjectId.toString(),
           subjectCode: p.subject.code,
           subjectName: p.subject.name,
+          gradingType: p.subject.gradingType,
           semesterId: p.semesterId?.toString() ?? null,
         }))
         .sort((a, b) => a.className.localeCompare(b.className, 'vi') || a.subjectName.localeCompare(b.subjectName, 'vi')),
-      subjects: subjects.map((s) => ({ id: s.id.toString(), code: s.code, name: s.name })),
+      subjects: subjects.map((s) => ({ id: s.id.toString(), code: s.code, name: s.name, gradingType: s.gradingType })),
       canManage,
       canReadAll,
       homeroomClasses: homeroom.map((c) => ({ id: c.id.toString(), name: c.name })),
@@ -316,7 +318,6 @@ export class ScoresService {
       if (classIds.length === 0) throw new BadRequestException(`Khối ${gradeLevel} chưa có lớp nào trong năm học ${semester.schoolYear.name}`);
       codeInput = { type: input.type, schoolYearName: semester.schoolYear.name, semesterNumber: semester.number, subjectCode: subject.code, scope: { gradeLevel } };
     }
-    if (subject.gradingType !== 'SCORE') throw new BadRequestException(`Môn ${subject.name} đánh giá bằng nhận xét, không nhập điểm số`);
     if (input.testDate < day(semester.startDate) || input.testDate > day(semester.endDate)) {
       throw new BadRequestException(`Ngày kiểm tra phải nằm trong ${semester.name} (${day(semester.startDate)} – ${day(semester.endDate)})`);
     }
@@ -415,18 +416,10 @@ export class ScoresService {
       this.assertEditable(student);
       if (seen.has(e.studentId)) throw new BadRequestException(`Học sinh ${student.code} xuất hiện hai lần`);
       seen.add(e.studentId);
-      const note = e.note?.trim() || null;
-      if (e.status === 'ABSENT') {
-        if (e.value !== null && String(e.value).trim() !== '') throw new BadRequestException(`${student.code}: học sinh vắng thì để trống điểm`);
-        if (!note) throw new BadRequestException(`${student.code}: cần ghi lý do vắng (ốm, tai nạn…)`);
-        return { studentId: BigInt(e.studentId), desired: { value: null, status: 'ABSENT', note } };
-      }
-      const parsed = parseScore(e.value);
+      // Môn tính điểm nhận "8,5"; môn đánh giá bằng nhận xét nhận Đạt/Chưa đạt (bước 34).
+      const parsed = desiredFromInput(ctx.ac.assessment.subject.gradingType, e);
       if (!parsed.ok) throw new BadRequestException(`${student.code}: ${parsed.error}`);
-      return {
-        studentId: BigInt(e.studentId),
-        desired: parsed.value === null ? null : { value: parsed.value, status: 'GRADED', note },
-      };
+      return { studentId: BigInt(e.studentId), desired: parsed.desired };
     });
 
     const result = await this.apply(actor, ctx, entries, 'GRID');
@@ -472,11 +465,11 @@ export class ScoresService {
 
     await this.prisma.$transaction(async (tx) => {
       if (input.exempt) {
-        const data = { value: null, status: 'EXEMPT' as const, note: input.note!.trim(), enteredBy: BigInt(actor.id), classId: ctx.ac.classId };
+        const data = { value: null, verdict: null, status: 'EXEMPT' as const, note: input.note!.trim(), enteredBy: BigInt(actor.id), classId: ctx.ac.classId };
         if (current) await tx.score.update({ where: { id: current.id }, data });
         else await tx.score.create({ data: { ...data, assessmentId: ctx.ac.assessmentId, studentId: sid } });
         await tx.scoreHistory.create({
-          data: this.historyRow(actor, ctx.ac.assessmentId, sid, current ? 'UPDATE' : 'CREATE', current, { value: null, status: 'EXEMPT', note: data.note }, 'EXEMPT', data.note),
+          data: this.historyRow(actor, ctx.ac.assessmentId, sid, current ? 'UPDATE' : 'CREATE', current, { value: null, verdict: null, status: 'EXEMPT', note: data.note }, 'EXEMPT', data.note),
         });
       } else if (current?.status === 'EXEMPT') {
         await tx.score.delete({ where: { id: current.id } });
@@ -630,7 +623,7 @@ export class ScoresService {
         );
         for (const { studentId, desired } of entries) {
           const current = existing.get(studentId.toString()) ?? null;
-          const stored = current ? { value: num(current.value), status: current.status, note: current.note } : null;
+          const stored = current ? { value: num(current.value), verdict: current.verdict, status: current.status, note: current.note } : null;
           const change = diffScore(stored, desired);
           if (!change) {
             result.unchanged++;
@@ -643,7 +636,14 @@ export class ScoresService {
             await tx.score.delete({ where: { id: current!.id } });
             result.deleted++;
           } else {
-            const data = { value: desired!.value, status: desired!.status, note: desired!.note, enteredBy: BigInt(actor.id), classId: ctx.ac.classId };
+            const data = {
+              value: desired!.value,
+              verdict: desired!.verdict ?? null,
+              status: desired!.status,
+              note: desired!.note,
+              enteredBy: BigInt(actor.id),
+              classId: ctx.ac.classId,
+            };
             if (change === 'CREATE') {
               await tx.score.create({ data: { ...data, assessmentId, studentId } });
               result.created++;
@@ -675,6 +675,7 @@ export class ScoresService {
         studentCode: st.code,
         fullName: st.fullName,
         value: s?.value === null || s?.value === undefined ? null : String(Number(s.value)),
+        verdict: s?.verdict ?? null,
         status: (s?.status ?? null) as ScoreStatus | null,
         note: s?.note ?? null,
         updatedAt: s?.updatedAt.toISOString() ?? null,
@@ -689,6 +690,7 @@ export class ScoresService {
     const assessment = this.toDto(ac.assessment, [this.classDto(ac, counts)]);
     return {
       assessment,
+      gradingType: ac.assessment.subject.gradingType,
       classId: ac.classId.toString(),
       className: ac.class.name,
       status: ac.status,
@@ -867,8 +869,8 @@ export class ScoresService {
     assessmentId: bigint,
     studentId: bigint,
     action: 'CREATE' | 'UPDATE' | 'DELETE',
-    before: { value: Prisma.Decimal | null; status: ScoreStatus } | null,
-    after: { value: number | null; status: ScoreStatus; note: string | null } | null,
+    before: { value: Prisma.Decimal | null; verdict: ScoreVerdict | null; status: ScoreStatus } | null,
+    after: { value: number | null; verdict?: ScoreVerdict | null; status: ScoreStatus; note: string | null } | null,
     source: WriteSource,
     reason: string | null,
   ): Prisma.ScoreHistoryUncheckedCreateInput {
@@ -878,6 +880,8 @@ export class ScoresService {
       action,
       oldValue: before?.value ?? null,
       newValue: after?.value ?? null,
+      oldVerdict: before?.verdict ?? null,
+      newVerdict: after?.verdict ?? null,
       oldStatus: before?.status ?? null,
       newStatus: after?.status ?? null,
       note: after?.note ?? null,

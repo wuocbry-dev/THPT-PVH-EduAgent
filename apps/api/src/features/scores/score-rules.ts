@@ -1,4 +1,4 @@
-import { ASSESSMENT_CODE_PREFIX, type AssessmentType } from '@pvh/shared';
+import { ASSESSMENT_CODE_PREFIX, parseScore, parseVerdict, type AssessmentType } from '@pvh/shared';
 
 // Phần của mã đợt thi: bỏ dấu, chữ hoa, chỉ giữ chữ-số ("10A1" → "10A1", "Toán" → "TOAN").
 export function codePart(value: string): string {
@@ -77,13 +77,42 @@ export function assignmentCovers(
   );
 }
 
-export type StoredScore = { value: number | null; status: 'GRADED' | 'ABSENT' | 'EXEMPT'; note: string | null };
-export type DesiredScore = { value: number | null; status: 'GRADED' | 'ABSENT'; note: string | null } | null; // null = xoá
+type Verdict = 'PASS' | 'FAIL';
+// verdict: Đạt/Chưa đạt của môn đánh giá bằng nhận xét (bước 34); môn tính điểm luôn null.
+export type StoredScore = { value: number | null; verdict?: Verdict | null; status: 'GRADED' | 'ABSENT' | 'EXEMPT'; note: string | null };
+export type DesiredScore = { value: number | null; verdict?: Verdict | null; status: 'GRADED' | 'ABSENT'; note: string | null } | null; // null = xoá
 
 // Thay đổi cần làm với một ô điểm (so với bản đang lưu).
 export function diffScore(current: StoredScore | null, next: DesiredScore): 'CREATE' | 'UPDATE' | 'DELETE' | null {
   if (!current) return next ? 'CREATE' : null;
   if (!next) return 'DELETE';
-  const same = current.status === next.status && current.value === next.value && (current.note ?? null) === (next.note ?? null);
+  const same =
+    current.status === next.status &&
+    current.value === next.value &&
+    (current.verdict ?? null) === (next.verdict ?? null) &&
+    (current.note ?? null) === (next.note ?? null);
   return same ? null : 'UPDATE';
+}
+
+// Giá trị một ô từ dữ liệu nhập (lưới, Excel, đề nghị điều chỉnh): môn tính điểm nhận "8,5"; môn nhận xét nhận Đ/CĐ.
+// Vắng có lý do: để trống giá trị, bắt buộc ghi chú. Trống không ghi vắng = xoá ô.
+export function desiredFromInput(
+  gradingType: 'SCORE' | 'COMMENT',
+  input: { value: string | number | null; status?: 'GRADED' | 'ABSENT'; note?: string | null },
+): { ok: true; desired: DesiredScore } | { ok: false; error: string } {
+  const note = input.note?.trim() || null;
+  const blank = input.value === null || String(input.value).trim() === '';
+  if (input.status === 'ABSENT') {
+    if (!blank) return { ok: false, error: `Học sinh vắng thì để trống ${gradingType === 'SCORE' ? 'điểm' : 'kết quả'}` };
+    if (!note) return { ok: false, error: 'Cần ghi lý do vắng (ốm, tai nạn…)' };
+    return { ok: true, desired: { value: null, verdict: null, status: 'ABSENT', note } };
+  }
+  if (gradingType === 'COMMENT') {
+    const parsed = parseVerdict(input.value);
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    return { ok: true, desired: parsed.value === null ? null : { value: null, verdict: parsed.value, status: 'GRADED', note } };
+  }
+  const parsed = parseScore(input.value);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  return { ok: true, desired: parsed.value === null ? null : { value: parsed.value, verdict: null, status: 'GRADED', note } };
 }

@@ -472,9 +472,9 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
       expect((await principal.put('/scores/formula').send(custom).expect(200)).body.isDefault).toBe(false);
       const g = (await teacher.get(`/scores/gradebook?${gradebookQs()}`).expect(200)).body as GradebookDto;
       // HS2: (4 + 3 + 4) / 3 = 3,67 → 3,7 (TX2 trống)
-      expect(g.rows.find((r) => r.studentId === studentsP[1]!.id)!.average.value).toBe(3.7);
+      expect(g.rows.find((r) => r.studentId === studentsP[1]!.id)!.average!.value).toBe(3.7);
       // HS1: (9,5 + 6 + 7 + 9) / 4 = 7,875 → 7,9
-      expect(g.rows.find((r) => r.studentId === studentsP[0]!.id)!.average.value).toBe(7.9);
+      expect(g.rows.find((r) => r.studentId === studentsP[0]!.id)!.average!.value).toBe(7.9);
     });
   });
 });

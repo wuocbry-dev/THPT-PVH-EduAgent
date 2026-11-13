@@ -1,7 +1,15 @@
 import { formatScore, parseScore } from '@pvh/shared';
 import type { RawRow } from '../roster/excel.js';
 import { validateScoreRows, type ImportStudent } from './score-import.js';
-import { assignmentCovers, buildAssessmentCode, codePart, diffScore, type AssignmentScope, type CodeInput } from './score-rules.js';
+import {
+  assignmentCovers,
+  buildAssessmentCode,
+  codePart,
+  desiredFromInput,
+  diffScore,
+  type AssignmentScope,
+  type CodeInput,
+} from './score-rules.js';
 
 describe('chuẩn hoá điểm (parseScore)', () => {
   it('chấp nhận dấu phẩy hoặc chấm, khoảng trắng, số nguyên, tối đa 2 chữ số thập phân', () => {
@@ -101,6 +109,24 @@ describe('thay đổi một ô điểm', () => {
     expect(diffScore({ value: 8, status: 'GRADED', note: null }, { value: 8, status: 'GRADED', note: 'chép lại' })).toBe('UPDATE');
     expect(diffScore({ value: 8, status: 'GRADED', note: null }, { value: null, status: 'ABSENT', note: 'Ốm' })).toBe('UPDATE');
     expect(diffScore({ value: 8, status: 'GRADED', note: null }, null)).toBe('DELETE');
+    // Môn đánh giá bằng nhận xét (bước 34): đổi Đạt ↔ Chưa đạt là sửa.
+    expect(diffScore({ value: null, verdict: 'PASS', status: 'GRADED', note: null }, { value: null, verdict: 'FAIL', status: 'GRADED', note: null })).toBe('UPDATE');
+    expect(diffScore({ value: null, verdict: 'PASS', status: 'GRADED', note: null }, { value: null, verdict: 'PASS', status: 'GRADED', note: null })).toBeNull();
+  });
+});
+
+describe('giá trị một ô theo cách đánh giá của môn', () => {
+  it('môn tính điểm nhận số, môn nhận xét nhận Đ/CĐ', () => {
+    expect(desiredFromInput('SCORE', { value: '8,5' })).toEqual({ ok: true, desired: { value: 8.5, verdict: null, status: 'GRADED', note: null } });
+    expect(desiredFromInput('COMMENT', { value: 'CĐ' })).toEqual({ ok: true, desired: { value: null, verdict: 'FAIL', status: 'GRADED', note: null } });
+    expect(desiredFromInput('COMMENT', { value: 'PASS' })).toMatchObject({ ok: true, desired: { verdict: 'PASS' } });
+    expect(desiredFromInput('COMMENT', { value: '8' }).ok).toBe(false);
+    expect(desiredFromInput('SCORE', { value: 'Đ' }).ok).toBe(false);
+  });
+  it('ô trống là xoá; vắng cần lý do và để trống giá trị', () => {
+    expect(desiredFromInput('COMMENT', { value: '' })).toEqual({ ok: true, desired: null });
+    expect(desiredFromInput('COMMENT', { value: null, status: 'ABSENT' })).toEqual({ ok: false, error: 'Cần ghi lý do vắng (ốm, tai nạn…)' });
+    expect(desiredFromInput('COMMENT', { value: 'Đ', status: 'ABSENT', note: 'Ốm' })).toEqual({ ok: false, error: 'Học sinh vắng thì để trống kết quả' });
   });
 });
 
@@ -134,7 +160,7 @@ describe('kiểm tra file điểm Excel', () => {
       [7, 'error', 'Học sinh được Ban giám hiệu miễn, không nhập điểm'],
       [8, 'error', 'Thiếu mã học sinh'],
     ]);
-    expect(result[0]!.entry).toEqual({ studentId: '1', value: 8.5, status: 'GRADED', note: null });
+    expect(result[0]!.entry).toEqual({ studentId: '1', value: 8.5, verdict: null, status: 'GRADED', note: null });
     expect(result[0]!.dto.value).toBe('8.5');
     expect(validateScoreRows([row(2, { code: 'HS02', value: 'tám' })], students)[0]!.dto.status).toBe('error');
   });
@@ -146,6 +172,18 @@ describe('kiểm tra file điểm Excel', () => {
     );
     expect(skip!.dto.status).toBe('skip');
     expect(skip!.entry).toBeUndefined();
-    expect(absent!.entry).toEqual({ studentId: '2', value: null, status: 'ABSENT', note: 'Ốm, có giấy' });
+    expect(absent!.entry).toEqual({ studentId: '2', value: null, verdict: null, status: 'ABSENT', note: 'Ốm, có giấy' });
+  });
+
+  it('môn đánh giá bằng nhận xét nhận Đ/CĐ, từ chối điểm số', () => {
+    const [pass, fail, bad] = validateScoreRows(
+      [row(2, { code: 'HS01', value: 'Đ' }), row(3, { code: 'HS02', value: 'cđ' }), row(4, { code: 'HS03', value: '7' })],
+      new Map([...students].map(([k, v]) => [k, { ...v, exempt: false }])),
+      'COMMENT',
+    );
+    expect(pass!.entry).toEqual({ studentId: '1', value: null, verdict: 'PASS', status: 'GRADED', note: null });
+    expect(pass!.dto.value).toBe('Đ');
+    expect(fail!.entry?.verdict).toBe('FAIL');
+    expect(bad!.dto).toMatchObject({ status: 'error', message: 'Môn đánh giá bằng nhận xét chỉ nhận Đ (Đạt) hoặc CĐ (Chưa đạt)' });
   });
 });

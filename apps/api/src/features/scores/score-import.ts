@@ -1,10 +1,12 @@
-import { parseScore, SCORE_NOTE_MAX, type ScoreImportRowDto } from '@pvh/shared';
+import { SCORE_NOTE_MAX, SCORE_VERDICT_SHORT, type GradingType, type ScoreImportRowDto, type ScoreVerdict } from '@pvh/shared';
+import { desiredFromInput } from './score-rules.js';
 import type { ColumnSpec, RawRow } from '../roster/excel.js';
 
 export const SCORE_COLUMNS: ColumnSpec[] = [
   { key: 'code', label: 'Mã học sinh', aliases: ['mahocsinh', 'mahs'], required: true },
   { key: 'fullName', label: 'Họ và tên', aliases: ['hovaten', 'hoten'], required: false },
-  { key: 'value', label: 'Điểm', aliases: ['diem', 'diemso'], required: true },
+  // Môn đánh giá bằng nhận xét: cột "Đánh giá" nhận Đ/CĐ (bước 34).
+  { key: 'value', label: 'Điểm', aliases: ['diem', 'diemso', 'danhgia', 'ketqua'], required: true },
   { key: 'note', label: 'Ghi chú', aliases: ['ghichu'], required: false },
 ];
 
@@ -17,12 +19,18 @@ export interface ImportStudent {
 export interface ValidatedScoreRow {
   dto: ScoreImportRowDto;
   // Có khi dòng hợp lệ: điểm (GRADED) hoặc vắng có lý do (ABSENT, điểm trống + ghi chú).
-  entry?: { studentId: string; value: number | null; status: 'GRADED' | 'ABSENT'; note: string | null };
+  entry?: { studentId: string; value: number | null; verdict: ScoreVerdict | null; status: 'GRADED' | 'ABSENT'; note: string | null };
 }
+
+export const valueColumnLabel = (gradingType: GradingType) => (gradingType === 'COMMENT' ? 'Đánh giá' : 'Điểm');
 
 // Kiểm tra từng dòng của file điểm với danh sách học sinh của lớp (theo mã học sinh). Ô điểm trống không ghi chú
 // = bỏ qua (giữ nguyên điểm đang có); không bao giờ xoá điểm từ Excel.
-export function validateScoreRows(raw: readonly RawRow[], students: ReadonlyMap<string, ImportStudent>): ValidatedScoreRow[] {
+export function validateScoreRows(
+  raw: readonly RawRow[],
+  students: ReadonlyMap<string, ImportStudent>,
+  gradingType: GradingType = 'SCORE',
+): ValidatedScoreRow[] {
   const seen = new Map<string, number>();
   return raw.map((r): ValidatedScoreRow => {
     const code = (r.cells.code ?? '').trim().toUpperCase();
@@ -50,14 +58,18 @@ export function validateScoreRows(raw: readonly RawRow[], students: ReadonlyMap<
     if (!valueText) {
       if (!note) return skip('Để trống, giữ nguyên điểm hiện có');
       if (student.exempt) return skip('Học sinh được Ban giám hiệu miễn');
-      return { dto: { ...base, status: 'ok', message: 'Vắng có lý do' }, entry: { studentId: student.id, value: null, status: 'ABSENT', note } };
+      return {
+        dto: { ...base, status: 'ok', message: 'Vắng có lý do' },
+        entry: { studentId: student.id, value: null, verdict: null, status: 'ABSENT', note },
+      };
     }
-    const parsed = parseScore(valueText);
+    const parsed = desiredFromInput(gradingType, { value: valueText, note });
     if (!parsed.ok) return error(parsed.error);
     if (student.exempt) return error('Học sinh được Ban giám hiệu miễn, không nhập điểm');
+    const d = parsed.desired!;
     return {
-      dto: { ...base, value: String(parsed.value), status: 'ok', message: null },
-      entry: { studentId: student.id, value: parsed.value, status: 'GRADED', note },
+      dto: { ...base, value: d.verdict ? SCORE_VERDICT_SHORT[d.verdict] : String(d.value), status: 'ok', message: null },
+      entry: { studentId: student.id, value: d.value, verdict: d.verdict ?? null, status: 'GRADED', note },
     };
   });
 }

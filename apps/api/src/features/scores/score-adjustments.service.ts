@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { parseScore, type ScoreAdjustmentDto, type ScoreStatus } from '@pvh/shared';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { GradingType, ScoreAdjustmentDto, ScoreStatus, ScoreVerdict } from '@pvh/shared';
+import { describeError } from '../../common/logging/log-format.js';
 import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
@@ -9,7 +10,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import type { AdjustmentsQuery, CreateAdjustmentInput, ReviewAdjustmentInput } from './dto/score-views.dto.js';
-import { diffScore, type DesiredScore } from './score-rules.js';
+import { desiredFromInput, diffScore, type DesiredScore } from './score-rules.js';
 import { ScoresService } from './scores.service.js';
 
 const INCLUDE = {
@@ -23,20 +24,30 @@ type AdjustmentRow = Prisma.ScoreAdjustmentGetPayload<{ include: typeof INCLUDE 
 
 const num = (v: Prisma.Decimal | null) => (v === null ? null : Number(v));
 const text = (v: Prisma.Decimal | null) => (v === null ? null : String(Number(v)));
-const sameScore = (a: { value: number | null; status: ScoreStatus | null }, b: { value: number | null; status: ScoreStatus | null }) =>
-  a.value === b.value && a.status === b.status;
+type Cell = { value: number | null; verdict: ScoreVerdict | null; status: ScoreStatus | null };
+const sameScore = (a: Cell, b: Cell) => a.value === b.value && a.verdict === b.verdict && a.status === b.status;
+
+// Sau khi một điểm được điều chỉnh (đã ghi xong): tổng kết đã chốt của học sinh được tính lại (bước 34).
+export type AdjustmentListener = (change: { studentId: bigint; semesterId: bigint; approvedBy: string; reason: string }) => Promise<void>;
 
 // Điều chỉnh điểm sau hạn (bước 19). Khi đợt đã quá hạn hoặc học kỳ đã khoá sổ, giáo viên được phân công không sửa trực tiếp
 // mà gửi đề nghị (điểm mới + lý do bắt buộc); Ban giám hiệu (assessment:manage) duyệt thì điểm mới được ghi vào scores và
 // score_history (source ADJUST, changed_by = giáo viên, approved_by = BGH). audit_logs không chứa giá trị điểm.
 @Injectable()
 export class ScoreAdjustmentsService {
+  private readonly logger = new Logger(ScoreAdjustmentsService.name);
+  private readonly listeners: AdjustmentListener[] = [];
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly scores: ScoresService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  onApproved(listener: AdjustmentListener): void {
+    this.listeners.push(listener);
+  }
 
   async create(actor: AuthUser, input: CreateAdjustmentInput, ip?: string): Promise<ScoreAdjustmentDto> {
     assertPermission(actor, 'score:enter');
@@ -53,8 +64,8 @@ export class ScoreAdjustmentsService {
     });
     if (current?.status === 'EXEMPT') throw new ConflictException('Học sinh được Ban giám hiệu miễn, không đề nghị điều chỉnh được');
 
-    const desired = this.desired(input, student.code);
-    const stored = current ? { value: num(current.value), status: current.status, note: current.note } : null;
+    const desired = this.desired(ctx.ac.assessment.subject.gradingType, input, student.code);
+    const stored = current ? { value: num(current.value), verdict: current.verdict, status: current.status, note: current.note } : null;
     if (!diffScore(stored, desired)) throw new BadRequestException('Điểm đề nghị giống điểm hiện tại');
 
     let row: AdjustmentRow;
@@ -65,8 +76,10 @@ export class ScoreAdjustmentsService {
           studentId: student.id,
           classId: ctx.ac.classId,
           oldValue: current?.value ?? null,
+          oldVerdict: current?.verdict ?? null,
           oldStatus: current?.status ?? null,
           newValue: desired?.value ?? null,
+          newVerdict: desired?.verdict ?? null,
           newStatus: desired?.status ?? null,
           newNote: desired?.note ?? null,
           reason: input.reason,
@@ -101,23 +114,33 @@ export class ScoreAdjustmentsService {
     assertPermission(actor, 'assessment:manage');
     await this.scores.limitWrites(actor);
     const adjId = parseId(id);
-    await this.prisma.$transaction(async (tx) => {
-      const adj = await tx.scoreAdjustment.findUnique({ where: { id: adjId } });
+    const applied = await this.prisma.$transaction(async (tx) => {
+      const adj = await tx.scoreAdjustment.findUnique({ where: { id: adjId }, include: { assessment: { select: { semesterId: true } } } });
       if (!adj) throw new NotFoundException('Đề nghị điều chỉnh không tồn tại');
       if (adj.status !== 'PENDING') throw new ConflictException('Đề nghị đã được xử lý');
       const current = await tx.score.findUnique({ where: { assessmentId_studentId: { assessmentId: adj.assessmentId, studentId: adj.studentId } } });
-      if (!sameScore({ value: num(current?.value ?? null), status: current?.status ?? null }, { value: num(adj.oldValue), status: adj.oldStatus })) {
+      const now = { value: num(current?.value ?? null), verdict: current?.verdict ?? null, status: current?.status ?? null };
+      if (!sameScore(now, { value: num(adj.oldValue), verdict: adj.oldVerdict, status: adj.oldStatus })) {
         throw new ConflictException('Điểm đã thay đổi kể từ khi gửi đề nghị; hãy từ chối để giáo viên gửi lại');
       }
       if (current?.status === 'EXEMPT') throw new ConflictException('Học sinh được miễn, không áp dụng được đề nghị');
 
-      const desired: DesiredScore = adj.newStatus ? { value: num(adj.newValue), status: adj.newStatus as 'GRADED' | 'ABSENT', note: adj.newNote } : null;
-      const stored = current ? { value: num(current.value), status: current.status, note: current.note } : null;
+      const desired: DesiredScore = adj.newStatus
+        ? { value: num(adj.newValue), verdict: adj.newVerdict, status: adj.newStatus as 'GRADED' | 'ABSENT', note: adj.newNote }
+        : null;
+      const stored = current ? { value: num(current.value), verdict: current.verdict, status: current.status, note: current.note } : null;
       const change = diffScore(stored, desired);
       if (change === 'DELETE') {
         await tx.score.delete({ where: { id: current!.id } });
       } else if (change) {
-        const data = { value: desired!.value, status: desired!.status, note: desired!.note, enteredBy: adj.requestedBy, classId: adj.classId };
+        const data = {
+          value: desired!.value,
+          verdict: desired!.verdict ?? null,
+          status: desired!.status,
+          note: desired!.note,
+          enteredBy: adj.requestedBy,
+          classId: adj.classId,
+        };
         if (change === 'CREATE') await tx.score.create({ data: { ...data, assessmentId: adj.assessmentId, studentId: adj.studentId } });
         else await tx.score.update({ where: { id: current!.id }, data });
       }
@@ -129,6 +152,8 @@ export class ScoreAdjustmentsService {
             action: change,
             oldValue: current?.value ?? null,
             newValue: desired?.value ?? null,
+            oldVerdict: current?.verdict ?? null,
+            newVerdict: desired?.verdict ?? null,
             oldStatus: current?.status ?? null,
             newStatus: desired?.status ?? null,
             note: desired?.note ?? null,
@@ -145,7 +170,16 @@ export class ScoreAdjustmentsService {
         data: { status: 'APPROVED', reviewedBy: BigInt(actor.id), reviewedAt: new Date(), reviewNote: input.note?.trim() || null },
       });
       if (done.count === 0) throw new ConflictException('Đề nghị đã được xử lý');
+      return { studentId: adj.studentId, semesterId: adj.assessment.semesterId, reason: adj.reason };
     });
+    // Tổng kết đã chốt của em được tính lại; lỗi ở đây không huỷ điểm đã duyệt, chỉ ghi log.
+    for (const listener of this.listeners) {
+      try {
+        await listener({ ...applied, approvedBy: actor.id });
+      } catch (err) {
+        this.logger.error(`Không cập nhật được tổng kết sau điều chỉnh: ${describeError(err)}`, err instanceof Error ? err.stack : undefined);
+      }
+    }
     return this.finish(actor, adjId, 'score.adjust.approve', ip, 'đã được duyệt');
   }
 
@@ -178,16 +212,10 @@ export class ScoreAdjustmentsService {
 
   // ───────────── Nội bộ ─────────────
 
-  private desired(input: CreateAdjustmentInput, studentCode: string): DesiredScore {
-    const note = input.note?.trim() || null;
-    if (input.status === 'ABSENT') {
-      if (input.value !== null && String(input.value).trim() !== '') throw new BadRequestException(`${studentCode}: học sinh vắng thì để trống điểm`);
-      if (!note) throw new BadRequestException(`${studentCode}: cần ghi lý do vắng`);
-      return { value: null, status: 'ABSENT', note };
-    }
-    const parsed = parseScore(input.value);
+  private desired(gradingType: GradingType, input: CreateAdjustmentInput, studentCode: string): DesiredScore {
+    const parsed = desiredFromInput(gradingType, input);
     if (!parsed.ok) throw new BadRequestException(`${studentCode}: ${parsed.error}`);
-    return parsed.value === null ? null : { value: parsed.value, status: 'GRADED', note };
+    return parsed.desired;
   }
 
   private async pendingOrThrow(id: bigint) {
@@ -257,8 +285,10 @@ export class ScoreAdjustmentsService {
       studentCode: r.student.studentProfile?.studentCode ?? '',
       studentName: r.student.fullName,
       oldValue: text(r.oldValue),
+      oldVerdict: r.oldVerdict,
       oldStatus: r.oldStatus,
       newValue: text(r.newValue),
+      newVerdict: r.newVerdict,
       newStatus: r.newStatus,
       newNote: r.newNote,
       reason: r.reason,

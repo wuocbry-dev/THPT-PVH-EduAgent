@@ -1,7 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   ASSESSMENT_TYPES,
+  RANKING_NOTE,
   SCORE_FORMULA_NOTE,
+  type RankingRules,
+  type RankingRulesDto,
   type AssessmentType,
   type ScoreFormula,
   type ScoreFormulaDto,
@@ -15,6 +18,7 @@ import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import type { DeadlineInput, LockInput } from './dto/score-views.dto.js';
 import { formulaSchema, parseFormula, type FormulaInput } from './score-formula.js';
+import { parseRankingRules, rankingRulesSchema, type RankingRulesInput } from '../term-results/ranking-rules.js';
 
 // Trạng thái khoá của các đợt trong một học kỳ: hạn chung theo loại đợt và khoá sổ thủ công.
 export interface SemesterGate {
@@ -83,6 +87,30 @@ export class ScoreCalendarService {
     return this.formulaDto();
   }
 
+  // Quy tắc xếp loại, kết quả cuối năm, danh hiệu (bước 34, khoá `scores.ranking`).
+  async ranking(): Promise<RankingRules> {
+    return parseRankingRules(await this.settings.effective('scores.ranking'));
+  }
+
+  async rankingDto(): Promise<RankingRulesDto> {
+    const row = await this.prisma.systemSetting.findUnique({ where: { key: 'scores.ranking' } });
+    return { ...parseRankingRules(row?.value), isDefault: !row, note: RANKING_NOTE };
+  }
+
+  // Như công thức ĐTB: BGH (assessment:manage) hoặc ADMIN (setting:manage). Bản tổng kết đã chốt giữ quy tắc lúc chốt.
+  async setRanking(actor: AuthUser, input: RankingRulesInput, ip?: string): Promise<RankingRulesDto> {
+    if (!can(actor, 'assessment:manage') && !can(actor, 'setting:manage')) assertPermission(actor, 'assessment:manage');
+    const rules = rankingRulesSchema.parse(input);
+    const value = JSON.stringify(rules);
+    await this.prisma.systemSetting.upsert({
+      where: { key: 'scores.ranking' },
+      update: { value, updatedBy: BigInt(actor.id) },
+      create: { key: 'scores.ranking', value, updatedBy: BigInt(actor.id) },
+    });
+    await this.record(actor, 'score.ranking.update', 'setting', null, ip, { rules });
+    return this.rankingDto();
+  }
+
   // Hạn và trạng thái khoá các học kỳ của năm hiện hành.
   async locks(actor: AuthUser): Promise<ScoreLockDto[]> {
     if (!can(actor, 'score:read:all') && !can(actor, 'assessment:manage')) assertPermission(actor, 'score:read:all');
@@ -135,6 +163,13 @@ export class ScoreCalendarService {
         create: { semesterId: semester.id, lockedBy: BigInt(actor.id), reason: input.reason?.trim() || null },
       });
     } else {
+      // Đã chốt tổng kết (học kỳ này hoặc cả năm) thì không mở khoá: sửa điểm chỉ qua đề nghị điều chỉnh (bước 34).
+      const finalized = await this.prisma.termResult.count({
+        where: { OR: [{ semesterId: semester.id }, { schoolYearId: semester.schoolYearId, semesterId: null }] },
+      });
+      if (finalized > 0) {
+        throw new ConflictException('Đã chốt tổng kết nên không mở khoá sổ được; sửa điểm qua đề nghị điều chỉnh để Ban giám hiệu duyệt');
+      }
       await this.prisma.scoreLock.deleteMany({ where: { semesterId: semester.id } });
     }
     await this.record(actor, input.locked ? 'score.lock' : 'score.unlock', 'semester', semester.id, ip, {

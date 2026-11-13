@@ -25,6 +25,7 @@ import {
 import { ScoreAdjustmentsService } from './score-adjustments.service.js';
 import { ScoreCalendarService } from './score-calendar.service.js';
 import { formulaSchema, type FormulaInput } from './score-formula.js';
+import { rankingRulesSchema, type RankingRulesInput } from '../term-results/ranking-rules.js';
 import { ScoreViewsService } from './score-views.service.js';
 
 const xlsx = ({ file, filename }: { file: Buffer; filename: string }) =>
@@ -95,6 +96,16 @@ export class ScoreViewsController {
   @Put('formula')
   setFormula(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(formulaSchema)) body: FormulaInput, @Req() req: Request) {
     return this.calendar.setFormula(user, body, req.ip);
+  }
+
+  @Get('ranking')
+  ranking() {
+    return this.calendar.rankingDto();
+  }
+
+  @Put('ranking')
+  setRanking(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(rankingRulesSchema)) body: RankingRulesInput, @Req() req: Request) {
+    return this.calendar.setRanking(user, body, req.ip);
   }
 
   @Get('locks')
