@@ -11,6 +11,7 @@ import {
   type TermSummaryGroupDto,
 } from "@pvh/shared";
 import { useState } from "react";
+import { PastYearNote, YearPicker } from "@/features/scores";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { Alert, Badge, Button, DataState, EmptyState, errorClass, Section, Select, Table, useConfirm, useToast } from "@/shared/ui";
 import { downloadTermSummary, finalizeTerm, getTermContext, getTermSummary, publishTerm } from "../api/term-results-api";
@@ -18,11 +19,11 @@ import { ClassTermResults } from "./class-term-results";
 import { ConductSheet } from "./conduct-sheet";
 import { LevelBadge, LevelShareChart, OutcomeBadge, pctText, RankingNote, TitleBadge } from "./term-parts";
 
-// Khoá rỗng = chưa có ngữ cảnh; ":" = cả năm toàn trường.
+// Khoá rỗng = chưa có ngữ cảnh; "năm::" = cả năm toàn trường của năm đang xem.
 const loadSummary = (key: string) => {
   if (!key) return Promise.resolve(null);
-  const [semesterId = "", grade = ""] = key.split(":");
-  return getTermSummary({ semesterId, gradeLevel: grade ? Number(grade) : "" });
+  const [schoolYearId = "", semesterId = "", grade = ""] = key.split(":");
+  return getTermSummary({ schoolYearId, semesterId, gradeLevel: grade ? Number(grade) : "" });
 };
 
 const cell = (n: number, total: number) => (
@@ -92,7 +93,8 @@ function GroupTable({ id, rows, year, onClass }: { id?: string; rows: TermSummar
 // Cổng BGH: tổng kết học kỳ / cả năm theo khối và toàn trường (tỉ lệ từng mức học tập, rèn luyện; kết quả cuối năm, danh hiệu),
 // chốt (học kỳ đã khoá sổ) và công bố cho học sinh, xem chi tiết từng lớp (tổng kết, rèn luyện, nhập kết quả sau hè).
 export function PrincipalTermSummary() {
-  const ctx = useData(getTermContext, undefined);
+  const [yearId, setYearId] = useState("");
+  const ctx = useData(getTermContext, yearId);
   const [period, setPeriod] = useState<string | null>(null);
   const [grade, setGrade] = useState<number | "">("");
   const [classId, setClassId] = useState("");
@@ -101,7 +103,7 @@ export function PrincipalTermSummary() {
   const toast = useToast();
 
   const semesterId = period ?? ctx.data?.currentSemesterId ?? "";
-  const summary = useData(loadSummary, ctx.data ? `${semesterId}:${grade}` : "");
+  const summary = useData(loadSummary, ctx.data ? `${ctx.data.schoolYearId ?? ""}:${semesterId}:${grade}` : "");
   const s: TermSummaryDto | null = ctx.data ? summary.data : null;
   const year = s?.semesterId === null;
   const scope = grade ? `khối ${grade}` : "toàn trường";
@@ -156,6 +158,7 @@ export function PrincipalTermSummary() {
         ctx.data && (
           <div className="space-y-6">
             <div className="flex flex-wrap items-end gap-3">
+              <YearPicker years={ctx.data.years} value={yearId} onChange={(y) => (setYearId(y), setPeriod(null), setClassId(""))} />
               <label className="space-y-1 text-sm">
                 <span className="block">Kỳ</span>
                 <Select value={semesterId} onChange={(e) => (setPeriod(e.target.value), setClassId(""))} className="w-auto">
@@ -180,7 +183,7 @@ export function PrincipalTermSummary() {
               </label>
               {s && (
                 <>
-                  <Button variant="secondary" onClick={() => void run(() => downloadTermSummary(s.semesterId ?? "", grade))}>
+                  <Button variant="secondary" onClick={() => void run(() => downloadTermSummary(s.schoolYearId, s.semesterId ?? "", grade))}>
                     Xuất Excel
                   </Button>
                   {s.canFinalize && <Button onClick={() => void onFinalize()}>Chốt tổng kết {scope}</Button>}
@@ -192,6 +195,7 @@ export function PrincipalTermSummary() {
                 </>
               )}
             </div>
+            <PastYearNote closed={ctx.data.yearClosed} yearName={ctx.data.schoolYearName} />
             <RankingNote note={s?.note} />
             {error && <p className={errorClass}>{error}</p>}
 

@@ -7,8 +7,9 @@ import { getMyTerm } from "../api/term-results-api";
 import { LevelBadge, OutcomeBadge, RankingNote, SubjectResult, TitleBadge } from "./term-parts";
 
 // Trang Điểm của em: kết quả tổng kết học kỳ / cả năm, chỉ khi nhà trường đã chốt và công bố. Không so sánh với bạn khác.
-export function StudentTermResults() {
-  const mine = useData(getMyTerm, undefined);
+// `schoolYearId` rỗng = năm mặc định của em (năm hiện hành, hoặc năm gần nhất nếu em đã ra trường).
+export function StudentTermResults({ schoolYearId = "" }: { schoolYearId?: string } = {}) {
+  const mine = useData(getMyTerm, schoolYearId);
   const periods = mine.data?.periods ?? [];
   return (
     <Section

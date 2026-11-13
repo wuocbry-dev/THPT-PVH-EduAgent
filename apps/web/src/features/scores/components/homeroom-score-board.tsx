@@ -4,6 +4,7 @@ import { useState } from "react";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { downloadClassSummary, getClassSummary, getScoreContext, getStudentReport } from "../api/scores-api";
 import { ClassSummaryTable, StudentReportView } from "./score-views";
+import { PastYearNote, YearPicker } from "./year-picker";
 import { Alert, Button, DataState, EmptyState, Select } from "@/shared/ui";
 
 // Loader nhận khoá dạng chuỗi (ổn định cho useData); khoá rỗng = chưa chọn.
@@ -12,12 +13,17 @@ const loadSummary = (key: string) => {
   const [classId, semesterId = ""] = key.split(":") as [string, string?];
   return getClassSummary({ classId, semesterId });
 };
-const loadReport = (studentId: string) => (studentId ? getStudentReport(studentId) : Promise.resolve(null));
+// Khoá "học sinh:năm học" (năm rỗng = năm hiện hành).
+const loadReport = (key: string) => {
+  const [studentId = "", schoolYearId = ""] = key.split(":");
+  return studentId ? getStudentReport(studentId, schoolYearId) : Promise.resolve(null);
+};
 
 // Bảng điểm lớp chủ nhiệm (chỉ điểm đã công bố, có ĐTB), xem chi tiết từng học sinh, xuất Excel. Nằm ở trang
 // "Lớp chủ nhiệm" (trước đây ở Sổ điểm); quyền vẫn do API kiểm tra (isHomeroomOf + score:enter).
 export function HomeroomScoreBoard() {
-  const ctx = useData(getScoreContext, undefined);
+  const [yearId, setYearId] = useState("");
+  const ctx = useData(getScoreContext, yearId);
   const [homeroomClass, setHomeroomClass] = useState<string | null>(null);
   const [period, setPeriod] = useState<string | null>(null);
   const [studentId, setStudentId] = useState("");
@@ -26,7 +32,7 @@ export function HomeroomScoreBoard() {
   const homeroomId = homeroomClass ?? ctx.data?.homeroomClasses[0]?.id ?? "";
   const summaryPeriod = period ?? ctx.data?.currentSemesterId ?? "";
   const summary = useData(loadSummary, homeroomId ? `${homeroomId}:${summaryPeriod}` : "");
-  const report = useData(loadReport, studentId);
+  const report = useData(loadReport, studentId ? `${studentId}:${ctx.data?.schoolYearId ?? ""}` : "");
 
   async function exportExcel() {
     setError(null);
@@ -39,6 +45,12 @@ export function HomeroomScoreBoard() {
 
   return (
     <DataState loading={!ctx.data} error={ctx.error} onRetry={ctx.reload} hasData={!!ctx.data}>
+      {ctx.data && (
+        <div className="mb-4 space-y-3">
+          <YearPicker years={ctx.data.years} value={yearId} onChange={(y) => (setYearId(y), setHomeroomClass(null), setPeriod(null), setStudentId(""))} />
+          <PastYearNote closed={ctx.data.yearClosed} yearName={ctx.data.schoolYearName} />
+        </div>
+      )}
       {ctx.data && ctx.data.homeroomClasses.length === 0 ? (
         <EmptyState title="Bạn không chủ nhiệm lớp nào trong năm học này">Bảng điểm lớp chủ nhiệm chỉ hiện với giáo viên chủ nhiệm.</EmptyState>
       ) : (

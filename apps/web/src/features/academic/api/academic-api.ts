@@ -66,9 +66,9 @@ export const updateDepartment = (id: string, name: string) => api<DepartmentDto>
 export const deleteDepartment = (id: string) => api<void>(`/academic/departments/${id}`, json("DELETE"));
 
 export const listSubjects = () => api<SubjectDto[]>("/academic/subjects");
-export const createSubject = (body: { code: string; name: string; departmentId?: string | null; gradingType: GradingType }) =>
+export const createSubject = (body: { code: string; name: string; departmentId?: string | null; gradingType: GradingType; isElective?: boolean }) =>
   api<SubjectDto>("/academic/subjects", json("POST", body));
-export const updateSubject = (id: string, body: { name?: string; departmentId?: string | null; gradingType?: GradingType }) =>
+export const updateSubject = (id: string, body: { name?: string; departmentId?: string | null; gradingType?: GradingType; isElective?: boolean }) =>
   api<SubjectDto>(`/academic/subjects/${id}`, json("PATCH", body));
 export const deleteSubject = (id: string) => api<void>(`/academic/subjects/${id}`, json("DELETE"));
 

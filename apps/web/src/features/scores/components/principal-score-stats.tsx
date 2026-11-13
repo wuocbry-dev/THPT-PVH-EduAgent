@@ -12,6 +12,7 @@ import {
   getScoreStats,
   getStudentReport,
 } from "../api/scores-api";
+import { PastYearNote, YearPicker } from "./year-picker";
 import { ScoreDistribution } from "./score-distribution";
 import { ClassSummaryTable, GradebookTable, StudentReportView } from "./score-views";
 import { Button, EmptyState, errorClass, Select, Skeleton, Table, ErrorState } from "@/shared/ui";
@@ -30,7 +31,11 @@ const loadSummary = (key: string) => {
   const [classId, semesterId = ""] = key.split(":") as [string, string?];
   return getClassSummary({ classId, semesterId });
 };
-const loadReport = (studentId: string) => (studentId ? getStudentReport(studentId) : Promise.resolve(null));
+// Khoá "học sinh:năm học" (năm rỗng = năm hiện hành).
+const loadReport = (key: string) => {
+  const [studentId = "", schoolYearId = ""] = key.split(":");
+  return studentId ? getStudentReport(studentId, schoolYearId) : Promise.resolve(null);
+};
 
 const pct = (n: number, total: number) => (total ? `${(Math.round((n / total) * 1000) / 10).toLocaleString("vi-VN")}%` : "–");
 
@@ -90,7 +95,8 @@ function StatsTable({ id, title, rows, onRow }: { id?: string; title: string; ro
 // Cổng BGH: thống kê toàn trường theo điểm đã công bố (phổ điểm, tỉ lệ dưới 5, so sánh lớp/môn/khối), bấm một nhóm để
 // xem sổ điểm lớp–môn hoặc bảng điểm lớp, bấm tên học sinh để xem kết quả học tập. Có xuất Excel.
 export function PrincipalScoreStats() {
-  const ctx = useData(getScoreContext, undefined);
+  const [yearId, setYearId] = useState("");
+  const ctx = useData(getScoreContext, yearId);
   const [semesterId, setSemesterId] = useState<string | null>(null);
   const [grade, setGrade] = useState<number | "">("");
   const [gradebookKey, setGradebookKey] = useState("");
@@ -102,7 +108,7 @@ export function PrincipalScoreStats() {
   const stats = useData(loadStats, `${semester}:${grade}`);
   const gradebook = useData(loadGradebook, gradebookKey);
   const summary = useData(loadSummary, classId ? `${classId}:${semester}` : "");
-  const report = useData(loadReport, studentId);
+  const report = useData(loadReport, studentId ? `${studentId}:${ctx.data?.schoolYearId ?? ""}` : "");
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
@@ -120,7 +126,13 @@ export function PrincipalScoreStats() {
   const openClass = (id: string) => (setClassId(id), setGradebookKey(""), setStudentId(""));
   return (
     <div className="space-y-6">
+      <PastYearNote closed={ctx.data.yearClosed} yearName={ctx.data.schoolYearName} />
       <div className="flex flex-wrap items-end gap-3">
+        <YearPicker
+          years={ctx.data.years}
+          value={yearId}
+          onChange={(y) => (setYearId(y), setSemesterId(null), setGradebookKey(""), setClassId(""), setStudentId(""))}
+        />
         <label className="space-y-1 text-sm">
           <span>Học kỳ</span>
           <Select

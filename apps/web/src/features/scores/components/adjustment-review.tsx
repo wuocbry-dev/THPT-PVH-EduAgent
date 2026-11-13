@@ -5,6 +5,7 @@ import { useState } from "react";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { approveAdjustment, listAdjustments, rejectAdjustment } from "../api/scores-api";
 import { AdjustmentList } from "./adjustment-list";
+import { AdjustmentReopenPanel } from "./adjustment-reopen";
 import { Button, errorClass, ErrorState, Select, useConfirm, usePrompt } from "@/shared/ui";
 
 // Cổng BGH: duyệt hoặc từ chối (bắt buộc lý do) đề nghị điều chỉnh điểm sau hạn. Duyệt thì điểm mới được ghi kèm lịch sử
@@ -72,6 +73,7 @@ export function AdjustmentReview() {
           }
         />
       )}
+      <AdjustmentReopenPanel />
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 import { AdjustmentForm, type AdjustmentTarget } from "./adjustment-form";
 import { AdjustmentList } from "./adjustment-list";
 import { GradebookTable } from "./score-views";
+import { PastYearNote, YearPicker } from "./year-picker";
 import { Button, EmptyState, errorClass, Select, Skeleton, ErrorState } from "@/shared/ui";
 
 // Loader nhận khoá dạng chuỗi (ổn định cho useData); khoá rỗng = chưa chọn.
@@ -24,7 +25,8 @@ const loadGradebook = (key: string) => {
 // Cổng giáo viên: sổ điểm các lớp–môn mình dạy (kèm ĐTB, đề nghị điều chỉnh điểm đã khoá) và các đề nghị điều chỉnh của
 // mình. Bảng điểm lớp chủ nhiệm nằm ở trang Lớp chủ nhiệm (HomeroomScoreBoard).
 export function TeacherGradebook() {
-  const ctx = useData(getScoreContext, undefined);
+  const [yearId, setYearId] = useState("");
+  const ctx = useData(getScoreContext, yearId);
   const [semesterId, setSemesterId] = useState<string | null>(null);
   const [pair, setPair] = useState("");
   const [target, setTarget] = useState<AdjustmentTarget | null>(null);
@@ -57,7 +59,9 @@ export function TeacherGradebook() {
         <h2 id="so-diem-lop-day" className="text-xl font-semibold">
           Sổ điểm lớp tôi dạy
         </h2>
+        <PastYearNote closed={ctx.data.yearClosed} yearName={ctx.data.schoolYearName} />
         <div className="flex flex-wrap items-end gap-3">
+          <YearPicker years={ctx.data.years} value={yearId} onChange={(y) => (setYearId(y), setSemesterId(null), setPair(""), setTarget(null))} />
           <label className="space-y-1 text-sm">
             <span>Học kỳ</span>
             <Select value={semester} onChange={(e) => (setSemesterId(e.target.value), setPair(""), setTarget(null))} className="w-auto">

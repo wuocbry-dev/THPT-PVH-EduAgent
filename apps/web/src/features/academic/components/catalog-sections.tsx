@@ -17,7 +17,7 @@ import {
   updateSubject,
 } from "../api/academic-api";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Button, errorClass, ErrorState, Input, Select, Table, useConfirm, usePrompt } from "@/shared/ui";
+import { Button, Checkbox, errorClass, ErrorState, Input, Select, Table, useConfirm, usePrompt } from "@/shared/ui";
 
 // Chạy một thao tác, báo lỗi tiếng Việt từ API và tải lại danh sách khi xong.
 function useRunner(reload: () => void) {
@@ -103,6 +103,7 @@ export function SubjectSection() {
         name: String(data.get("name")).trim(),
         departmentId: String(data.get("departmentId")) || null,
         gradingType: String(data.get("gradingType")) as GradingType,
+        isElective: data.get("isElective") === "on",
       });
       form.reset();
     });
@@ -119,6 +120,9 @@ export function SubjectSection() {
             <th className="py-2 pr-4">Tên môn</th>
             <th className="py-2 pr-4">Tổ chuyên môn</th>
             <th className="py-2 pr-4">Đánh giá</th>
+            <th className="py-2 pr-4" title="Môn lựa chọn theo GDPT 2018: dùng khi rà soát tổ hợp lúc chuyển năm học">
+              Môn lựa chọn
+            </th>
             <th className="py-2">Thao tác</th>
           </tr>
         </thead>
@@ -155,6 +159,14 @@ export function SubjectSection() {
                     </option>
                   ))}
                 </Select>
+              </td>
+              <td className="py-2 pr-4">
+                <Checkbox
+                  aria-label={`Môn ${s.name} là môn lựa chọn`}
+                  label={s.isElective ? "Có" : "Không"}
+                  checked={s.isElective}
+                  onChange={(e) => run(() => updateSubject(s.id, { isElective: e.target.checked }))}
+                />
               </td>
               <td className="py-2"><div className="flex flex-wrap gap-2">
                 <Button
@@ -205,6 +217,7 @@ export function SubjectSection() {
             ))}
           </Select>
         </label>
+        <Checkbox name="isElective" label="Môn lựa chọn" description="Theo GDPT 2018 (Địa lí, Vật lí, Tin học…)" />
         <Button type="submit" >
           Thêm môn
         </Button>

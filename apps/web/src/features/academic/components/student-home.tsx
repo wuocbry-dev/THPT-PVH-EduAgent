@@ -9,7 +9,7 @@ export async function StudentHome() {
     <section className="space-y-1" aria-label="Lời chào">
       <h1 className="text-2xl font-bold">Xin chào, {user.fullName}!</h1>
       <p className="text-muted">
-        {me.className ? `Lớp ${me.className}` : "Chưa xếp lớp"}
+        {me.className ? `Lớp ${me.className}` : me.pendingPlacement ? "Đang chờ xếp lớp (nhà trường sẽ báo khi có lớp)" : "Chưa xếp lớp"}
         {me.schoolYearName && ` · năm học ${me.schoolYearName}`}
         {me.homeroomTeacherName && ` · chủ nhiệm: ${me.homeroomTeacherName}`}
       </p>

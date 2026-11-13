@@ -4,6 +4,7 @@ import type { ScoreContextDto } from "@pvh/shared";
 import { useState, type ReactNode } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { DataState, EmptyState, Select } from "@/shared/ui";
+import { PastYearNote, YearPicker } from "@/features/scores";
 import { getTermContext } from "../api/term-results-api";
 import { ClassTermResults } from "./class-term-results";
 import { ConductSheet } from "./conduct-sheet";
@@ -16,7 +17,8 @@ function HomeroomPicker({
   withYear: boolean;
   children: (ctx: { classId: string; semesterId: string }) => ReactNode;
 }) {
-  const ctx = useData(getTermContext, undefined);
+  const [yearId, setYearId] = useState("");
+  const ctx = useData(getTermContext, yearId);
   const [classId, setClassId] = useState<string | null>(null);
   const [period, setPeriod] = useState<string | null>(null);
   const data: ScoreContextDto | null = ctx.data;
@@ -24,6 +26,12 @@ function HomeroomPicker({
   const semesterId = period ?? data?.currentSemesterId ?? "";
   return (
     <DataState loading={!data} error={ctx.error} onRetry={ctx.reload} hasData={!!data}>
+      {data && (
+        <div className="mb-4 space-y-3">
+          <YearPicker years={data.years} value={yearId} onChange={(y) => (setYearId(y), setClassId(null), setPeriod(null))} />
+          <PastYearNote closed={data.yearClosed} yearName={data.schoolYearName} />
+        </div>
+      )}
       {data && data.homeroomClasses.length === 0 ? (
         <EmptyState title="Bạn không chủ nhiệm lớp nào trong năm học này">Mục này chỉ dành cho giáo viên chủ nhiệm.</EmptyState>
       ) : (

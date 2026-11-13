@@ -1,7 +1,9 @@
 import {
   XLSX_MIME,
+  type AdjustmentReopenDto,
   type AssessmentDto,
   type AssessmentType,
+  type ClassDto,
   type ClassSummaryDto,
   type GradebookDto,
   type RankingRules,
@@ -36,7 +38,8 @@ const qs = (params: Record<string, string | number | undefined>) => {
 
 const sheetPath = (assessmentId: string, classId: string) => `/scores/assessments/${assessmentId}/classes/${classId}`;
 
-export const getScoreContext = () => api<ScoreContextDto>("/scores/context");
+// schoolYearId rỗng = năm hiện hành (bộ chọn năm học ở các trang xem, bước 35).
+export const getScoreContext = (schoolYearId: string = "") => api<ScoreContextDto>(`/scores/context${qs({ schoolYearId })}`);
 
 export const listAssessments = (q: { semesterId?: string; classId?: string; subjectId?: string; type?: AssessmentType }) =>
   api<AssessmentDto[]>(`/scores/assessments${qs(q)}`);
@@ -107,9 +110,10 @@ export const downloadScoreTemplate = (assessmentId: string, classId: string, fil
 
 export type GradebookKey = { classId: string; subjectId: string; semesterId: string };
 
-export const getMyScores = () => api<StudentReportDto>("/scores/me");
+export const getMyScores = (schoolYearId: string = "") => api<StudentReportDto>(`/scores/me${qs({ schoolYearId })}`);
 
-export const getStudentReport = (studentId: string) => api<StudentReportDto>(`/scores/students/${studentId}/report`);
+export const getStudentReport = (studentId: string, schoolYearId = "") =>
+  api<StudentReportDto>(`/scores/students/${studentId}/report${qs({ schoolYearId })}`);
 
 export const getGradebook = (key: GradebookKey) => api<GradebookDto>(`/scores/gradebook${qs(key)}`);
 
@@ -161,3 +165,12 @@ export const rejectAdjustment = (id: string, note: string) =>
   api<ScoreAdjustmentDto>(`/scores/adjustments/${id}/reject`, json("POST", { note }));
 
 export const cancelAdjustment = (id: string) => api<ScoreAdjustmentDto>(`/scores/adjustments/${id}/cancel`, json("POST"));
+
+// Mở lại điều chỉnh điểm cho một lớp của năm học đã kết thúc (bước 35).
+export const listAdjustmentReopens = () => api<AdjustmentReopenDto[]>("/scores/adjustments/reopens");
+
+// Lớp của một năm học (chọn lớp năm cũ để mở lại điều chỉnh điểm).
+export const listYearClasses = (schoolYearId: string) => api<ClassDto[]>(`/academic/classes${qs({ schoolYearId })}`);
+
+export const reopenAdjustments = (body: { classId: string; reason: string; days: number }) =>
+  api<AdjustmentReopenDto>("/scores/adjustments/reopens", json("POST", body));

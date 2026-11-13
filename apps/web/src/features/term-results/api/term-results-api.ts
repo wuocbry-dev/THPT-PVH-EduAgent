@@ -22,7 +22,7 @@ const qs = (params: Record<string, string | number | undefined>) => {
 };
 
 // Năm học, học kỳ, lớp chủ nhiệm của người đang xem (dùng chung API ngữ cảnh của trang điểm).
-export const getTermContext = () => api<ScoreContextDto>("/scores/context");
+export const getTermContext = (schoolYearId: string = "") => api<ScoreContextDto>(`/scores/context${qs({ schoolYearId })}`);
 
 // ───────────── Rèn luyện (chủ nhiệm) ─────────────
 
@@ -41,10 +41,10 @@ export const reopenConduct = (classId: string, body: { semesterId: string; reaso
 export const getClassTerm = ({ classId, semesterId }: { classId: string; semesterId: string }) =>
   api<ClassTermResultsDto>(`/term-results/classes/${classId}${qs({ semesterId })}`);
 
-export const getMyTerm = () => api<MyTermResultsDto>("/term-results/me");
+export const getMyTerm = (schoolYearId: string = "") => api<MyTermResultsDto>(`/term-results/me${qs({ schoolYearId })}`);
 
-export const getTermSummary = ({ semesterId, gradeLevel }: { semesterId: string; gradeLevel: number | "" }) =>
-  api<TermSummaryDto>(`/term-results/summary${qs({ semesterId, gradeLevel: gradeLevel || undefined })}`);
+export const getTermSummary = ({ schoolYearId, semesterId, gradeLevel }: { schoolYearId: string; semesterId: string; gradeLevel: number | "" }) =>
+  api<TermSummaryDto>(`/term-results/summary${qs({ schoolYearId, semesterId, gradeLevel: gradeLevel || undefined })}`);
 
 export const finalizeTerm = (body: { semesterId: string | null; gradeLevel?: number; classId?: string }) =>
   api<TermActionResultDto>("/term-results/finalize", json("POST", body));
@@ -72,5 +72,5 @@ async function download(path: string, filename: string): Promise<void> {
 export const downloadClassTerm = (classId: string, semesterId: string) =>
   download(`/term-results/classes/${classId}/export${qs({ semesterId })}`, `tong-ket-lop-${classId}.xlsx`);
 
-export const downloadTermSummary = (semesterId: string, gradeLevel: number | "") =>
-  download(`/term-results/summary/export${qs({ semesterId, gradeLevel: gradeLevel || undefined })}`, "tong-ket.xlsx");
+export const downloadTermSummary = (schoolYearId: string, semesterId: string, gradeLevel: number | "") =>
+  download(`/term-results/summary/export${qs({ schoolYearId, semesterId, gradeLevel: gradeLevel || undefined })}`, "tong-ket.xlsx");
