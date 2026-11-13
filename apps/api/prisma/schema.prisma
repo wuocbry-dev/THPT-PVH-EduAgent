@@ -128,9 +128,10 @@ model User {
   finalizedTermResults TermResult[]        @relation("TermResultFinalizer")
   termResultChanges    TermResultHistory[] @relation("TermResultHistoryChanger")
 
-  adjustmentReopens AdjustmentReopen[] @relation("AdjustmentReopener")
-  postRevisions     PostRevision[]     @relation("PostRevisionEditor")
-  rollovers         YearRollover[]     @relation("RolloverActor")
+  adjustmentReopens    AdjustmentReopen[] @relation("AdjustmentReopener")
+  cancelledAssessments Assessment[]       @relation("AssessmentCanceller")
+  postRevisions        PostRevision[]     @relation("PostRevisionEditor")
+  rollovers            YearRollover[]     @relation("RolloverActor")
 
   @@map("users")
 }
@@ -934,22 +935,33 @@ enum ScoreVerdict {
 
 // Đợt thi/kiểm tra có mã duy nhất (KT-2026-HK1-TOAN-10A1-003). Đợt thường xuyên do giáo viên tạo cho một lớp;
 // giữa kỳ/cuối kỳ do BGH tạo cho nhiều lớp của một khối (grade_level).
+enum AssessmentStatus {
+  ACTIVE
+  CANCELLED
+}
+
 model Assessment {
-  id            BigInt         @id @default(autoincrement())
-  code          String         @unique @db.VarChar(40)
+  id            BigInt           @id @default(autoincrement())
+  code          String           @unique @db.VarChar(40)
   type          AssessmentType
-  semesterId    BigInt         @map("semester_id")
-  subjectId     BigInt         @map("subject_id")
-  gradeLevel    Int?           @map("grade_level")
-  testDate      DateTime       @map("test_date") @db.Date
-  description   String?        @db.VarChar(500)
-  entryDeadline DateTime?      @map("entry_deadline") @db.Timestamptz
-  createdBy     BigInt         @map("created_by")
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  semesterId    BigInt           @map("semester_id")
+  subjectId     BigInt           @map("subject_id")
+  gradeLevel    Int?             @map("grade_level")
+  testDate      DateTime         @map("test_date") @db.Date
+  description   String?          @db.VarChar(500)
+  entryDeadline DateTime?        @map("entry_deadline") @db.Timestamptz
+  createdBy     BigInt           @map("created_by")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  // Bước 36: đợt tạo nhầm được huỷ (không xoá): không tính vào ĐTB, xếp loại, tiến độ, thống kê; vẫn tra cứu được.
+  status        AssessmentStatus @default(ACTIVE)
+  cancelledAt   DateTime?        @map("cancelled_at") @db.Timestamptz
+  cancelledBy   BigInt?          @map("cancelled_by")
+  cancelReason  String?          @map("cancel_reason") @db.VarChar(300)
 
   semester    Semester          @relation(fields: [semesterId], references: [id])
   subject     Subject           @relation(fields: [subjectId], references: [id])
   creator     User              @relation("AssessmentCreator", fields: [createdBy], references: [id])
+  canceller   User?             @relation("AssessmentCanceller", fields: [cancelledBy], references: [id], onDelete: SetNull)
   classes     AssessmentClass[]
   scores      Score[]
   history     ScoreHistory[]

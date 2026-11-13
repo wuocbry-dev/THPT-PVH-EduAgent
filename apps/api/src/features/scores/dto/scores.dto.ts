@@ -81,3 +81,7 @@ export const exemptionSchema = z.object({
   note: note.optional(),
 });
 export type ExemptionInput = z.infer<typeof exemptionSchema>;
+
+// Huỷ / khôi phục đợt thi (bước 36). Lý do bắt buộc khi đợt đã công bố và khi khôi phục (kiểm tra trong service).
+export const cancelAssessmentSchema = z.object({ reason: z.string().trim().max(300, 'Lý do tối đa 300 ký tự').optional() });
+export type CancelAssessmentInput = z.infer<typeof cancelAssessmentSchema>;

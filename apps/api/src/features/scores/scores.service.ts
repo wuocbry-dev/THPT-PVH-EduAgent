@@ -5,9 +5,11 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
+  type AssessmentCancelPreviewDto,
   type AssessmentClassDto,
   type AssessmentDto,
   type ScoreContextDto,
@@ -18,6 +20,7 @@ import {
   type ScoreStatus,
   type ScoreVerdict,
 } from '@pvh/shared';
+import { describeError } from '../../common/logging/log-format.js';
 import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
@@ -33,6 +36,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { vnToday } from '../timetable/timetable-dates.js';
 import type {
   AssessmentsQuery,
+  CancelAssessmentInput,
   CreateAssessmentInput,
   ExemptionInput,
   ProgressQuery,
@@ -59,7 +63,20 @@ const ASSESSMENT_INCLUDE = {
   semester: { include: { schoolYear: true } },
   subject: true,
   creator: { select: { fullName: true } },
+  canceller: { select: { fullName: true } },
 } satisfies Prisma.AssessmentInclude;
+
+// Bước 36: huỷ / khôi phục đợt thi làm đổi dữ liệu tính tổng kết. Module tổng kết (term-results) đăng ký hai hàm này
+// (giống ScoreAdjustmentsService.onApproved) để tính lại bản chụp đã chốt và xem trước tác động, tránh phụ thuộc vòng.
+export interface CancelChange {
+  assessmentId: bigint;
+  semesterId: bigint;
+  studentIds: bigint[];
+  actorId: string;
+  reason: string | null;
+}
+export type CancelListener = (change: CancelChange) => Promise<{ publishedStudentIds: bigint[] }>;
+export type CancelPreviewer = (change: Omit<CancelChange, 'actorId' | 'reason'>) => Promise<Omit<AssessmentCancelPreviewDto, 'published' | 'studentsWithScores'>>;
 type AssessmentRow = Prisma.AssessmentGetPayload<{ include: typeof ASSESSMENT_INCLUDE }>;
 
 const AC_INCLUDE = { class: true, assessment: { include: ASSESSMENT_INCLUDE } } satisfies Prisma.AssessmentClassInclude;
@@ -116,6 +133,10 @@ export function byVietnameseName(a: string, b: string): number {
 // Giá trị điểm chỉ nằm ở scores và score_history, audit_logs chỉ ghi số lượng.
 @Injectable()
 export class ScoresService {
+  private readonly logger = new Logger(ScoresService.name);
+  private readonly cancelListeners: CancelListener[] = [];
+  private cancelPreviewer: CancelPreviewer | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
@@ -248,6 +269,7 @@ export class ScoresService {
     const rows = await this.prisma.assessment.findMany({
       where: {
         semesterId: semester.id,
+        status: 'ACTIVE', // bước 36: đợt đã huỷ không tính vào tiến độ
         type: query.type,
         subjectId: query.subjectId ? parseId(query.subjectId) : undefined,
       },
@@ -558,9 +580,140 @@ export class ScoresService {
     };
   }
 
-  // Năm học đã kết thúc: không nhập, công bố hay miễn được nữa (bước 35).
+  // Năm học đã kết thúc: không nhập, công bố hay miễn được nữa (bước 35). Đợt đã huỷ không nhận điểm (bước 36).
   assertYearWritable(ctx: SheetAccess): void {
+    this.assertNotCancelled(ctx);
     if (ctx.yearClosed) throw new ConflictException(closedYearMessage(ctx.yearClosed));
+  }
+
+  assertNotCancelled(ctx: Pick<SheetAccess, 'ac'>): void {
+    if (ctx.ac.assessment.status === 'CANCELLED') {
+      throw new ConflictException(`Đợt ${ctx.ac.assessment.code} đã bị huỷ, không nhập hay sửa điểm được (Ban giám hiệu khôi phục đợt nếu cần)`);
+    }
+  }
+
+  // ───────────── Huỷ đợt thi nhầm (bước 36) ─────────────
+
+  onCancelChanged(listener: CancelListener): void {
+    this.cancelListeners.push(listener);
+  }
+
+  setCancelPreviewer(previewer: CancelPreviewer): void {
+    this.cancelPreviewer = previewer;
+  }
+
+  // Xem trước: đã công bố chưa, bao nhiêu em có điểm, tổng kết đã chốt thay đổi thế nào nếu huỷ.
+  async cancelPreview(actor: AuthUser, id: string): Promise<AssessmentCancelPreviewDto> {
+    const a = await this.cancellable(actor, id, null, false);
+    const studentIds = await this.studentsWithScores(a.id);
+    const impact = this.cancelPreviewer
+      ? await this.cancelPreviewer({ assessmentId: a.id, semesterId: a.semesterId, studentIds })
+      : { finalizedStudents: 0, changedResults: 0, becomeInsufficient: 0, publishedResults: 0 };
+    return { published: a.classes.some((c) => c.status === 'PUBLISHED'), studentsWithScores: studentIds.length, ...impact };
+  }
+
+  // Huỷ đợt: chưa công bố ở lớp nào thì giáo viên tạo đợt (thường xuyên) hoặc BGH; đã công bố thì chỉ BGH, lý do bắt buộc.
+  // Không xoá điểm hay lịch sử; đợt không còn tính vào ĐTB, xếp loại, tiến độ, thống kê. Tổng kết đã chốt tự tính lại.
+  async cancel(actor: AuthUser, id: string, input: CancelAssessmentInput, ip?: string): Promise<AssessmentDto> {
+    const reason = input.reason?.trim() || null;
+    const a = await this.cancellable(actor, id, reason, true);
+    if (a.status === 'CANCELLED') throw new ConflictException('Đợt đã bị huỷ');
+    const done = await this.prisma.assessment.updateMany({
+      where: { id: a.id, status: 'ACTIVE' },
+      data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: BigInt(actor.id), cancelReason: reason },
+    });
+    if (done.count === 0) throw new ConflictException('Đợt đã bị huỷ');
+    const studentIds = await this.studentsWithScores(a.id);
+    const published = a.classes.filter((c) => c.status === 'PUBLISHED').map((c) => c.classId);
+    const notifyIds = published.length
+      ? (await this.prisma.score.findMany({ where: { assessmentId: a.id, classId: { in: published } }, select: { studentId: true } })).map((s) => s.studentId)
+      : [];
+    const affected = await this.emitCancelChange({ assessmentId: a.id, semesterId: a.semesterId, studentIds, actorId: actor.id, reason });
+    await this.notifications.notify(
+      [
+        ...[...new Set(notifyIds.map(String))].map((sid) => ({
+          userId: sid,
+          title: `Đợt kiểm tra ${a.code} đã được huỷ`,
+          body: `Đợt ${a.code} môn ${a.subject.name} (${a.semester.name}) đã được nhà trường huỷ và không còn tính vào điểm trung bình. Xem lại ở mục Điểm của em.`,
+        })),
+        ...affected.map((sid) => ({
+          userId: sid,
+          title: 'Kết quả tổng kết đã được cập nhật',
+          body: 'Kết quả tổng kết của em được tính lại do nhà trường huỷ một đợt kiểm tra. Xem ở mục Điểm của em.',
+        })),
+      ],
+      'web',
+    );
+    await this.record(actor, 'assessment.cancel', a.id, ip, { code: a.code, published: published.length > 0, students: studentIds.length, termUpdated: affected.length, reason });
+    return this.getDto(a.id);
+  }
+
+  // Khôi phục đợt đã huỷ: chỉ BGH, có lý do; tổng kết đã chốt tính lại như trước khi huỷ.
+  async restore(actor: AuthUser, id: string, input: CancelAssessmentInput, ip?: string): Promise<AssessmentDto> {
+    assertPermission(actor, 'assessment:manage');
+    const reason = input.reason?.trim();
+    if (!reason) throw new BadRequestException('Cần ghi lý do khôi phục đợt');
+    const a = await this.prisma.assessment.findUnique({ where: { id: parseId(id) }, include: { ...ASSESSMENT_INCLUDE, classes: true } });
+    if (!a) throw new NotFoundException('Đợt thi không tồn tại');
+    if (a.status !== 'CANCELLED') throw new ConflictException('Đợt không ở trạng thái đã huỷ');
+    await this.assertCancelYear(a);
+    await this.prisma.assessment.update({ where: { id: a.id }, data: { status: 'ACTIVE', cancelledAt: null, cancelledBy: null, cancelReason: null } });
+    const studentIds = await this.studentsWithScores(a.id);
+    const affected = await this.emitCancelChange({ assessmentId: a.id, semesterId: a.semesterId, studentIds, actorId: actor.id, reason });
+    await this.notifications.notify(
+      affected.map((sid) => ({
+        userId: sid,
+        title: 'Kết quả tổng kết đã được cập nhật',
+        body: 'Kết quả tổng kết của em được tính lại do nhà trường khôi phục một đợt kiểm tra. Xem ở mục Điểm của em.',
+      })),
+      'web',
+    );
+    await this.record(actor, 'assessment.restore', a.id, ip, { code: a.code, students: studentIds.length, termUpdated: affected.length, reason });
+    return this.getDto(a.id);
+  }
+
+  // Quyền huỷ: kiểm quyền trước khi tìm bản ghi (người thiếu quyền luôn 403).
+  private async cancellable(actor: AuthUser, id: string, reason: string | null, requireReason: boolean) {
+    this.assertAnyScorePermission(actor);
+    const manager = can(actor, 'assessment:manage');
+    const a = await this.prisma.assessment.findUnique({ where: { id: parseId(id) }, include: { ...ASSESSMENT_INCLUDE, classes: true } });
+    if (!a) {
+      if (manager || can(actor, 'score:read:all')) throw new NotFoundException('Đợt thi không tồn tại');
+      throw new ForbiddenException(OUT_OF_SCOPE);
+    }
+    const published = a.classes.some((c) => c.status === 'PUBLISHED');
+    if (!manager) {
+      if (published) throw new ForbiddenException('Đợt đã công bố: chỉ Ban giám hiệu huỷ được');
+      const own = a.type === 'THUONG_XUYEN' && a.createdBy.toString() === actor.id && can(actor, 'score:enter');
+      if (!own) throw new ForbiddenException('Bạn chỉ huỷ được đợt kiểm tra thường xuyên do mình tạo');
+    }
+    if (requireReason && published && !reason) throw new BadRequestException('Đợt đã công bố: cần ghi lý do huỷ');
+    await this.assertCancelYear(a);
+    return a;
+  }
+
+  // Năm học đã kết thúc: chỉ huỷ/khôi phục khi BGH đang mở lại MỌI lớp của đợt (ngoại lệ `adjustment`, bước 35).
+  private async assertCancelYear(a: { semester: { schoolYearId: bigint }; classes: { classId: bigint }[] }): Promise<void> {
+    if (!(await closedYearName(this.prisma, a.semester.schoolYearId))) return;
+    if (a.classes.length === 0) await assertYearOpen(this.prisma, a.semester.schoolYearId);
+    for (const c of a.classes) await assertYearOpen(this.prisma, a.semester.schoolYearId, { kind: 'adjustment', classId: c.classId });
+  }
+
+  private async studentsWithScores(assessmentId: bigint): Promise<bigint[]> {
+    return (await this.prisma.score.findMany({ where: { assessmentId }, select: { studentId: true }, distinct: ['studentId'] })).map((s) => s.studentId);
+  }
+
+  // Tính lại tổng kết đã chốt (listener của term-results); trả em có tổng kết đã công bố bị đổi. Lỗi chỉ ghi log.
+  private async emitCancelChange(change: CancelChange): Promise<string[]> {
+    const out = new Set<string>();
+    for (const listener of this.cancelListeners) {
+      try {
+        for (const sid of (await listener(change)).publishedStudentIds) out.add(sid.toString());
+      } catch (err) {
+        this.logger.error(`Không cập nhật được tổng kết sau khi huỷ/khôi phục đợt: ${describeError(err)}`, err instanceof Error ? err.stack : undefined);
+      }
+    }
+    return [...out];
   }
 
   assertCanEdit(ctx: SheetAccess): void {
@@ -741,9 +894,10 @@ export class ScoresService {
       semesterLocked: ctx.semesterLocked,
       yearClosed: !!ctx.yearClosed,
       adjustOpenUntil: ctx.adjustOpenUntil?.toISOString() ?? null,
-      canEdit: ctx.inScope && !ctx.deadlinePassed,
-      canExempt: can(actor, 'assessment:manage') && !ctx.yearClosed,
-      canPublish: (ctx.inScope || ctx.manager) && !ctx.yearClosed,
+      // Đợt đã huỷ (bước 36): chỉ xem.
+      canEdit: ctx.inScope && !ctx.deadlinePassed && ac.assessment.status === 'ACTIVE',
+      canExempt: can(actor, 'assessment:manage') && !ctx.yearClosed && ac.assessment.status === 'ACTIVE',
+      canPublish: (ctx.inScope || ctx.manager) && !ctx.yearClosed && ac.assessment.status === 'ACTIVE',
       rows,
       counts: {
         students: current.length,
@@ -912,6 +1066,10 @@ export class ScoresService {
       createdById: a.createdBy.toString(),
       createdByName: a.creator.fullName,
       createdAt: a.createdAt.toISOString(),
+      status: a.status,
+      cancelledAt: a.cancelledAt?.toISOString() ?? null,
+      cancelledByName: a.canceller?.fullName ?? null,
+      cancelReason: a.cancelReason,
       classes: classes.sort((x, y) => x.className.localeCompare(y.className, 'vi')),
     };
   }

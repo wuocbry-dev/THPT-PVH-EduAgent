@@ -54,6 +54,7 @@ export class ScoreAdjustmentsService {
     assertPermission(actor, 'score:enter');
     const ctx = await this.scores.access(actor, input.assessmentId, input.classId);
     if (!ctx.inScope) throw new ForbiddenException('Chỉ giáo viên được phân công lớp–môn này mới đề nghị điều chỉnh điểm');
+    this.scores.assertNotCancelled(ctx); // bước 36: đợt đã huỷ không nhận điểm
     // Năm học đã kết thúc (bước 35): chỉ gửi được khi BGH đang mở lại điều chỉnh cho lớp này.
     if (ctx.yearClosed && !ctx.adjustOpenUntil) {
       throw new ConflictException(`${closedYearMessage(ctx.yearClosed)} Lớp ${ctx.ac.class.name} chưa được mở lại.`);
@@ -122,10 +123,11 @@ export class ScoreAdjustmentsService {
     const applied = await this.prisma.$transaction(async (tx) => {
       const adj = await tx.scoreAdjustment.findUnique({
         where: { id: adjId },
-        include: { assessment: { select: { semesterId: true, semester: { select: { schoolYearId: true } } } } },
+        include: { assessment: { select: { semesterId: true, status: true, code: true, semester: { select: { schoolYearId: true } } } } },
       });
       if (!adj) throw new NotFoundException('Đề nghị điều chỉnh không tồn tại');
       if (adj.status !== 'PENDING') throw new ConflictException('Đề nghị đã được xử lý');
+      if (adj.assessment.status === 'CANCELLED') throw new ConflictException(`Đợt ${adj.assessment.code} đã bị huỷ; hãy từ chối đề nghị này`);
       // Năm cũ: chỉ duyệt khi lớp đang được mở lại (cùng ngoại lệ với lúc gửi).
       await assertYearOpen(tx, adj.assessment.semester.schoolYearId, { kind: 'adjustment', classId: adj.classId });
       const current = await tx.score.findUnique({ where: { assessmentId_studentId: { assessmentId: adj.assessmentId, studentId: adj.studentId } } });

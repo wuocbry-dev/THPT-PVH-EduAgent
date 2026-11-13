@@ -5,6 +5,7 @@ import { useCallback, useRef, useState, type FormEvent } from "react";
 import { formatDate, vnToday } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { createAssessment, deleteAssessment, getScoreContext, listAssessments } from "../api/scores-api";
+import { CancelAssessmentButton, CancelledBadge } from "./cancel-assessment";
 import { SheetPanel } from "./sheet-panel";
 import { UNSAVED_MESSAGE } from "./use-unsaved-warning";
 import { Button, DateInput, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
@@ -141,7 +142,9 @@ export function TeacherScores() {
                   const own = a.type === "THUONG_XUYEN";
                   return (
                     <tr key={a.id} className={open === a.id ? "bg-surface-muted" : ""}>
-                      <td className="py-2 pr-3 font-mono">{a.code}</td>
+                      <td className="py-2 pr-3">
+                        <span className={`font-mono ${a.status === "CANCELLED" ? "line-through" : ""}`}>{a.code}</span> <CancelledBadge assessment={a} />
+                      </td>
                       <td className="py-2 pr-3">{ASSESSMENT_TYPE_NAMES[a.type]}</td>
                       <td className="py-2 pr-3">{formatDate(a.testDate)}</td>
                       <td className="py-2 pr-3">
@@ -156,6 +159,9 @@ export function TeacherScores() {
                           <Button variant="secondary" size="sm" onClick={() => onDelete(a)}>
                             Xoá
                           </Button>
+                        )}
+                        {own && a.status === "ACTIVE" && a.classes.every((x) => x.status === "DRAFT") && (
+                          <CancelAssessmentButton assessment={a} onDone={() => assessments.reload()} onError={setError} />
                         )}
                       </div></td>
                     </tr>

@@ -73,6 +73,7 @@ interface ScoreFact {
   status: ScoreStatus;
   note: string | null;
   published: boolean;
+  cancelled: boolean; // đợt đã huỷ (bước 36): chỉ để tra cứu trong sổ điểm, không tính ĐTB
 }
 
 // Kết quả một môn của một học sinh trong một kỳ (học kỳ hoặc cả năm), dùng cho tổng kết (bước 34).
@@ -168,14 +169,17 @@ export class ScoreViewsService {
       select: { teacher: { select: { fullName: true } } },
     });
     const roster = await this.classRoster(cls, semester.endDate, former.map((f) => f.studentId));
-    const facts = await this.studentSubjectFacts({
+    // Bước 36: sổ điểm vẫn hiện đợt đã huỷ (gạch ngang) để tra cứu; ĐTB, kết quả chỉ tính đợt đang dùng (`facts`).
+    const allFacts = await this.studentSubjectFacts({
       studentIds: roster.map((r) => r.id),
       semesterIds: [semester.id],
       subjectIds: [subject.id],
+      includeCancelled: true,
       publishedOnly: access.publishedOnly,
     });
 
     // Cột: đợt của lớp này, cộng đợt của lớp cũ mà học sinh chuyển đến đã có điểm (chỉ xem ở đây, nhãn "từ lớp …").
+    const facts = allFacts.filter((f) => !f.cancelled);
     const own = new Set(acs.map((ac) => ac.assessmentId.toString()));
     const inClass = new Set(roster.filter((r) => r.inClass).map((r) => r.id.toString()));
     const foreign = new Map<string, ScoreFact>();
@@ -209,6 +213,8 @@ export class ScoreViewsService {
       deadline: effectiveDeadline(c.assessment, gate)?.toISOString() ?? null,
       locked: isLocked(c.assessment, gate),
       fromClassName: c.fromClassName,
+      cancelled: c.assessment.status === 'CANCELLED',
+      cancelReason: c.assessment.cancelReason,
     }));
     const assessmentIds = columnsSource.map((c) => c.assessment.id);
     const studentIds = roster.map((r) => r.id);
@@ -221,7 +227,7 @@ export class ScoreViewsService {
           }),
       this.periodsMap([cls.id, ...roster.map((r) => r.placementClassId)]),
     ]);
-    const factOf = new Map(facts.map((f) => [pairKey(f.assessmentId, f.studentId), f]));
+    const factOf = new Map(allFacts.map((f) => [pairKey(f.assessmentId, f.studentId), f]));
     const pendingOf = new Map(pending.map((p) => [pairKey(p.assessmentId, p.studentId), p.id.toString()]));
 
     const rows = roster.map((st) => {
@@ -371,6 +377,8 @@ export class ScoreViewsService {
     rules: RankingRules,
     formula: ScoreFormula,
     onlyStudentIds?: bigint[],
+    // Bước 36: tính như thể các đợt này đã bị huỷ (xem trước tác động trước khi huỷ đợt).
+    excludeAssessmentIds: bigint[] = [],
   ): Promise<TermStudentFacts[]> {
     const year = await this.prisma.schoolYear.findUniqueOrThrow({
       where: { id: cls.schoolYearId },
@@ -388,7 +396,7 @@ export class ScoreViewsService {
     const indexes = selected === null ? semesters.map((_, i) => i) : [selected];
     const [users, facts, perSemester] = await Promise.all([
       this.prisma.user.findMany({ where: { id: { in: studentIds } }, select: { id: true, fullName: true, studentProfile: { select: { studentCode: true } } } }),
-      this.studentSubjectFacts({ studentIds, semesterIds: indexes.map((i) => semesters[i]!.id), publishedOnly: true }),
+      this.studentSubjectFacts({ studentIds, semesterIds: indexes.map((i) => semesters[i]!.id), publishedOnly: true, excludeAssessmentIds }),
       Promise.all(semesters.map((s) => placementsAt(this.prisma, cls.schoolYearId, s.endDate, { studentIds }))),
     ]);
     const semClass = (studentId: bigint, i: number) => perSemester[i]?.get(studentId.toString())?.classId ?? cls.id;
@@ -797,19 +805,28 @@ export class ScoreViewsService {
 
   // Điểm THEO HỌC SINH (bước 33): mọi điểm đã lưu của các em trong các học kỳ, bất kể lớp lúc nhập (scores.class_id);
   // published = lớp lúc nhập của điểm đã được công bố trong đợt đó.
+  // Nguồn điểm DÙNG CHUNG cho ĐTB, xếp loại, tổng kết, thống kê, trang điểm học sinh. Bước 36: đợt đã huỷ bị loại ở đây
+  // (một chỗ, không rải điều kiện); chỉ sổ điểm xin cả đợt đã huỷ (`includeCancelled`) để hiện gạch ngang.
   private async studentSubjectFacts(filter: {
     studentIds: bigint[];
     semesterIds: bigint[];
     subjectIds?: bigint[];
     publishedOnly: boolean;
+    includeCancelled?: boolean;
+    excludeAssessmentIds?: bigint[];
   }): Promise<ScoreFact[]> {
     if (filter.studentIds.length === 0) return [];
     const scores = await this.prisma.score.findMany({
       where: {
         studentId: { in: filter.studentIds },
-        assessment: { semesterId: { in: filter.semesterIds }, subjectId: filter.subjectIds ? { in: filter.subjectIds } : undefined },
+        assessmentId: filter.excludeAssessmentIds?.length ? { notIn: filter.excludeAssessmentIds } : undefined,
+        assessment: {
+          semesterId: { in: filter.semesterIds },
+          subjectId: filter.subjectIds ? { in: filter.subjectIds } : undefined,
+          status: filter.includeCancelled ? undefined : 'ACTIVE',
+        },
       },
-      include: { assessment: { select: { code: true, type: true, testDate: true, subjectId: true, semesterId: true } } },
+      include: { assessment: { select: { code: true, type: true, testDate: true, subjectId: true, semesterId: true, status: true } } },
     });
     if (scores.length === 0) return [];
     const published = new Set(
@@ -835,6 +852,7 @@ export class ScoreViewsService {
         status: s.status,
         note: s.note,
         published: published.has(pairKey(s.assessmentId, s.classId)),
+        cancelled: s.assessment.status === 'CANCELLED',
       }))
       .filter((f) => !filter.publishedOnly || f.published);
   }

@@ -1,6 +1,7 @@
 import {
   XLSX_MIME,
   type AdjustmentReopenDto,
+  type AssessmentCancelPreviewDto,
   type AssessmentDto,
   type AssessmentType,
   type ClassDto,
@@ -67,6 +68,11 @@ export const updateAssessment = (id: string, body: { testDate?: string; descript
   api<AssessmentDto>(`/scores/assessments/${id}`, json("PATCH", body));
 
 export const deleteAssessment = (id: string) => api<void>(`/scores/assessments/${id}`, json("DELETE"));
+
+// Huỷ / khôi phục đợt thi nhầm (bước 36).
+export const getCancelPreview = (id: string) => api<AssessmentCancelPreviewDto>(`/scores/assessments/${id}/cancel-preview`);
+export const cancelAssessment = (id: string, reason?: string) => api<AssessmentDto>(`/scores/assessments/${id}/cancel`, json("POST", { reason }));
+export const restoreAssessment = (id: string, reason: string) => api<AssessmentDto>(`/scores/assessments/${id}/restore`, json("POST", { reason }));
 
 export const getSheet = ({ assessmentId, classId }: { assessmentId: string; classId: string }) =>
   api<ScoreSheetDto>(sheetPath(assessmentId, classId));

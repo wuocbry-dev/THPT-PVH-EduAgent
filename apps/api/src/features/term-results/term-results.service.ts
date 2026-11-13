@@ -58,6 +58,7 @@ import { safeCell } from '../roster/excel.js';
 import { ScoreAdjustmentsService } from '../scores/score-adjustments.service.js';
 import { ScoreCalendarService } from '../scores/score-calendar.service.js';
 import { ScoreViewsService } from '../scores/score-views.service.js';
+import { ScoresService } from '../scores/scores.service.js';
 import { byVietnameseName } from '../scores/scores.service.js';
 import type { FinalizeInput, PeriodQuery, PublishInput, SummaryQuery, SummerInput, YearQuery } from './dto/term-results.dto.js';
 
@@ -117,6 +118,7 @@ export class TermResultsService implements OnModuleInit {
     private readonly calendar: ScoreCalendarService,
     private readonly views: ScoreViewsService,
     private readonly adjustments: ScoreAdjustmentsService,
+    private readonly scores: ScoresService,
   ) {}
 
   onModuleInit(): void {
@@ -124,6 +126,12 @@ export class TermResultsService implements OnModuleInit {
     this.adjustments.onApproved(({ studentId, semesterId, approvedBy, reason }) =>
       this.refresh([studentId], semesterId, 'ADJUST', approvedBy, reason).then(() => undefined),
     );
+    // Bước 36: huỷ / khôi phục đợt thi → tính lại bản chụp đã chốt (nguồn CANCEL); xem trước tác động trước khi huỷ.
+    this.scores.onCancelChanged(async ({ studentIds, semesterId, actorId, reason }) => {
+      const r = await this.refreshDetailed(studentIds, semesterId, 'CANCEL', actorId, reason);
+      return { publishedStudentIds: r.publishedStudentIds };
+    });
+    this.scores.setCancelPreviewer((c) => this.cancelImpact(c.assessmentId, c.semesterId, c.studentIds));
   }
 
   // ───────────── Xem ─────────────
@@ -432,24 +440,67 @@ export class TermResultsService implements OnModuleInit {
   // Tính lại bản chụp đã chốt của các em (học kỳ của đợt/rèn luyện và cả năm) theo quy tắc lúc chốt.
   // Gọi sau khi duyệt điều chỉnh điểm hoặc lưu rèn luyện trong thời gian BGH mở lại. Trả số bản chụp đã đổi.
   async refresh(studentIds: bigint[], semesterId: bigint, source: 'ADJUST' | 'CONDUCT', actorId: string, reason: string | null): Promise<number> {
-    if (studentIds.length === 0) return 0;
+    return (await this.refreshDetailed(studentIds, semesterId, source, actorId, reason)).changed;
+  }
+
+  // Như refresh, trả thêm em có bản chụp ĐÃ CÔNG BỐ bị đổi (để báo em, không kèm kết quả).
+  async refreshDetailed(
+    studentIds: bigint[],
+    semesterId: bigint,
+    source: 'ADJUST' | 'CONDUCT' | 'CANCEL',
+    actorId: string,
+    reason: string | null,
+  ): Promise<{ changed: number; publishedStudentIds: bigint[] }> {
+    const out = { changed: 0, publishedStudentIds: [] as bigint[] };
+    if (studentIds.length === 0) return out;
+    for (const { snap, next } of await this.recomputed(studentIds, semesterId, [])) {
+      if (await this.write(snap, next, source, actorId, reason)) {
+        out.changed++;
+        if (snap.publishedAt && !out.publishedStudentIds.includes(snap.studentId)) out.publishedStudentIds.push(snap.studentId);
+      }
+    }
+    return out;
+  }
+
+  // Xem trước khi huỷ đợt (bước 36): tính lại bản chụp đã chốt như thể đợt đã bị huỷ, không ghi gì.
+  async cancelImpact(assessmentId: bigint, semesterId: bigint, studentIds: bigint[]) {
+    const finalized = new Set<string>();
+    const changed = new Set<string>();
+    const insufficient = new Set<string>();
+    const published = new Set<string>();
+    for (const { snap, next } of await this.recomputed(studentIds, semesterId, [assessmentId])) {
+      const id = snap.studentId.toString();
+      finalized.add(id);
+      const before = this.fromSnapshot(snap);
+      const year = snap.semesterId === null;
+      if (before.learning !== next.learning || (year && before.outcome !== next.outcome)) {
+        changed.add(id);
+        if (snap.publishedAt) published.add(id);
+      }
+      if (before.learning !== null && next.learning === null) insufficient.add(id);
+    }
+    return { finalizedStudents: finalized.size, changedResults: changed.size, becomeInsufficient: insufficient.size, publishedResults: published.size };
+  }
+
+  // Bản chụp đã chốt (học kỳ của đợt và cả năm) của các em, kèm kết quả tính lại theo quy tắc lúc chốt.
+  private async recomputed(studentIds: bigint[], semesterId: bigint, excludeAssessmentIds: bigint[]) {
+    if (studentIds.length === 0) return [];
     const semester = await this.prisma.semester.findUnique({ where: { id: semesterId } });
-    if (!semester) return 0;
+    if (!semester) return [];
     const snaps = await this.prisma.termResult.findMany({
       where: { studentId: { in: studentIds }, OR: [{ semesterId }, { schoolYearId: semester.schoolYearId, semesterId: null }] },
     });
-    let changed = 0;
+    const out: { snap: Snapshot; next: TermRow }[] = [];
     for (const snap of snaps) {
       const cls = await this.classInfo(snap.classId);
       if (!cls) continue;
       const rules = snap.rules as unknown as UsedRules;
-      const [fresh] = await this.compute(cls, snap.semesterId, rules, [snap.studentId]);
+      const [fresh] = await this.compute(cls, snap.semesterId, rules, [snap.studentId], excludeAssessmentIds);
       if (!fresh) continue;
       const data = snap.data as unknown as SnapshotData;
-      const next = snap.semesterId === null ? this.applySummer(fresh, data.retest, snap.summerResult, rules, cls.gradeLevel === FINAL_GRADE) : fresh;
-      if (await this.write(snap, next, source, actorId, reason)) changed++;
+      out.push({ snap, next: snap.semesterId === null ? this.applySummer(fresh, data.retest, snap.summerResult, rules, cls.gradeLevel === FINAL_GRADE) : fresh });
     }
-    return changed;
+    return out;
   }
 
   // Đã chốt tổng kết học kỳ của lớp chưa (rèn luyện lưu sau khi chốt phải cập nhật bản chụp).
@@ -555,8 +606,8 @@ export class TermResultsService implements OnModuleInit {
   // ───────────── Tính toán ─────────────
 
   // Kết quả tổng kết tính lại cho học sinh của một lớp lúc cuối kỳ (hàm thuần ở @pvh/shared).
-  private async compute(cls: ClassInfo, semesterId: bigint | null, rules: UsedRules, only?: bigint[]): Promise<TermRow[]> {
-    const facts = await this.views.termFacts(cls, semesterId, rules.ranking, rules.formula, only);
+  private async compute(cls: ClassInfo, semesterId: bigint | null, rules: UsedRules, only?: bigint[], excludeAssessmentIds: bigint[] = []): Promise<TermRow[]> {
+    const facts = await this.views.termFacts(cls, semesterId, rules.ranking, rules.formula, only, excludeAssessmentIds);
     if (facts.length === 0) return [];
     const semesters = await this.prisma.semester.findMany({ where: { schoolYearId: cls.schoolYearId }, orderBy: { number: 'asc' } });
     const ratings = await this.prisma.conductRating.findMany({
@@ -691,7 +742,7 @@ export class TermResultsService implements OnModuleInit {
   }
 
   // Ghi phiên bản mới của bản chụp nếu có thay đổi; luôn thêm một dòng lịch sử.
-  private async write(snap: Snapshot, next: TermRow, source: 'ADJUST' | 'CONDUCT' | 'SUMMER', actorId: string, reason: string | null): Promise<boolean> {
+  private async write(snap: Snapshot, next: TermRow, source: 'ADJUST' | 'CONDUCT' | 'SUMMER' | 'CANCEL', actorId: string, reason: string | null): Promise<boolean> {
     const fields = this.fields(next);
     const before = { ...this.fields(this.fromSnapshot(snap)) };
     if (JSON.stringify(before) === JSON.stringify(fields)) return false;

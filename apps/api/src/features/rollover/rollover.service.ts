@@ -594,7 +594,7 @@ export class RolloverService {
         where: { schoolYearId: year.id, semesterId: null },
         select: { studentId: true, outcome: true, learning: true, conduct: true, publishedAt: true, class: { select: { name: true } }, data: true },
       }),
-      this.prisma.assessmentClass.findMany({ where: { status: 'DRAFT', assessment: inYear }, select: { class: { select: { name: true } }, assessment: { select: { code: true } } } }),
+      this.prisma.assessmentClass.findMany({ where: { status: 'DRAFT', assessment: { ...inYear, status: 'ACTIVE' } }, select: { class: { select: { name: true } }, assessment: { select: { code: true } } } }),
       this.prisma.scoreAdjustment.findMany({ where: { status: 'PENDING', assessment: inYear }, select: { class: { select: { name: true } }, assessment: { select: { code: true } } } }),
       this.prisma.timetable.findMany({ where: { status: 'DRAFT', ...inYear }, select: { name: true } }),
       this.prisma.yearRollover.count({ where: { fromYearId: year.id, undoneAt: null } }),

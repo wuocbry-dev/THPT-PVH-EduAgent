@@ -98,11 +98,12 @@ export function GradebookTable({
               {g.columns.map((c) => (
                 <th key={c.assessmentId} className={`${th} text-center`} title={`${c.code} · ${formatDate(c.testDate)}`}>
                   <span className="block">{ASSESSMENT_TYPE_NAMES[c.type]}</span>
-                  <span className="block font-mono text-xs font-normal text-muted">{c.code}</span>
+                  <span className={`block font-mono text-xs font-normal text-muted ${c.cancelled ? "line-through" : ""}`}>{c.code}</span>
                   <span className="block text-xs font-normal text-muted">
-                    {ASSESSMENT_CLASS_STATUS_NAMES[c.status]}
-                    {c.locked ? " · đã khoá" : ""}
+                    {c.cancelled ? <strong className="text-danger">Đã huỷ</strong> : ASSESSMENT_CLASS_STATUS_NAMES[c.status]}
+                    {!c.cancelled && c.locked ? " · đã khoá" : ""}
                   </span>
+                  {c.cancelled && <span className="block text-xs font-normal text-muted">không tính ĐTB{c.cancelReason ? ` · ${c.cancelReason}` : ""}</span>}
                   {c.fromClassName && <span className="block text-xs font-normal text-muted">từ lớp {c.fromClassName}</span>}
                 </th>
               ))}
@@ -121,10 +122,10 @@ export function GradebookTable({
                 {r.cells.map((c, ci) => {
                   const col = g.columns[ci]!;
                   // Điểm nhập ở lớp khác chỉ điều chỉnh được từ sổ điểm của lớp đó.
-                  const clickable = !!onCell && col.locked && c.status !== "EXEMPT" && !col.fromClassName && !c.enteredInClassName;
+                  const clickable = !!onCell && col.locked && !col.cancelled && c.status !== "EXEMPT" && !col.fromClassName && !c.enteredInClassName;
                   const label = cellText(c);
                   return (
-                    <td key={col.assessmentId} className={`${td} text-center`} title={c.note ?? undefined}>
+                    <td key={col.assessmentId} className={`${td} text-center ${col.cancelled ? "text-muted line-through" : ""}`} title={c.note ?? undefined}>
                       {clickable ? (
                         <button
                           type="button"

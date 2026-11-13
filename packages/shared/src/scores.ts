@@ -109,7 +109,25 @@ export interface AssessmentDto {
   createdById: string;
   createdByName: string;
   createdAt: string;
+  // Bước 36: đợt tạo nhầm được huỷ (không tính ĐTB, xếp loại, tiến độ, thống kê; vẫn tra cứu được).
+  status: AssessmentStatus;
+  cancelledAt: string | null;
+  cancelledByName: string | null;
+  cancelReason: string | null;
   classes: AssessmentClassDto[];
+}
+
+export const ASSESSMENT_STATUSES = ['ACTIVE', 'CANCELLED'] as const;
+export type AssessmentStatus = (typeof ASSESSMENT_STATUSES)[number];
+
+// Xem trước khi huỷ đợt (bước 36): số học sinh có điểm, và tác động lên tổng kết đã chốt (tính lại bản chụp).
+export interface AssessmentCancelPreviewDto {
+  published: boolean; // đợt đã công bố ở ít nhất một lớp: chỉ BGH huỷ được, lý do bắt buộc
+  studentsWithScores: number;
+  finalizedStudents: number; // em có bản tổng kết đã chốt bị ảnh hưởng
+  changedResults: number; // em đổi xếp loại học tập hoặc kết quả cuối năm
+  becomeInsufficient: number; // em thành "chưa đủ dữ liệu" (vd. môn nhận xét thiếu số lần đánh giá)
+  publishedResults: number; // em có tổng kết đã công bố sẽ được báo cập nhật
 }
 
 export interface ScoreRowDto {
@@ -359,6 +377,8 @@ export interface GradebookColumnDto {
   deadline: string | null; // hạn có hiệu lực: hạn riêng của đợt, không có thì hạn chung theo học kỳ–loại đợt
   locked: boolean; // quá hạn hoặc học kỳ đã khoá sổ: chỉ sửa qua đề nghị điều chỉnh
   fromClassName: string | null; // đợt của lớp cũ của học sinh chuyển đến (chỉ xem ở lớp này)
+  cancelled: boolean; // bước 36: đợt đã huỷ (gạch ngang, không tính ĐTB)
+  cancelReason: string | null;
 }
 
 export interface GradebookCellDto {

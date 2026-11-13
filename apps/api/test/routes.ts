@@ -178,6 +178,9 @@ export const ROUTES: Record<string, Access> = {
   'POST /scores/assessments': ['score:enter|assessment:manage'], // thường xuyên; giữa kỳ/cuối kỳ cần assessment:manage
   'PATCH /scores/assessments/:id': ['score:enter|assessment:manage'], // người tạo đợt thường xuyên, hoặc assessment:manage
   'DELETE /scores/assessments/:id': ['score:enter|assessment:manage'], // như trên; đã có lịch sử điểm thì không xoá được
+  'GET /scores/assessments/:id/cancel-preview': ['score:enter|assessment:manage'], // bước 36
+  'POST /scores/assessments/:id/cancel': ['score:enter|assessment:manage'], // chưa công bố: người tạo đợt TX hoặc BGH; đã công bố: chỉ BGH
+  'POST /scores/assessments/:id/restore': ['assessment:manage'],
   'GET /scores/assessments/:id/classes/:classId': ['score:enter|score:read:all'], // trong phạm vi phân công, hoặc score:read:all
   'PUT /scores/assessments/:id/classes/:classId': ['score:enter'], // chỉ giáo viên được phân công, trong hạn nhập
   'POST /scores/assessments/:id/classes/:classId/publish': ['score:enter|assessment:manage'], // hoặc assessment:manage

@@ -10,7 +10,8 @@ import {
 import { useState, type FormEvent } from "react";
 import { formatDate, formatDateTime, toIsoDay } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { createAssessment, deleteAssessment, getProgress, getScoreContext, updateAssessment } from "../api/scores-api";
+import { createAssessment, deleteAssessment, getProgress, getScoreContext, listAssessments, updateAssessment } from "../api/scores-api";
+import { CancelAssessmentButton, CancelledBadge, RestoreAssessmentButton } from "./cancel-assessment";
 import { SheetPanel } from "./sheet-panel";
 import { Button, DateInput, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, useConfirm, usePrompt } from "@/shared/ui";
 // Hạn nhập điểm chọn theo ngày: hết ngày đó theo giờ Việt Nam.
@@ -21,6 +22,10 @@ const loadProgress = (key: string) => {
 };
 
 type ProgressAssessment = ScoreProgressDto["assessments"][number];
+
+// Đợt đã huỷ của học kỳ đang xem (bước 36).
+const loadCancelled = (semesterId: string) =>
+  semesterId ? listAssessments({ semesterId }).then((rows) => rows.filter((a) => a.status === "CANCELLED")) : Promise.resolve([]);
 
 // Cổng BGH: tạo đợt giữa kỳ/cuối kỳ dùng chung cho một khối, đặt hạn nhập điểm, xem tiến độ nhập điểm theo lớp,
 // xem bảng điểm (chỉ xem) và đặt miễn kiểm tra. BGH không tự nhập điểm.
@@ -36,12 +41,15 @@ export function PrincipalScores() {
 
   const semester = semesterId ?? ctx.data?.currentSemesterId ?? "";
   const progress = useData(loadProgress, `${semester}:${type}:${grade}`);
+  // Bước 36: đợt đã huỷ không có trong tiến độ; liệt kê riêng để tra cứu và khôi phục.
+  const cancelled = useData(loadCancelled, semester);
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
     try {
       await action();
       progress.reload();
+      cancelled.reload();
     } catch (err) {
       setError(errorText(err));
     }
@@ -133,6 +141,23 @@ export function PrincipalScores() {
         </p>
       )}
 
+      {(cancelled.data?.length ?? 0) > 0 && (
+        <details className="rounded-xl border border-border p-3">
+          <summary className="cursor-pointer text-sm font-medium">Đợt đã huỷ ({cancelled.data!.length}): không tính điểm trung bình, tiến độ</summary>
+          <ul className="mt-2 space-y-2">
+            {cancelled.data!.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-mono line-through">{a.code}</span>
+                <span>{a.subjectName}</span>
+                <CancelledBadge assessment={a} />
+                {a.cancelledByName && <span className="text-muted">bởi {a.cancelledByName}</span>}
+                <RestoreAssessmentButton assessment={a} onDone={() => (progress.reload(), cancelled.reload())} onError={setError} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       <div className="space-y-4">
         {progress.data?.assessments.map((a) => (
           <section key={a.id} className="space-y-2 rounded-xl border border-border p-3" aria-label={a.code}>
@@ -146,6 +171,11 @@ export function PrincipalScores() {
               <Button variant="secondary" size="sm" onClick={() => onDeadline(a)}>
                 Đặt hạn
               </Button>
+              <CancelAssessmentButton
+                assessment={a}
+                onDone={() => (progress.reload(), cancelled.reload())}
+                onError={setError}
+              />
               {a.classes.every((c) => c.entered === 0 && c.status === "DRAFT") && (
                 <Button
                   

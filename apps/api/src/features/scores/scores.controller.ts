@@ -23,12 +23,14 @@ import type { AuthUser } from '../../common/types/auth-user.js';
 import { readLimitedBody } from '../../common/utils/read-limited-body.js';
 import {
   assessmentsQuerySchema,
+  cancelAssessmentSchema,
   createAssessmentSchema,
   exemptionSchema,
   progressQuerySchema,
   saveScoresSchema,
   updateAssessmentSchema,
   type AssessmentsQuery,
+  type CancelAssessmentInput,
   type CreateAssessmentInput,
   type ExemptionInput,
   type ProgressQuery,
@@ -79,6 +81,24 @@ export class ScoresController {
     @Req() req: Request,
   ) {
     return this.scores.update(user, id, body, req.ip);
+  }
+
+  // ── Huỷ / khôi phục đợt thi nhầm (bước 36) ──
+  @Get('assessments/:id/cancel-preview')
+  cancelPreview(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.scores.cancelPreview(user, id);
+  }
+
+  @Post('assessments/:id/cancel')
+  @HttpCode(200)
+  cancel(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(cancelAssessmentSchema)) body: CancelAssessmentInput, @Req() req: Request) {
+    return this.scores.cancel(user, id, body, req.ip);
+  }
+
+  @Post('assessments/:id/restore')
+  @HttpCode(200)
+  restore(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(cancelAssessmentSchema)) body: CancelAssessmentInput, @Req() req: Request) {
+    return this.scores.restore(user, id, body, req.ip);
   }
 
   @Delete('assessments/:id')
