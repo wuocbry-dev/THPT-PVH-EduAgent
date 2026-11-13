@@ -1,5 +1,6 @@
 // Đợt thi/kiểm tra và nhập điểm (bước 18). Điểm là dữ liệu nhạy cảm: ADMIN, AI Agent, Telegram không đọc/ghi điểm.
-import type { EnrollmentStatus } from './academic.js';
+import type { EnrollmentStatus, GradingType } from './academic.js';
+import type { SubjectVerdictDto } from './ranking.js';
 
 // Học sinh không còn học ở lớp đang xem (bước 33): đã nghỉ/chuyển trường, hoặc đã chuyển sang lớp khác.
 // Dòng vẫn hiện (mờ) để giữ lịch sử, nhưng không tính vào sĩ số, tiến độ, thống kê của lớp.
@@ -32,6 +33,31 @@ export const ASSESSMENT_CLASS_STATUS_NAMES: Record<AssessmentClassStatus, string
 export const SCORE_STATUSES = ['GRADED', 'ABSENT', 'EXEMPT'] as const;
 export type ScoreStatus = (typeof SCORE_STATUSES)[number];
 export const SCORE_STATUS_NAMES: Record<ScoreStatus, string> = { GRADED: 'Có điểm', ABSENT: 'Vắng (có lý do)', EXEMPT: 'Miễn' };
+
+// Môn đánh giá bằng nhận xét (bước 34): mỗi lần kiểm tra, đánh giá ghi Đạt/Chưa đạt thay cho điểm số
+// (scores.verdict; scores.value để trống). Excel nhận "Đ"/"CĐ".
+export const SCORE_VERDICTS = ['PASS', 'FAIL'] as const;
+export type ScoreVerdict = (typeof SCORE_VERDICTS)[number];
+export const SCORE_VERDICT_NAMES: Record<ScoreVerdict, string> = { PASS: 'Đạt', FAIL: 'Chưa đạt' };
+export const SCORE_VERDICT_SHORT: Record<ScoreVerdict, string> = { PASS: 'Đ', FAIL: 'CĐ' };
+
+export type ParsedVerdict = { ok: true; value: ScoreVerdict | null } | { ok: false; error: string };
+
+// "Đ", "Đạt", "D", "PASS" → Đạt; "CĐ", "Chưa đạt", "CD", "FAIL" → Chưa đạt; chuỗi rỗng = chưa đánh giá.
+export function parseVerdict(input: string | number | null | undefined): ParsedVerdict {
+  if (input === null || input === undefined) return { ok: true, value: null };
+  const text = String(input)
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replaceAll('Đ', 'D')
+    .replace(/\s+/g, '');
+  if (text === '') return { ok: true, value: null };
+  if (['D', 'DAT', 'PASS'].includes(text)) return { ok: true, value: 'PASS' };
+  if (['CD', 'CHUADAT', 'FAIL'].includes(text)) return { ok: true, value: 'FAIL' };
+  return { ok: false, error: 'Môn đánh giá bằng nhận xét chỉ nhận Đ (Đạt) hoặc CĐ (Chưa đạt)' };
+}
 
 export const SCORE_NOTE_MAX = 200;
 export const SCORE_IMPORT_MAX_ROWS = 200;
@@ -90,6 +116,7 @@ export interface ScoreRowDto {
   studentCode: string;
   fullName: string;
   value: string | null; // "8.5"
+  verdict: ScoreVerdict | null; // môn đánh giá bằng nhận xét
   status: ScoreStatus | null; // null = chưa nhập
   note: string | null;
   updatedAt: string | null;
@@ -100,6 +127,7 @@ export interface ScoreRowDto {
 
 export interface ScoreSheetDto {
   assessment: AssessmentDto;
+  gradingType: GradingType; // COMMENT: lưới chọn Đạt/Chưa đạt
   classId: string;
   className: string;
   status: AssessmentClassStatus;
@@ -116,7 +144,7 @@ export interface ScoreSheetDto {
 
 export interface ScoreEntryInput {
   studentId: string;
-  value: string | number | null; // "8,5" | 8.5 | null (xoá điểm)
+  value: string | number | null; // "8,5" | 8.5 | null (xoá điểm); môn nhận xét: "PASS" | "FAIL" (hoặc "Đ"/"CĐ")
   status?: 'GRADED' | 'ABSENT';
   note?: string | null;
 }
@@ -160,6 +188,7 @@ export interface ScoreTeachingPairDto {
   subjectId: string;
   subjectCode: string;
   subjectName: string;
+  gradingType: GradingType;
   semesterId: string | null; // null = phân công cả năm
 }
 
@@ -169,7 +198,7 @@ export interface ScoreContextDto {
   semesters: { id: string; number: number; name: string; startDate: string; endDate: string }[];
   currentSemesterId: string | null;
   pairs: ScoreTeachingPairDto[]; // rỗng với người không phải giáo viên
-  subjects: { id: string; code: string; name: string }[]; // môn tính điểm (cho BGH tạo đợt chung)
+  subjects: { id: string; code: string; name: string; gradingType: GradingType }[]; // cho BGH tạo đợt chung
   canManage: boolean;
   canReadAll: boolean; // BGH (score:read:all)
   homeroomClasses: { id: string; name: string }[]; // lớp chủ nhiệm của giáo viên trong năm hiện hành (bước 19)
@@ -216,6 +245,7 @@ export const SCORE_FORMULA_NOTE =
 export interface ScoreAverageEntry {
   type: AssessmentType;
   value: number | null;
+  verdict?: ScoreVerdict | null;
   status: ScoreStatus;
 }
 
@@ -316,6 +346,7 @@ export interface GradebookColumnDto {
 
 export interface GradebookCellDto {
   value: string | null;
+  verdict: ScoreVerdict | null;
   status: ScoreStatus | null;
   note: string | null;
   pendingAdjustmentId: string | null;
@@ -327,7 +358,9 @@ export interface GradebookRowDto {
   studentCode: string;
   fullName: string;
   cells: GradebookCellDto[]; // cùng thứ tự với columns
-  average: ScoreAverageDto; // tính từ mọi điểm của học sinh trong môn–học kỳ (cùng hàm với trang điểm của học sinh)
+  // Môn tính điểm: ĐTB tính từ mọi điểm của học sinh trong môn–học kỳ (cùng hàm với trang điểm của học sinh).
+  average: ScoreAverageDto | null;
+  verdict: SubjectVerdictDto | null; // môn đánh giá bằng nhận xét: kết quả học kỳ (subjectVerdict)
   mark: RosterMarkDto | null;
 }
 
@@ -336,6 +369,7 @@ export interface GradebookDto {
   className: string;
   subjectId: string;
   subjectName: string;
+  gradingType: GradingType;
   semesterId: string;
   semesterName: string;
   schoolYearName: string;
@@ -360,8 +394,15 @@ export interface ClassSummaryDto {
   periodName: string;
   view: ScoreView;
   publishedOnly: boolean;
-  subjects: { id: string; code: string; name: string }[];
-  rows: { studentId: string; studentCode: string; fullName: string; averages: (ScoreAverageDto | null)[]; mark: RosterMarkDto | null }[];
+  subjects: { id: string; code: string; name: string; gradingType: GradingType }[];
+  rows: {
+    studentId: string;
+    studentCode: string;
+    fullName: string;
+    averages: (ScoreAverageDto | null)[]; // cùng thứ tự với subjects; null với môn nhận xét
+    verdicts: (SubjectVerdictDto | null)[]; // cùng thứ tự với subjects; chỉ môn nhận xét
+    mark: RosterMarkDto | null;
+  }[];
   formulaNote: string;
 }
 
@@ -373,6 +414,7 @@ export interface StudentScoreEntryDto {
   type: AssessmentType;
   testDate: string;
   value: string | null;
+  verdict: ScoreVerdict | null;
   status: ScoreStatus;
   note: string | null;
   published: boolean;
@@ -382,9 +424,10 @@ export interface StudentSubjectReportDto {
   subjectId: string;
   subjectCode: string;
   subjectName: string;
-  gradingType: 'SCORE' | 'COMMENT';
+  gradingType: GradingType;
   entries: StudentScoreEntryDto[];
   average: ScoreAverageDto | null; // null với môn đánh giá bằng nhận xét
+  verdict: SubjectVerdictDto | null; // chỉ môn đánh giá bằng nhận xét
 }
 
 export interface StudentReportDto {
@@ -395,7 +438,7 @@ export interface StudentReportDto {
   schoolYearName: string | null;
   publishedOnly: boolean;
   semesters: { semesterId: string; semesterName: string; subjects: StudentSubjectReportDto[] }[];
-  year: { subjectId: string; subjectName: string; average: ScoreAverageDto }[];
+  year: { subjectId: string; subjectName: string; gradingType: GradingType; average: ScoreAverageDto | null; verdict: SubjectVerdictDto | null }[];
   formulaNote: string;
 }
 
@@ -483,8 +526,10 @@ export interface ScoreAdjustmentDto {
   studentCode: string;
   studentName: string;
   oldValue: string | null;
+  oldVerdict: ScoreVerdict | null;
   oldStatus: ScoreStatus | null;
   newValue: string | null;
+  newVerdict: ScoreVerdict | null;
   newStatus: ScoreStatus | null; // null = xoá điểm
   newNote: string | null;
   reason: string;

@@ -13,6 +13,7 @@ export * from './portals.js';
 export * from './teaching.js';
 export * from './timetable.js';
 export * from './scores.js';
+export * from './ranking.js';
 export * from './announcements.js';
 export * from './library.js';
 export * from './quiz.js';
