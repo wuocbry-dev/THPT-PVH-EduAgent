@@ -90,6 +90,9 @@ const SAMPLE_SUBJECTS: { code: string; name: string; department: string; score?:
   { code: 'GDDP', name: 'Nội dung giáo dục của địa phương', department: 'Tổ Khoa học xã hội', score: false },
 ];
 
+// Môn lựa chọn MẪU theo GDPT 2018 (cấp THPT): rà soát tổ hợp khi chuyển năm học (bước 35). Nhà trường sửa ở trang Học vụ.
+const SAMPLE_ELECTIVES = new Set(['DIA', 'GDKTPL', 'LI', 'HOA', 'SINH', 'CNGHE', 'TIN']);
+
 // Định mức tiết/tuần MẪU của khối 10 theo GDPT 2018 (chưa theo tổ hợp, chưa đối chiếu kế hoạch giáo dục của nhà trường).
 const SAMPLE_GRADE10_QUOTAS: Record<string, number> = {
   TOAN: 3, VAN: 3, ANH: 3, SU: 2, DIA: 2, GDKTPL: 2, LI: 2, HOA: 2, SINH: 2, TIN: 2, CNGHE: 2, GDTC: 2, GDQPAN: 1, HDTNHN: 3, GDDP: 1,
@@ -216,8 +219,14 @@ async function seedAcademic(users: Map<Role, bigint>) {
         name: s.name,
         departmentId: departments.get(s.department),
         gradingType: s.score === false ? 'COMMENT' : 'SCORE',
+        isElective: SAMPLE_ELECTIVES.has(s.code),
       },
     });
+  }
+  // Bước 35: CSDL có từ trước (môn tạo trước khi có cột is_elective) mà chưa môn nào là môn lựa chọn thì đánh dấu theo mẫu;
+  // đã có môn đánh dấu (nhà trường tự chỉnh ở Học vụ) thì giữ nguyên.
+  if ((await prisma.subject.count({ where: { isElective: true } })) === 0) {
+    await prisma.subject.updateMany({ where: { code: { in: [...SAMPLE_ELECTIVES] } }, data: { isElective: true } });
   }
   for (const r of SAMPLE_ROOMS) {
     await prisma.room.upsert({ where: { name: r.name }, update: {}, create: r });

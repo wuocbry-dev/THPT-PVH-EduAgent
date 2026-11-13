@@ -128,6 +128,9 @@ model User {
   finalizedTermResults TermResult[]        @relation("TermResultFinalizer")
   termResultChanges    TermResultHistory[] @relation("TermResultHistoryChanger")
 
+  adjustmentReopens AdjustmentReopen[] @relation("AdjustmentReopener")
+  rollovers         YearRollover[]     @relation("RolloverActor")
+
   @@map("users")
 }
 
@@ -493,6 +496,8 @@ model SchoolYear {
   periodQuotas        SubjectPeriodQuota[]
   teachingAssignments TeachingAssignment[]
   termResults         TermResult[]
+  rolloversFrom       YearRollover[]       @relation("RolloverFrom")
+  rolloversTo         YearRollover[]       @relation("RolloverTo")
 
   @@map("school_years")
 }
@@ -552,6 +557,8 @@ model Subject {
   name         String      @db.VarChar(100)
   departmentId BigInt?     @map("department_id")
   gradingType  GradingType @default(SCORE) @map("grading_type")
+  // Môn lựa chọn theo GDPT 2018 (Địa lí, Vật lí, Tin học…): dùng khi rà soát học sinh theo tổ hợp lúc chuyển năm học (bước 35).
+  isElective   Boolean     @default(false) @map("is_elective")
 
   department          Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   periodQuotas        SubjectPeriodQuota[]
@@ -608,6 +615,8 @@ model SchoolClass {
   conductRatings ConductRating[]
   conductReopens ConductReopen[]
   termResults    TermResult[]
+
+  adjustmentReopens AdjustmentReopen[]
 
   @@unique([schoolYearId, name])
   @@index([homeroomTeacherId])
@@ -1142,6 +1151,23 @@ model ConductReopen {
   @@map("conduct_reopens")
 }
 
+// Năm học đã kết thúc chỉ đọc (bước 35). BGH mở lại cho một lớp của năm cũ để giáo viên gửi đề nghị điều chỉnh điểm
+// và BGH duyệt trong hạn (1–30 ngày, lý do bắt buộc).
+model AdjustmentReopen {
+  id       BigInt   @id @default(autoincrement())
+  classId  BigInt   @map("class_id")
+  reason   String   @db.VarChar(300)
+  until    DateTime @db.Timestamptz
+  openedBy BigInt   @map("opened_by")
+  openedAt DateTime @default(now()) @map("opened_at") @db.Timestamptz
+
+  class  SchoolClass @relation(fields: [classId], references: [id])
+  opener User        @relation("AdjustmentReopener", fields: [openedBy], references: [id])
+
+  @@index([classId])
+  @@map("adjustment_reopens")
+}
+
 // ───────────────────────────── Tổng kết (bước 34) ─────────────────────────────
 
 enum YearOutcome {
@@ -1574,4 +1600,31 @@ model Backup {
 
   @@index([startedAt])
   @@map("backups")
+}
+
+// ───────────────────────────── Chuyển năm học (bước 35) ─────────────────────────────
+// Một lần chuyển năm học. `created` ghi những gì trình hướng dẫn đã tạo (id lớp, bản ghi trong lớp, định mức, ảnh chụp
+// phân công gợi ý, lớp cũ → lớp mới, học sinh ra trường, tài khoản đã khoá) để hoàn tác trong 24 giờ và để kiểm tra
+// "chưa có dữ liệu mới". Mỗi năm đi chỉ có một lần chuyển chưa hoàn tác (index duy nhất một phần trong migration).
+model YearRollover {
+  id          BigInt    @id @default(autoincrement())
+  fromYearId  BigInt    @map("from_year_id")
+  toYearId    BigInt?   @map("to_year_id")
+  toYearName  String    @map("to_year_name") @db.VarChar(20)
+  performedBy BigInt?   @map("performed_by")
+  performedAt DateTime  @default(now()) @map("performed_at") @db.Timestamptz
+  undoneAt    DateTime? @map("undone_at") @db.Timestamptz
+  undoneBy    BigInt?   @map("undone_by")
+  // Các mục kiểm tra BGH bỏ qua, kèm lý do: [{ key, count, reason }].
+  skips       Json
+  // Số lượng theo nhóm (lên lớp, ở lại, chờ, ra trường, xếp lại khác lớp kế tiếp…).
+  summary     Json
+  created     Json
+
+  fromYear SchoolYear  @relation("RolloverFrom", fields: [fromYearId], references: [id])
+  toYear   SchoolYear? @relation("RolloverTo", fields: [toYearId], references: [id], onDelete: SetNull)
+  actor    User?       @relation("RolloverActor", fields: [performedBy], references: [id], onDelete: SetNull)
+
+  @@index([fromYearId])
+  @@map("year_rollovers")
 }
