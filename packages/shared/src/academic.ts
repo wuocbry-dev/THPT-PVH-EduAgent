@@ -66,6 +66,9 @@ export interface SubjectDto {
   departmentName: string | null;
   gradingType: GradingType;
   isElective: boolean; // môn lựa chọn (bước 35: rà soát tổ hợp khi chuyển năm học)
+  // Bước 40 (gợi ý xếp lịch): mọi tiết cần phòng loại này (một trong các rooms.kind); ưu tiên tiết đôi.
+  roomKind: string | null;
+  prefersDouble: boolean;
 }
 
 export interface RoomDto {

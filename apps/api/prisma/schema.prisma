@@ -98,6 +98,13 @@ model User {
   unavailability      TeacherUnavailability[]
   createdTimetables   Timetable[]             @relation("TimetableCreator")
   publishedTimetables Timetable[]             @relation("TimetablePublisher")
+  // Bước 40: gợi ý xếp lịch, giáo viên nghỉ, dạy thay theo ngày.
+  timetableSuggestions   TimetableSuggestion[]   @relation("SuggestionCreator")
+  absences               TeacherAbsence[]        @relation("AbsenceTeacher")
+  absencesCreated        TeacherAbsence[]        @relation("AbsenceCreator")
+  substitutionsOriginal  TimetableSubstitution[] @relation("SubstitutionOriginal")
+  substitutionsTaken     TimetableSubstitution[] @relation("SubstitutionTeacher")
+  substitutionsCreated   TimetableSubstitution[] @relation("SubstitutionCreator")
 
   createdAssessments   Assessment[]      @relation("AssessmentCreator")
   publishedAssessments AssessmentClass[] @relation("AssessmentPublisher")
@@ -820,6 +827,7 @@ model Semester {
 
   timetables  Timetable[]
   assessments Assessment[]
+  timetableSuggestions TimetableSuggestion[]
 
   scoreDeadlines ScoreDeadline[]
   scoreLock      ScoreLock?
@@ -864,6 +872,9 @@ model Subject {
   gradingType  GradingType @default(SCORE) @map("grading_type")
   // Môn lựa chọn theo GDPT 2018 (Địa lí, Vật lí, Tin học…): dùng khi rà soát học sinh theo tổ hợp lúc chuyển năm học (bước 35).
   isElective   Boolean     @default(false) @map("is_elective")
+  // Bước 40 (gợi ý xếp lịch): mọi tiết của môn cần một phòng loại này (khớp rooms.kind); ưu tiên xếp tiết đôi.
+  roomKind      String?    @map("room_kind") @db.VarChar(50)
+  prefersDouble Boolean    @default(false) @map("prefers_double")
 
   department          Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   periodQuotas        SubjectPeriodQuota[]
@@ -906,6 +917,7 @@ model SchoolClass {
   teachingAssignments TeachingAssignment[]
 
   timetableSlots TimetableSlot[]
+  substitutions  TimetableSubstitution[]
   // Lớp học buổi nào (thời khoá biểu): mặc định cả sáng lẫn chiều.
   sessions       ClassSessions   @default(BOTH)
 
@@ -1080,6 +1092,7 @@ model TeachingAssignment {
   teacher    User        @relation(fields: [teacherId], references: [id])
 
   timetableSlots TimetableSlot[]
+  substitutions  TimetableSubstitution[]
 
   @@index([teacherId])
   @@index([classId])
@@ -1119,6 +1132,8 @@ model Timetable {
   creator   User            @relation("TimetableCreator", fields: [createdBy], references: [id])
   publisher User?           @relation("TimetablePublisher", fields: [publishedBy], references: [id])
   slots     TimetableSlot[]
+  suggestionsFrom   TimetableSuggestion[] @relation("SuggestionBase")
+  suggestionsResult TimetableSuggestion[] @relation("SuggestionResult")
 
   @@index([semesterId, status])
   @@map("timetables")
@@ -1135,6 +1150,8 @@ model TimetableSlot {
   assignmentId BigInt   @map("assignment_id")
   teacherId    BigInt   @map("teacher_id")
   roomId       BigInt?  @map("room_id")
+  // Bước 40: BGH khoá ô; gợi ý xếp lịch giữ nguyên các ô khoá của phiên bản gốc.
+  locked       Boolean  @default(false)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   timetable  Timetable          @relation(fields: [timetableId], references: [id], onDelete: Cascade)
@@ -1179,6 +1196,118 @@ model TeacherUnavailability {
 
   @@unique([teacherId, day, period])
   @@map("teacher_unavailability")
+}
+
+// ───────────────────────────── Gợi ý xếp lịch, dạy thay (bước 40) ─────────────────────────────
+
+enum TimetableSuggestionStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+// Một lần chạy bộ gợi ý xếp lịch (hàng đợi `timetable`, worker_threads). Kết quả là một phiên bản DRAFT mới; không bao giờ
+// đụng bản đã công bố. Mỗi học kỳ chỉ một lần đang chạy (index duy nhất một phần trong migration).
+model TimetableSuggestion {
+  id              BigInt                    @id @default(autoincrement())
+  semesterId      BigInt                    @map("semester_id")
+  baseVersionId   BigInt?                   @map("base_version_id")
+  resultVersionId BigInt?                   @map("result_version_id")
+  name            String                    @db.VarChar(120)
+  params          Json // trọng số, N tiết/môn/ngày, hạt giống, thời gian tối đa
+  status          TimetableSuggestionStatus @default(QUEUED)
+  progress        Int                       @default(0)
+  result          Json? // số tiết đã/chưa xếp, lý do, điểm phạt, cảnh báo
+  error           String?                   @db.VarChar(500)
+  createdBy       BigInt                    @map("created_by")
+  createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+  startedAt       DateTime?                 @map("started_at") @db.Timestamptz
+  finishedAt      DateTime?                 @map("finished_at") @db.Timestamptz
+
+  semester      Semester   @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  baseVersion   Timetable? @relation("SuggestionBase", fields: [baseVersionId], references: [id], onDelete: SetNull)
+  resultVersion Timetable? @relation("SuggestionResult", fields: [resultVersionId], references: [id], onDelete: SetNull)
+  creator       User       @relation("SuggestionCreator", fields: [createdBy], references: [id])
+
+  @@index([semesterId, createdAt])
+  @@map("timetable_suggestions")
+}
+
+enum AbsenceSession {
+  FULL_DAY
+  MORNING
+  AFTERNOON
+}
+
+// Giáo viên nghỉ (tập huấn, ốm…) theo khoảng ngày và buổi. Người đang nghỉ không bao giờ được gợi ý/chọn dạy thay.
+model TeacherAbsence {
+  id          BigInt         @id @default(autoincrement())
+  teacherId   BigInt         @map("teacher_id")
+  fromDate    DateTime       @map("from_date") @db.Date
+  toDate      DateTime       @map("to_date") @db.Date
+  session     AbsenceSession @default(FULL_DAY)
+  reason      String?        @db.VarChar(200)
+  createdBy   BigInt         @map("created_by")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  cancelledAt DateTime?      @map("cancelled_at") @db.Timestamptz
+
+  teacher       User                    @relation("AbsenceTeacher", fields: [teacherId], references: [id], onDelete: Cascade)
+  creator       User                    @relation("AbsenceCreator", fields: [createdBy], references: [id])
+  substitutions TimetableSubstitution[]
+
+  @@index([teacherId, fromDate])
+  @@map("teacher_absences")
+}
+
+enum SubstitutionStatus {
+  ACTIVE
+  CANCELLED
+}
+
+// Dạy thay theo NGÀY: áp lên bản thời khoá biểu đang hiệu lực khi xem lịch ngày, mẫu tuần không đổi. Không đổi
+// teaching_assignments nên không cấp quyền điểm. substitute_teacher_id rỗng = tiết trống (lớp tự học).
+// Duy nhất khi ACTIVE (index một phần trong migration): (ngày, tiết, lớp) và (ngày, tiết, người dạy thay).
+model TimetableSubstitution {
+  id                  BigInt             @id @default(autoincrement())
+  date                DateTime           @db.Date
+  period              Int
+  classId             BigInt             @map("class_id")
+  assignmentId        BigInt             @map("assignment_id")
+  originalTeacherId   BigInt             @map("original_teacher_id")
+  substituteTeacherId BigInt?            @map("substitute_teacher_id")
+  absenceId           BigInt?            @map("absence_id")
+  reason              String?            @db.VarChar(200)
+  status              SubstitutionStatus @default(ACTIVE)
+  createdBy           BigInt             @map("created_by")
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  cancelledBy         BigInt?            @map("cancelled_by")
+  cancelledAt         DateTime?          @map("cancelled_at") @db.Timestamptz
+
+  class      SchoolClass        @relation(fields: [classId], references: [id])
+  assignment TeachingAssignment @relation(fields: [assignmentId], references: [id])
+  original   User               @relation("SubstitutionOriginal", fields: [originalTeacherId], references: [id])
+  substitute User?              @relation("SubstitutionTeacher", fields: [substituteTeacherId], references: [id])
+  creator    User               @relation("SubstitutionCreator", fields: [createdBy], references: [id])
+  absence    TeacherAbsence?    @relation(fields: [absenceId], references: [id], onDelete: SetNull)
+
+  @@index([date, status])
+  @@index([substituteTeacherId, date])
+  @@map("timetable_substitutions")
+}
+
+// Thông báo tiết trống đã gửi cho học sinh của lớp trong một ngày (gom: tối đa một thông báo mỗi loại mỗi lớp mỗi ngày).
+// kind: FREE = báo các tiết trống của ngày; FILLED = tiết trống đã có người dạy bù.
+model TimetableClassNotice {
+  id      BigInt   @id @default(autoincrement())
+  classId BigInt   @map("class_id")
+  date    DateTime @db.Date
+  kind    String   @db.VarChar(10)
+  sentAt  DateTime @default(now()) @map("sent_at") @db.Timestamptz
+
+  @@unique([classId, date, kind])
+  @@map("timetable_class_notices")
 }
 
 // ───────────────────────────── Đợt thi và điểm (bước 18) ─────────────────────────────

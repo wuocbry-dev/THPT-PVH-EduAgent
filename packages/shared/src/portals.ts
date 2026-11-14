@@ -61,6 +61,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'hoc-vu', label: 'Học vụ', permissions: ['academic:manage'] },
       { slug: 'phan-cong', label: 'Phân công giảng dạy', permissions: ['teaching:read'] },
       { slug: 'thoi-khoa-bieu', label: 'Thời khoá biểu', permissions: ['timetable:read'] },
+      { slug: 'day-thay', label: 'Dạy thay', permissions: ['timetable:manage'] },
       { slug: 'diem', label: 'Đợt thi và điểm', permissions: ['score:read:all', 'assessment:manage'] },
       { slug: 'thong-ke-diem', label: 'Xem và thống kê điểm', permissions: ['score:read:all'] },
       { slug: 'khoa-so-diem', label: 'Hạn nhập và khoá sổ', permissions: ['assessment:manage'] },
