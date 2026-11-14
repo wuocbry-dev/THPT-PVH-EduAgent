@@ -33,6 +33,9 @@ import { TeachingModule } from './features/teaching/teaching.module.js';
 import { TelegramModule } from './features/telegram/telegram.module.js';
 import { UsersModule } from './features/users/users.module.js';
 import { DatabaseModule } from './infrastructure/database/database.module.js';
+import { BriefSourcesModule } from './features/brief-sources/brief-sources.module.js';
+import { ProactiveModule } from './features/proactive/proactive.module.js';
+import { RoutinesModule } from './features/routines/routines.module.js';
 import { NotificationsModule } from './features/notifications/notifications.module.js';
 import { QueueModule } from './infrastructure/queue/queue.module.js';
 import { StorageModule } from './infrastructure/storage/storage.module.js';
@@ -81,6 +84,10 @@ import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.
     SchedulerModule,
     // Bước 26: cung cấp ERROR_SINK cho AllExceptionsFilter (nhật ký lỗi 5xx).
     MonitoringModule,
+    // Bước 38: agent chủ động (bản tin sáng, chẩn đoán cảnh báo, tác vụ định kỳ).
+    BriefSourcesModule,
+    RoutinesModule,
+    ProactiveModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: AllExceptionsFilter }],
 })
