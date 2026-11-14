@@ -18,6 +18,8 @@ export const RESULT_FIELDS: Record<PlanStepKind, readonly string[]> = {
   submit_post: ['tieu_de'],
   schedule_post: ['tieu_de'],
   remind_task: [],
+  record_absence: [],
+  create_substitution: [],
 };
 
 export const FIELD_NAMES: Record<string, string> = {

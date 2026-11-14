@@ -8,7 +8,9 @@ import { AGENT_TOOL_MODES, readonlyTools } from './readonly-tools.js';
 // AGENT_TOOL_MODES; tool ghi không bao giờ được xuất hiện ở đây.
 const EXPECTED_READONLY = [
   'check_deadlines',
+  'explain_timetable_gaps',
   'find_audience',
+  'find_substitutes',
   'get_post_draft',
   'get_system_status',
   'get_timetable',

@@ -36,6 +36,8 @@ export const AGENT_TOOL_MODES = {
   get_system_status: 'read',
   summarize_day: 'read',
   get_timetable: 'read',
+  find_substitutes: 'read',
+  explain_timetable_gaps: 'read',
   search_library: 'read',
 } as const satisfies Record<string, 'read' | 'write'>;
 

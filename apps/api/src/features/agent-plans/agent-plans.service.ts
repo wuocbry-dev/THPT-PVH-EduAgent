@@ -19,6 +19,7 @@ import { PostsService } from '../posts/posts.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { createTaskSchema } from '../tasks/dto/tasks.dto.js';
 import { TasksService } from '../tasks/tasks.service.js';
+import { TimetableSubstitutionsService } from '../timetable/timetable-substitutions.service.js';
 import {
   compactPlan,
   oneLine,
@@ -72,6 +73,7 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
     private readonly posts: PostsService,
     private readonly settings: SettingsService,
     private readonly audit: AuditLogService,
+    private readonly substitutions: TimetableSubstitutionsService,
     config: ConfigService<Env, true>,
   ) {
     this.webOrigin = config.get('WEB_ORIGIN', { infer: true }).replace(/\/+$/, '');
@@ -89,7 +91,11 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
   async propose(user: AuthUser, input: { title: string; steps: PlanStep[] }, channel: AuditChannel): Promise<ProposePlanResult> {
     await this.actions.assertSensitiveEnabled();
     const max = await this.maxSteps();
-    if (input.steps.length > max) throw new BadRequestException(`Một kế hoạch tối đa ${max} bước; hãy tách thành nhiều kế hoạch`);
+    // Bước 40: các tiết dạy thay (và lịch nghỉ) chỉ tính vào trần cứng PLAN_MAX_STEPS_LIMIT để sắp được nhiều tiết trong một lần.
+    const others = input.steps.filter((s) => s.kind !== 'create_substitution' && s.kind !== 'record_absence').length;
+    if (others > max || input.steps.length > PLAN_MAX_STEPS_LIMIT) {
+      throw new BadRequestException(`Một kế hoạch tối đa ${max} bước (kế hoạch dạy thay tối đa ${PLAN_MAX_STEPS_LIMIT} bước); hãy tách thành nhiều kế hoạch`);
+    }
 
     const kinds = input.steps.map((s) => s.kind);
     const rejected = new Map<number, string>();
@@ -226,6 +232,21 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
           step.message ? `\n   Lời nhắc: Chào <họ tên>, ${oneLine(step.message, 300)}` : ''
         }`;
       }
+      case 'record_absence': {
+        const name = await this.substitutions.previewAbsence(user, this.absenceInput(step));
+        const session = step.session === 'MORNING' ? 'buổi sáng' : step.session === 'AFTERNOON' ? 'buổi chiều' : 'cả ngày';
+        const range = step.fromDate === step.toDate ? `ngày ${vnDay(step.fromDate)}` : `từ ${vnDay(step.fromDate)} đến ${vnDay(step.toDate)}`;
+        return `Ghi ${name} nghỉ ${session} ${range}${step.reason ? ` (${oneLine(step.reason, 80)})` : ''}`;
+      }
+      case 'create_substitution': {
+        const earlier = all.slice(0, position - 1);
+        const pendingAbsences = earlier.flatMap((s) =>
+          s.kind === 'record_absence' ? [{ teacherId: s.teacherId, fromDate: s.fromDate, toDate: s.toDate, session: s.session }] : [],
+        );
+        const pendingItems = earlier.flatMap((s) => (s.kind === 'create_substitution' ? [this.substitutionItem(s)] : []));
+        const p = await this.substitutions.previewItem(user, this.substitutionItem(step), { pendingAbsences, pendingItems });
+        return `Dạy thay ${p.description}${p.warnings.length ? `\n   Lưu ý: ${p.warnings.join('; ')}` : ''}`;
+      }
     }
   }
 
@@ -233,6 +254,8 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
 
   async run(user: AuthUser, actionId: bigint, meta: Meta): Promise<{ status: 'DONE' | 'FAILED'; message: string }> {
     const steps = await this.prisma.agentActionStep.findMany({ where: { actionId }, orderBy: { position: 'asc' } });
+    // Bước 40: tiết trống của các bước dạy thay báo học sinh MỘT lần sau cùng (gom theo lớp–ngày).
+    const freeRows: Awaited<ReturnType<TimetableSubstitutionsService['create']>> = [];
     const selection = planSelection(steps.map((s) => ({ position: s.position, selected: s.selected, deps: refSteps(s.data) })));
     const results = new Map<number, Record<string, string>>();
     const summary: { position: number; status: 'DONE' | 'FAILED' | 'SKIPPED' | 'NOT_RUN'; message: string; link?: string | null }[] = [];
@@ -249,7 +272,7 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
       }
       try {
         const step = planStepSchema.parse(substitute(s.data, results, ['content']));
-        const out = await this.execute(user, step, meta);
+        const out = await this.execute(user, step, meta, freeRows);
         results.set(s.position, out.fields);
         await this.prisma.agentActionStep.update({ where: { id: s.id }, data: { status: 'DONE', result: { message: out.message, link: out.link } } });
         summary.push({ position: s.position, status: 'DONE', message: out.message, link: out.link });
@@ -260,10 +283,11 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
         summary.push({ position: s.position, status: 'FAILED', message: `${label}: ${reason}` });
       }
     }
+    if (freeRows.length > 0) await this.substitutions.notifyFreeLater(freeRows).catch(() => undefined);
     return { status: planStatus(summary), message: planSummary(summary) };
   }
 
-  private async execute(user: AuthUser, step: PlanStep, meta: Meta): Promise<StepResult> {
+  private async execute(user: AuthUser, step: PlanStep, meta: Meta, freeRows: unknown[] = []): Promise<StepResult> {
     const opts = { channel: meta.channel, ip: meta.ip };
     switch (step.kind) {
       case 'create_event': {
@@ -317,7 +341,29 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
         const r = await this.tasks.remind(user, step.taskId, opts, { message: step.message });
         return { message: `Đã nhắc ${r.reminded} người chưa xong việc`, link: this.sectionUrl(user, 'cong-viec'), fields: {} };
       }
+      case 'record_absence': {
+        const a = await this.substitutions.createAbsence(user, this.absenceInput(step), opts);
+        return { message: `Đã ghi ${a.teacherName} nghỉ (${vnDay(a.fromDate)}–${vnDay(a.toDate)})`, link: this.sectionUrl(user, 'day-thay'), fields: {} };
+      }
+      case 'create_substitution': {
+        // BGH đã thấy cảnh báo "đã khai bận" trên thẻ kế hoạch nên bấm Thực hiện là xác nhận.
+        const [row] = await this.substitutions.create(user, { items: [this.substitutionItem(step)], confirmUnavailable: true }, { ...opts, deferStudentNotices: true });
+        if (!row!.substituteTeacherId) freeRows.push(row);
+        return {
+          message: `Đã ghi ${vnDay(row!.date)} tiết ${row!.period} lớp ${row!.className}: ${row!.substituteTeacherName ? `${row!.substituteTeacherName} dạy thay` : 'tiết trống'}`,
+          link: this.sectionUrl(user, 'day-thay'),
+          fields: {},
+        };
+      }
     }
+  }
+
+  private absenceInput(step: StepOf<'record_absence'>) {
+    return { teacherId: step.teacherId, fromDate: step.fromDate, toDate: step.toDate, session: step.session, reason: step.reason ?? null };
+  }
+
+  private substitutionItem(step: StepOf<'create_substitution'>) {
+    return { date: step.date, period: step.period, classId: step.classId, substituteTeacherId: step.substituteTeacherId, reason: step.reason ?? null };
   }
 
   // ───────────── Chuyển dữ liệu bước → input của service ─────────────
@@ -349,4 +395,4 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
   }
 }
 
-
+const vnDay = (d: string) => d.split('-').reverse().join('/');

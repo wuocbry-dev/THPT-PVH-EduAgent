@@ -1,4 +1,4 @@
-import { AUDIENCES, PLAN_MAX_STEPS_LIMIT, TASK_GROUPS, TASK_PRIORITIES, TASK_REMIND_MESSAGE_MAX, type PlanStepKind } from '@pvh/shared';
+import { ABSENCE_SESSIONS, AUDIENCES, PLAN_MAX_STEPS_LIMIT, TASK_GROUPS, TASK_PRIORITIES, TASK_REMIND_MESSAGE_MAX, type PlanStepKind } from '@pvh/shared';
 import { z } from 'zod';
 import { newPostToolSchema } from '../posts/dto/create-post.dto.js';
 
@@ -59,6 +59,23 @@ export const PLAN_STEP_SCHEMAS = {
       .optional()
       .describe(`Một đoạn nhắc lịch sự (≤ ${TASK_REMIND_MESSAGE_MAX} ký tự) theo tên việc và hạn; hệ thống tự thêm "Chào <họ tên>," cho từng người. Không nêu tên người khác`),
   }),
+  // Bước 40: giáo viên nghỉ (luôn ghi TRƯỚC các tiết dạy thay của người đó) và dạy thay một tiết theo ngày.
+  record_absence: z.object({
+    kind: z.literal('record_absence'),
+    teacherId: id.describe('id giáo viên nghỉ (list_assignees)'),
+    fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD'),
+    toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD'),
+    session: z.enum(ABSENCE_SESSIONS).default('FULL_DAY'),
+    reason: z.string().trim().max(200).optional(),
+  }),
+  create_substitution: z.object({
+    kind: z.literal('create_substitution'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD'),
+    period: z.number().int().min(1).max(10),
+    classId: id.describe('classId từ find_substitutes'),
+    substituteTeacherId: id.nullable().describe('teacherId người dạy thay (find_substitutes); null = để tiết trống, lớp tự học'),
+    reason: z.string().trim().max(200).optional(),
+  }),
 } satisfies Record<PlanStepKind, z.ZodObject>;
 
 export const planStepSchema = z.discriminatedUnion('kind', [
@@ -69,6 +86,8 @@ export const planStepSchema = z.discriminatedUnion('kind', [
   PLAN_STEP_SCHEMAS.submit_post,
   PLAN_STEP_SCHEMAS.schedule_post,
   PLAN_STEP_SCHEMAS.remind_task,
+  PLAN_STEP_SCHEMAS.record_absence,
+  PLAN_STEP_SCHEMAS.create_substitution,
 ]);
 export type PlanStep = z.infer<typeof planStepSchema>;
 export type StepOf<K extends PlanStepKind> = Extract<PlanStep, { kind: K }>;
