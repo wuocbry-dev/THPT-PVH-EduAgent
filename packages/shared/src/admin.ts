@@ -74,6 +74,13 @@ export const SETTING_KEYS = [
   'scores.ranking',
   'academic.graduate_lock_days',
   'academic.elective_review_below',
+  'retention.audit_days',
+  'retention.audit_sensitive_days',
+  'retention.notifications_read_days',
+  'retention.announcement_reads_days',
+  'retention.library_views_days',
+  'retention.quiz_attempts_days',
+  'retention.agent_actions_days',
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
@@ -298,6 +305,57 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     optional: false,
     input: 'text',
   },
+  // Bước 37 – lưu giữ dữ liệu: job hằng đêm xoá theo lô dữ liệu cũ hơn số ngày cấu hình. Không bao giờ xoá điểm, lịch sử
+  // điểm, tổng kết, xếp lớp, chuyển lớp.
+  'retention.audit_days': {
+    label: 'Nhật ký hoạt động thường (ngày)',
+    description: 'Xoá nhật ký hoạt động (trừ nhóm điểm, phân quyền, tài khoản) cũ hơn số ngày này. Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
+    defaultValue: '730',
+    optional: false,
+    input: 'number',
+  },
+  'retention.audit_sensitive_days': {
+    label: 'Nhật ký về điểm, phân quyền, tài khoản (ngày)',
+    description: 'Nhật ký các thao tác điểm, đợt thi, rèn luyện, tổng kết, vai trò, tài khoản, đăng nhập được giữ lâu hơn. Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
+    defaultValue: '1825',
+    optional: false,
+    input: 'number',
+  },
+  'retention.notifications_read_days': {
+    label: 'Thông báo hệ thống đã đọc (ngày)',
+    description: 'Xoá thông báo hệ thống (nhắc việc, có bài mới…) đã đọc quá số ngày này; thông báo chưa đọc không bị xoá. Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
+    defaultValue: '365',
+    optional: false,
+    input: 'number',
+  },
+  'retention.announcement_reads_days': {
+    label: 'Dấu "đã đọc" của thông báo đã hết hạn (ngày)',
+    description: 'Xoá dấu đã đọc của thông báo hết hạn hiển thị quá số ngày này. Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
+    defaultValue: '180',
+    optional: false,
+    input: 'number',
+  },
+  'retention.library_views_days': {
+    label: 'Lượt đọc thư viện theo ngày (ngày)',
+    description: 'Xoá số lượt đọc chi tiết theo ngày cũ hơn số ngày này; tổng lượt đọc của từng tài liệu vẫn giữ. Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
+    defaultValue: '365',
+    optional: false,
+    input: 'number',
+  },
+  'retention.quiz_attempts_days': {
+    label: 'Lượt làm trắc nghiệm của bài đã ẩn (ngày)',
+    description: 'Xoá lượt làm của bộ trắc nghiệm đã ẩn, bắt đầu cũ hơn số ngày này (không bao giờ đụng điểm học tập). Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
+    defaultValue: '730',
+    optional: false,
+    input: 'number',
+  },
+  'retention.agent_actions_days': {
+    label: 'Yêu cầu xác nhận của Trợ lý AI (ngày)',
+    description: 'Xoá yêu cầu xác nhận hai bước của Trợ lý AI (đã xong, huỷ, hết hạn) cũ hơn số ngày này. Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
+    defaultValue: '180',
+    optional: false,
+    input: 'number',
+  },
 };
 
 // GET /api/settings
@@ -341,4 +399,27 @@ export interface DashboardDto {
     database: 'ok' | 'down';
     queue: QueueStatusDto;
   };
+}
+
+// Bước 37 – lưu giữ dữ liệu.
+export const RETENTION_NOTE =
+  'Thời hạn lưu giữ là mặc định của hệ thống: cần đối chiếu với quy định lưu trữ hồ sơ của nhà trường và cơ quan quản lý. Điểm, lịch sử điểm, kết quả tổng kết, xếp lớp và chuyển lớp không bao giờ bị xoá tự động.';
+export const RETENTION_MIN_DAYS = 30;
+export const RETENTION_MAX_DAYS = 3650;
+// Xuất nhật ký ra CSV: tối đa một năm mỗi lần, số lần mỗi giờ.
+export const AUDIT_EXPORT_MAX_DAYS = 366;
+export const AUDIT_EXPORTS_PER_HOUR = 5;
+export const AUDIT_EXPORT_MAX_ROWS = 200_000;
+
+export interface RetentionPurgeResult {
+  // Số dòng đã xoá theo từng loại dữ liệu.
+  deleted: Record<string, number>;
+  total: number;
+}
+
+// GET /monitoring/tables: các bảng lớn nhất trong CSDL (byte gồm cả index).
+export interface TableSizeDto {
+  table: string;
+  bytes: number;
+  rows: number; // ước lượng (pg_class.reltuples)
 }

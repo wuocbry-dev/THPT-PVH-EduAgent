@@ -1,0 +1,84 @@
+import type { SettingKey } from '@pvh/shared';
+
+// Bước 37 – lưu giữ dữ liệu. Danh sách ĐÓNG các bảng job hằng đêm được xoá (mỗi mục một câu lệnh cố định trong
+// retention.service.ts) và các bảng không bao giờ bị xoá tự động. Unit test khẳng định hai danh sách không giao nhau.
+
+export type PurgeKind =
+  | 'audit_logs'
+  | 'audit_logs_sensitive'
+  | 'notifications'
+  | 'announcement_reads'
+  | 'library_views'
+  | 'quiz_attempts'
+  | 'agent_actions';
+
+export interface PurgeSpec {
+  kind: PurgeKind;
+  table: string; // bảng bị xoá dòng
+  setting: SettingKey; // số ngày giữ
+  label: string;
+}
+
+export const PURGE_SPECS: readonly PurgeSpec[] = [
+  { kind: 'audit_logs', table: 'audit_logs', setting: 'retention.audit_days', label: 'Nhật ký hoạt động thường' },
+  { kind: 'audit_logs_sensitive', table: 'audit_logs', setting: 'retention.audit_sensitive_days', label: 'Nhật ký điểm, phân quyền, tài khoản' },
+  { kind: 'notifications', table: 'notifications', setting: 'retention.notifications_read_days', label: 'Thông báo hệ thống đã đọc' },
+  { kind: 'announcement_reads', table: 'announcement_reads', setting: 'retention.announcement_reads_days', label: 'Dấu đã đọc của thông báo hết hạn' },
+  { kind: 'library_views', table: 'library_views', setting: 'retention.library_views_days', label: 'Lượt đọc thư viện theo ngày' },
+  { kind: 'quiz_attempts', table: 'quiz_attempts', setting: 'retention.quiz_attempts_days', label: 'Lượt làm trắc nghiệm của bài đã ẩn' },
+  { kind: 'agent_actions', table: 'agent_actions', setting: 'retention.agent_actions_days', label: 'Yêu cầu xác nhận của Trợ lý AI' },
+];
+
+// Bảng KHÔNG BAO GIỜ bị job lưu giữ xoá: điểm và lịch sử điểm, tổng kết, rèn luyện, xếp lớp, chuyển lớp, lịch sử sửa bài
+// và thông báo, chuyển năm học, sao lưu.
+export const PROTECTED_TABLES = [
+  'scores',
+  'score_history',
+  'term_results',
+  'term_result_history',
+  'conduct_ratings',
+  'conduct_history',
+  'class_enrollments',
+  'class_transfers',
+  'post_revisions',
+  'announcement_revisions',
+  'year_rollovers',
+  'backups',
+] as const;
+
+// Bảng con bị xoá dây chuyền theo bảng được xoá (khoá ngoại ON DELETE CASCADE): quiz_attempts → quiz_answers.
+export const CASCADED_TABLES: Record<string, readonly string[]> = { quiz_attempts: ['quiz_answers'] };
+
+// Nhật ký giữ lâu hơn: thao tác về điểm, đợt thi, rèn luyện, tổng kết, chuyển năm, vai trò/quyền, tài khoản, đăng nhập,
+// danh sách/mã kích hoạt. So khớp theo tiền tố của `action`.
+export const SENSITIVE_AUDIT_PREFIXES = [
+  'score.',
+  'scores.',
+  'assessment.',
+  'adjustment.',
+  'conduct.',
+  'term.',
+  'rollover.',
+  'role.',
+  'user.',
+  'auth.',
+  'roster.',
+  'activation.',
+] as const;
+
+export const isSensitiveAudit = (action: string): boolean => SENSITIVE_AUDIT_PREFIXES.some((p) => action.startsWith(p));
+
+// Mẫu LIKE tương ứng (dấu gạch dưới trong tiền tố được thoát để khớp đúng chữ).
+export const sensitiveLikePatterns = (): string[] => SENSITIVE_AUDIT_PREFIXES.map((p) => `${p.replace(/_/g, '\\_')}%`);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Mốc xoá: dữ liệu cũ hơn `days` ngày tính tới `now`. Số ngày sai (thiếu, quá nhỏ) thì dùng mặc định, không bao giờ < 30.
+export function cutoffOf(now: Date, days: number, fallback: number): Date {
+  const safe = Number.isInteger(days) && days >= 30 ? days : fallback;
+  return new Date(now.getTime() - safe * DAY_MS);
+}
+
+export const PURGE_BATCH = 5000;
+// Mỗi loại tối đa ngần này lô mỗi đêm (5.000 × 200 = 1 triệu dòng), còn lại để đêm sau: không giữ khoá bảng lâu.
+export const PURGE_MAX_BATCHES = 200;

@@ -38,6 +38,12 @@ export class MonitoringController {
     return this.monitoring.overview(user);
   }
 
+  // Bước 37: dung lượng các bảng lớn nhất.
+  @Get('tables')
+  tables(@CurrentUser() user: AuthUser) {
+    return this.monitoring.tables(user);
+  }
+
   @Post('check-now')
   @HttpCode(200)
   checkNow(@CurrentUser() user: AuthUser, @Req() req: Request) {

@@ -21,3 +21,13 @@ export const listAuditLogsQuerySchema = z
     path: ['to'],
   });
 export type ListAuditLogsQuery = z.infer<typeof listAuditLogsQuerySchema>;
+
+// Bước 37: xuất nhật ký ra CSV (cần nhập lại mật khẩu).
+export const exportAuditLogsSchema = z
+  .object({
+    from: isoDate,
+    to: isoDate,
+    password: z.string().min(1, 'Chưa nhập mật khẩu').max(200),
+  })
+  .refine((v) => v.to > v.from, { message: 'Ngày kết thúc phải sau ngày bắt đầu', path: ['to'] });
+export type ExportAuditLogsInput = z.infer<typeof exportAuditLogsSchema>;

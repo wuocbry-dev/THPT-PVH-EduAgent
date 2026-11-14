@@ -11,6 +11,7 @@ import {
   type HealthSnapshotDto,
   type HealthStatus,
   type MonitoringOverviewDto,
+  type TableSizeDto,
   type MonitorService,
   type SecurityOverviewDto,
   type StorageUsageDto,
@@ -163,6 +164,19 @@ export class MonitoringService {
   }
 
   // ───────────── Số liệu cho trang /admin ─────────────
+
+  // Bước 37: các bảng lớn nhất (byte gồm cả index và TOAST, số dòng ước lượng) để theo dõi chính sách lưu giữ dữ liệu.
+  async tables(actor: AuthUser, limit = 12): Promise<TableSizeDto[]> {
+    assertPermission(actor, 'system:read');
+    const rows = await this.prisma.$queryRaw<{ table: string; bytes: bigint; rows: number }[]>`
+      SELECT c.relname AS "table", pg_total_relation_size(c.oid) AS "bytes", GREATEST(c.reltuples, 0)::float8 AS "rows"
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind = 'r' AND n.nspname = current_schema() AND c.relname <> '_prisma_migrations'
+      ORDER BY pg_total_relation_size(c.oid) DESC
+      LIMIT ${limit}`;
+    return rows.map((r) => ({ table: r.table, bytes: Number(r.bytes), rows: Math.round(Number(r.rows)) }));
+  }
+
 
   async overview(actor: AuthUser): Promise<MonitoringOverviewDto> {
     assertPermission(actor, 'system:read');

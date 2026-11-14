@@ -7,6 +7,7 @@ import { PostsModule } from '../posts/posts.module.js';
 import { PrivateFilesModule } from '../private-files/private-files.module.js';
 import { QuizzesModule } from '../quizzes/quizzes.module.js';
 import { AnnouncementsModule } from '../announcements/announcements.module.js';
+import { RetentionModule } from '../retention/retention.module.js';
 import { RolloverModule } from '../rollover/rollover.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
@@ -28,8 +29,9 @@ import { SchedulerService } from './scheduler.service.js';
 // Kết quả ghi vào notifications (bot Telegram gửi cho người đã liên kết) và audit_logs (channel = scheduler).
 // - hàng đợi monitoring, job backup (bước 32)  sao lưu CSDL mỗi đêm theo backup.time (BACKUP_ENABLED)
 // - hàng đợi monitoring, job graduate-lock (bước 35)  khoá tài khoản học sinh ra trường quá N ngày, 03:30 mỗi ngày
+// - hàng đợi monitoring, job retention (bước 37)  dọn dữ liệu cũ theo retention.*, 02:45 mỗi đêm
 @Module({
-  imports: [PostsModule, PrivateFilesModule, QuizzesModule, AnnouncementsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule],
+  imports: [PostsModule, PrivateFilesModule, QuizzesModule, AnnouncementsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule, RetentionModule],
   providers: [
     PublishPostProcessor,
     DeadlineReminderProcessor,

@@ -1,4 +1,4 @@
-import { SETTING_KEYS, type SettingKey } from '@pvh/shared';
+import { RETENTION_MAX_DAYS, RETENTION_MIN_DAYS, SETTING_KEYS, type SettingKey } from '@pvh/shared';
 import { z } from 'zod';
 import { formulaSchema } from '../../scores/score-formula.js';
 import { rankingRulesSchema } from '../../term-results/ranking-rules.js';
@@ -93,6 +93,34 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .string()
     .regex(/^\d{1,2}([.,]\d{1,2})?$/, 'Phải là số từ 0 đến 10, vd. 5 hoặc 5.5')
     .refine((v) => Number(v.replace(',', '.')) <= 10, 'Phải từ 0 đến 10'),
+  'retention.audit_days': z
+    .string()
+    .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
+    .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
+  'retention.audit_sensitive_days': z
+    .string()
+    .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
+    .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
+  'retention.notifications_read_days': z
+    .string()
+    .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
+    .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
+  'retention.announcement_reads_days': z
+    .string()
+    .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
+    .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
+  'retention.library_views_days': z
+    .string()
+    .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
+    .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
+  'retention.quiz_attempts_days': z
+    .string()
+    .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
+    .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
+  'retention.agent_actions_days': z
+    .string()
+    .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
+    .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
 };
 
 // Chỉ nhận các khóa trong danh sách cho phép: khóa lạ (kể cả tên giống bí mật như

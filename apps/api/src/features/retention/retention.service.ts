@@ -1,0 +1,101 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { SETTING_META, type RetentionPurgeResult } from '@pvh/shared';
+import { describeError } from '../../common/logging/log-format.js';
+import { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { cutoffOf, PURGE_BATCH, PURGE_MAX_BATCHES, PURGE_SPECS, sensitiveLikePatterns, type PurgeKind } from './retention-rules.js';
+
+// Bước 37 – job hằng đêm xoá dữ liệu cũ theo cấu hình `retention.*`. Xoá theo lô PURGE_BATCH dòng (mỗi câu lệnh ngắn, không
+// khoá bảng lâu), mỗi loại tối đa PURGE_MAX_BATCHES lô mỗi đêm. Chỉ có các câu lệnh cố định dưới đây, mỗi câu cho đúng một
+// bảng trong PURGE_SPECS; không bao giờ xoá điểm, lịch sử điểm, tổng kết, xếp lớp, chuyển lớp (PROTECTED_TABLES, có unit
+// test). Ghi số dòng đã xoá vào audit `retention.purge`.
+@Injectable()
+export class RetentionService {
+  private readonly logger = new Logger(RetentionService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+    private readonly audit: AuditLogService,
+  ) {}
+
+  async run(now = new Date()): Promise<RetentionPurgeResult> {
+    const deleted: Record<string, number> = {};
+    for (const spec of PURGE_SPECS) {
+      const fallback = Number(SETTING_META[spec.setting].defaultValue);
+      const days = Number(await this.settings.effective(spec.setting));
+      const cutoff = cutoffOf(now, days, fallback);
+      let count = 0;
+      try {
+        for (let i = 0; i < PURGE_MAX_BATCHES; i++) {
+          const n = await this.purgeBatch(spec.kind, cutoff);
+          count += n;
+          if (n < PURGE_BATCH) break;
+        }
+      } catch (err) {
+        // Một loại lỗi không chặn các loại còn lại; đêm sau làm tiếp.
+        this.logger.error(`Không dọn được ${spec.label}: ${describeError(err)}`);
+      }
+      deleted[spec.kind] = count;
+    }
+    const total = Object.values(deleted).reduce((s, n) => s + n, 0);
+    await this.audit.record({
+      userId: null,
+      channel: 'scheduler',
+      action: 'retention.purge',
+      params: { ...deleted, total },
+      ok: true,
+    });
+    return { deleted, total };
+  }
+
+  // Một lô của một loại. Mỗi nhánh là một câu lệnh cố định (tham số chỉ là mốc thời gian, kích thước lô, mẫu tiền tố).
+  private purgeBatch(kind: PurgeKind, cutoff: Date): Promise<number> {
+    const limit = PURGE_BATCH;
+    const sensitive = sensitiveLikePatterns();
+    switch (kind) {
+      case 'audit_logs':
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "audit_logs" WHERE "id" IN (
+            SELECT "id" FROM "audit_logs"
+            WHERE "created_at" < ${cutoff} AND NOT ("action" LIKE ANY (${sensitive}::text[]))
+            LIMIT ${limit})`);
+      case 'audit_logs_sensitive':
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "audit_logs" WHERE "id" IN (
+            SELECT "id" FROM "audit_logs"
+            WHERE "created_at" < ${cutoff} AND "action" LIKE ANY (${sensitive}::text[])
+            LIMIT ${limit})`);
+      case 'notifications':
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "notifications" WHERE "id" IN (
+            SELECT "id" FROM "notifications" WHERE "read_at" IS NOT NULL AND "read_at" < ${cutoff} LIMIT ${limit})`);
+      case 'announcement_reads':
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "announcement_reads" r USING (
+            SELECT r2."announcement_id", r2."user_id" FROM "announcement_reads" r2
+            JOIN "announcements" a ON a."id" = r2."announcement_id"
+            WHERE a."expires_at" IS NOT NULL AND a."expires_at" < ${cutoff}
+            LIMIT ${limit}) x
+          WHERE r."announcement_id" = x."announcement_id" AND r."user_id" = x."user_id"`);
+      case 'library_views':
+        // Tổng lượt đọc của từng tài liệu nằm ở library_items.view_count nên vẫn giữ.
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "library_views" v USING (
+            SELECT "item_id", "day" FROM "library_views" WHERE "day" < ${cutoff}::date LIMIT ${limit}) x
+          WHERE v."item_id" = x."item_id" AND v."day" = x."day"`);
+      case 'quiz_attempts':
+        // Chỉ bài đã ẩn (ARCHIVED); câu trả lời (quiz_answers) xoá dây chuyền. Không đụng bảng điểm học tập.
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "quiz_attempts" WHERE "id" IN (
+            SELECT qa."id" FROM "quiz_attempts" qa JOIN "quizzes" q ON q."id" = qa."quiz_id"
+            WHERE q."status" = 'ARCHIVED' AND qa."started_at" < ${cutoff} LIMIT ${limit})`);
+      case 'agent_actions':
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "agent_actions" WHERE "id" IN (
+            SELECT "id" FROM "agent_actions" WHERE "created_at" < ${cutoff} AND "status" <> 'PENDING' LIMIT ${limit})`);
+    }
+  }
+}

@@ -58,6 +58,7 @@ export const ROUTES: Record<string, Access> = {
 
   'GET /audit-logs': ['system:read'],
   'GET /audit-logs/filters': ['system:read'],
+  'POST /audit-logs/export': ['setting:manage'], // bước 37: CSV, nhập lại mật khẩu, tối đa 1 năm, giới hạn tần suất
 
   'GET /categories': 'public',
   'POST /categories': ['post:approve'],
@@ -332,6 +333,7 @@ export const ROUTES: Record<string, Access> = {
 
   // Trung tâm giám sát (bước 26): xem system:read; thao tác hệ thống setting:manage; gỡ chặn user:manage.
   'GET /monitoring/overview': ['system:read'],
+  'GET /monitoring/tables': ['system:read'], // bước 37: dung lượng các bảng lớn nhất
   'GET /monitoring/agent': ['system:read'], // bước 27: thống kê AI Agent, chỉ số lượng và tên tool
   'POST /monitoring/check-now': ['setting:manage'], // 6 lượt/phút mỗi người
   'GET /monitoring/alerts': ['system:read'],

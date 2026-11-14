@@ -19,6 +19,9 @@ import {
   JOB_HEALTH_CHECK,
   JOB_BACKUP,
   JOB_GRADUATE_LOCK,
+  JOB_RETENTION,
+  RETENTION_CRON,
+  SCHEDULER_RETENTION,
   GRADUATE_LOCK_CRON,
   SCHEDULER_GRADUATE_LOCK,
   JOB_MONITOR_CLEANUP,
@@ -49,6 +52,7 @@ import { PostsService } from '../posts/posts.service.js';
 import { PrivateFilesService } from '../private-files/private-files.service.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
 import { AnnouncementsService } from '../announcements/announcements.service.js';
+import { RetentionService } from '../retention/retention.service.js';
 import { RolloverService } from '../rollover/rollover.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
@@ -77,6 +81,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly monitoring: MonitoringService,
     private readonly backups: BackupService,
     private readonly rollover: RolloverService,
+    private readonly retention: RetentionService,
     private readonly systemErrors: SystemErrorsService,
   ) {}
 
@@ -163,6 +168,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       if (job.name === JOB_MONITOR_CLEANUP) return this.monitoring.cleanup();
       if (job.name === JOB_BACKUP) return this.backups.runScheduled();
       if (job.name === JOB_GRADUATE_LOCK) return this.rollover.lockGraduates();
+      if (job.name === JOB_RETENTION) return this.retention.run();
       return this.monitoring.runHealthCheck();
     });
   }
@@ -200,6 +206,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       await this.queue.scheduleBackup(await this.settings.effective('backup.time'), this.backups.enabled);
       // Bước 35: khoá tài khoản học sinh ra trường sau `academic.graduate_lock_days` ngày.
       await monitor?.upsertJobScheduler(SCHEDULER_GRADUATE_LOCK, { pattern: GRADUATE_LOCK_CRON, tz: TIME_ZONE }, { name: JOB_GRADUATE_LOCK, opts: jobOpts });
+      // Bước 37: dọn dữ liệu cũ theo retention.* (không bao giờ đụng bảng điểm).
+      await monitor?.upsertJobScheduler(SCHEDULER_RETENTION, { pattern: RETENTION_CRON, tz: TIME_ZONE }, { name: JOB_RETENTION, opts: jobOpts });
       // Bước 26: tắt bằng MONITORING_ENABLED=false (e2e) thì gỡ lịch cũ nếu có.
       if (this.monitoring.enabled) {
         await monitor?.upsertJobScheduler(SCHEDULER_HEALTH_CHECK, { every: MONITOR_INTERVAL_SEC * 1000 }, { name: JOB_HEALTH_CHECK, opts: jobOpts });
