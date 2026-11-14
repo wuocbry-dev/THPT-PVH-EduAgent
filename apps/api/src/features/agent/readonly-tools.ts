@@ -1,0 +1,44 @@
+import type { AgentTool } from './agent-tool.js';
+
+// Bước 38 – chế độ CHỈ ĐỌC (tác vụ định kỳ): tool được dùng phải vừa nằm trong danh sách viết tay dưới đây, vừa có
+// `readOnlyHint`. Gắn nhầm cờ cho một tool ghi không làm nó lọt vào routine; tool mới chưa khai báo ở AGENT_TOOL_MODES
+// thì bị loại (và unit test `readonly-tools.spec.ts` đỏ cho tới khi khai báo).
+export const AGENT_TOOL_MODES = {
+  // Bài viết
+  list_posts: 'read',
+  list_categories: 'read',
+  get_post_draft: 'read',
+  create_post_draft: 'write',
+  create_post_with_media: 'write',
+  update_post_draft: 'write',
+  submit_post_for_review: 'write',
+  create_announcement: 'write',
+  // Xác nhận 2 bước
+  approve_post: 'write',
+  schedule_post: 'write',
+  reschedule_post: 'write',
+  unpublish_post: 'write',
+  create_and_publish_post: 'write',
+  create_routine: 'write',
+  // Công việc
+  check_deadlines: 'read',
+  list_assignees: 'read',
+  list_assignee_groups: 'read',
+  update_task_status: 'write',
+  create_task: 'write',
+  // Hệ thống, thời khoá biểu, thư viện
+  get_system_status: 'read',
+  summarize_day: 'read',
+  get_timetable: 'read',
+  search_library: 'read',
+} as const satisfies Record<string, 'read' | 'write'>;
+
+export type AgentToolName = keyof typeof AGENT_TOOL_MODES;
+
+export const READONLY_TOOL_NAMES: readonly string[] = Object.entries(AGENT_TOOL_MODES)
+  .filter(([, mode]) => mode === 'read')
+  .map(([name]) => name);
+
+export function readonlyTools(tools: AgentTool[]): AgentTool[] {
+  return tools.filter((t) => READONLY_TOOL_NAMES.includes(t.name) && t.annotations?.readOnlyHint === true);
+}

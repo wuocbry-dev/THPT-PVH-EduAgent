@@ -9,8 +9,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { AgentChatResponse } from '@pvh/shared';
 import type { Env } from '../../config/env.validation.js';
-import { AgentActionsAgentTools } from '../agent-actions/agent-actions.agent-tools.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { SENSITIVE_PROVIDERS } from './agent-tool-providers.js';
 import { AgentGuardService } from './agent-guard.service.js';
 import {
   AGENT_TOOL_PROVIDERS,
@@ -19,9 +19,20 @@ import {
   type AgentToolProvider,
 } from './agent-tool.js';
 import { buildSystemPrompt } from './prompts/system-prompt.js';
+import { readonlyTools } from './readonly-tools.js';
 import { withAudit } from './with-audit.js';
 
 const MCP_SERVER_NAME = 'eduagent';
+
+// Bước 38: tuỳ chọn cho lượt chạy tự động (bản tin, chẩn đoán, tác vụ định kỳ). Mặc định giống người dùng nhắn.
+export interface AgentRunOptions {
+  // all = mọi tool của người dùng; readonly = chỉ tool đọc (danh sách viết tay ở readonly-tools.ts); none = không tool.
+  tools?: 'all' | 'readonly' | 'none';
+  // Tool riêng của lượt này (vd. tool chỉ đọc của trực hệ thống), cũng được bọc audit.
+  extraTools?: AgentTool[];
+  // Thay system prompt mặc định (bản tin, chẩn đoán dùng prompt riêng, ngắn).
+  systemPrompt?: string;
+}
 
 @Injectable()
 export class AgentService {
@@ -35,14 +46,14 @@ export class AgentService {
     private readonly providers: AgentToolProvider[],
   ) {}
 
-  async chat(base: AgentContext, message: string): Promise<AgentChatResponse> {
+  async chat(base: AgentContext, message: string, options: AgentRunOptions = {}): Promise<AgentChatResponse> {
     // Mỗi lượt chat có bộ gom riêng cho hành động chờ xác nhận mà tool nhạy cảm đề xuất.
     const ctx: AgentContext = { ...base, pendingActions: [], usedMediaIds: [] };
     // Bước 27: công tắc khẩn cấp và hạn mức kiểm tra trước khi gọi Claude (không tốn chi phí khi bị chặn).
     const ticket = await this.guard.beforeChat(ctx, message);
     let result: { ok: boolean; costUsd?: number; numTurns?: number } = { ok: false };
     try {
-      const response = await this.run(ctx, message);
+      const response = await this.run(ctx, message, options);
       result = { ok: true, costUsd: response.costUsd, numTurns: response.numTurns };
       return response;
     } finally {
@@ -50,26 +61,30 @@ export class AgentService {
     }
   }
 
-  // Bộ tool của người dùng; tắt `agent.sensitive_tools` thì bỏ hẳn nhóm tool xác nhận 2 bước (AgentActionsAgentTools).
-  async buildTools(ctx: AgentContext): Promise<AgentTool[]> {
-    const sensitive = await this.guard.sensitiveToolsEnabled();
-    return this.providers
-      .filter((p) => sensitive || !(p instanceof AgentActionsAgentTools))
-      .flatMap((p) => p.buildTools(ctx))
-      .map((t) => withAudit(t, ctx, this.audit, () => this.guard.toolDenied(ctx)));
+  // Bộ tool của người dùng; tắt `agent.sensitive_tools` thì bỏ hẳn nhóm tool xác nhận 2 bước.
+  // `readonly` (tác vụ định kỳ): luôn bỏ nhóm xác nhận 2 bước và chỉ giữ tool nằm trong danh sách đọc viết tay.
+  async buildTools(ctx: AgentContext, mode: 'all' | 'readonly' | 'none' = 'all', extra: AgentTool[] = []): Promise<AgentTool[]> {
+    const sensitive = mode === 'all' && (await this.guard.sensitiveToolsEnabled());
+    const isSensitive = (p: AgentToolProvider) => SENSITIVE_PROVIDERS.some((cls) => p instanceof cls);
+    let tools =
+      mode === 'none'
+        ? []
+        : this.providers.filter((p) => sensitive || !isSensitive(p)).flatMap((p) => p.buildTools(ctx));
+    if (mode === 'readonly') tools = readonlyTools(tools);
+    return [...tools, ...extra].map((t) => withAudit(t, ctx, this.audit, () => this.guard.toolDenied(ctx)));
   }
 
-  private async run(ctx: AgentContext, message: string): Promise<AgentChatResponse> {
+  private async run(ctx: AgentContext, message: string, options: AgentRunOptions): Promise<AgentChatResponse> {
     const claudeEnv = this.buildClaudeEnv();
 
-    // Bộ tool được dựng theo từng người dùng: mỗi tool đã gắn sẵn user để kiểm tra quyền.
-    const tools = await this.buildTools(ctx);
+    // Bộ tool được dựng theo từng người dùng: mỗi tool đã gắn sẵn user để kiểm tra quyền (tính tại lúc chạy).
+    const tools = await this.buildTools(ctx, options.tools ?? 'all', options.extraTools ?? []);
 
     const conversation = query({
       prompt: message,
       options: {
         model: this.config.get('AGENT_MODEL', { infer: true }),
-        systemPrompt: buildSystemPrompt(ctx),
+        systemPrompt: options.systemPrompt ?? buildSystemPrompt(ctx),
         // Tắt toàn bộ tool có sẵn của Claude Code (Bash, Read, Edit, WebFetch...):
         // agent chỉ được dùng các tool nghiệp vụ của hệ thống.
         tools: [],

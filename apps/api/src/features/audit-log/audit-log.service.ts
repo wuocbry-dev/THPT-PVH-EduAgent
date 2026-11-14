@@ -14,6 +14,8 @@ export interface AuditEntry {
   ok: boolean;
   error?: string;
   ip?: string;
+  // Bước 38: số đo kỹ thuật (nguồn chạy, thời gian ms) – không bao giờ chứa nội dung.
+  meta?: Record<string, string | number | boolean>;
 }
 
 // Người nghe nhật ký (bước 26: phát hiện bất thường đăng nhập, đổi vai trò/quyền). `at` là thời điểm trước khi ghi dòng này.
@@ -47,6 +49,7 @@ export class AuditLogService {
             params: entry.params,
             ok: entry.ok,
             error: entry.error,
+            meta: entry.meta,
           } as Prisma.InputJsonObject,
           ip: entry.ip,
         },

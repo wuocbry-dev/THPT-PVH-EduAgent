@@ -20,3 +20,4 @@ export * from './announcements.js';
 export * from './library.js';
 export * from './quiz.js';
 export * from './monitoring.js';
+export * from './proactive.js';

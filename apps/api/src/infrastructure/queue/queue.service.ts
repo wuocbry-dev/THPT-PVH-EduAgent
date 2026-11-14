@@ -148,6 +148,55 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  // Bước 38: lịch lặp theo cron giờ Việt Nam cho một hàng đợi (mỗi người/tác vụ một mã lịch riêng). Lỗi chỉ ghi log.
+  async upsertCron(name: QueueName, schedulerId: string, pattern: string, jobName: string, data: Record<string, unknown>): Promise<boolean> {
+    const queue = this.queues.get(name);
+    if (!queue) return false;
+    try {
+      await queue.upsertJobScheduler(schedulerId, { pattern, tz: TIME_ZONE }, { name: jobName, data, opts: { removeOnComplete: true, removeOnFail: 50 } });
+      return true;
+    } catch (err) {
+      this.logger.error(`Không đăng ký được lịch ${schedulerId}: ${describeError(err)}`);
+      return false;
+    }
+  }
+
+  async removeScheduler(name: QueueName, schedulerId: string): Promise<void> {
+    const queue = this.queues.get(name);
+    if (!queue) return;
+    try {
+      await queue.removeJobScheduler(schedulerId);
+    } catch (err) {
+      this.logger.error(`Không gỡ được lịch ${schedulerId}: ${describeError(err)}`);
+    }
+  }
+
+  // Mã các lịch lặp đang có của một hàng đợi (để dọn lịch thừa khi đối chiếu).
+  async schedulerIds(name: QueueName): Promise<string[]> {
+    const queue = this.queues.get(name);
+    if (!queue) return [];
+    try {
+      const rows = await queue.getJobSchedulers(0, -1);
+      return rows.map((r) => r.key);
+    } catch (err) {
+      this.logger.error(`Không đọc được lịch của hàng đợi ${name}: ${describeError(err)}`);
+      return [];
+    }
+  }
+
+  // Job chạy một lần (vd. chẩn đoán một cảnh báo). Trả false khi bộ lập lịch tắt hoặc Redis lỗi để nơi gọi tự chạy thẳng.
+  async enqueue(name: QueueName, jobName: string, data: Record<string, unknown>, jobId?: string): Promise<boolean> {
+    const queue = this.queues.get(name);
+    if (!queue) return false;
+    try {
+      await queue.add(jobName, data, { jobId, removeOnComplete: true, removeOnFail: 50, attempts: 1 });
+      return true;
+    } catch (err) {
+      this.logger.error(`Không tạo được job ${jobName}: ${describeError(err)}`);
+      return false;
+    }
+  }
+
   // Tình trạng các hàng đợi cho dashboard và tool get_system_status.
   async status(): Promise<QueueStatusDto> {
     if (this.queues.size === 0) return { enabled: false, queues: [] };

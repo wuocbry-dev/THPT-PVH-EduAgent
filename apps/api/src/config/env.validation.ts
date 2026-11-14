@@ -130,6 +130,9 @@ const envSchema = z
   // Bước 26: job kiểm tra sức khoẻ mỗi phút, đo dung lượng R2 mỗi giờ, dọn dữ liệu giám sát cũ (cần Redis).
   // e2e đặt false để không ghi dữ liệu giám sát và không gửi cảnh báo; test gọi service tường minh.
   MONITORING_ENABLED: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(true)),
+  // Bước 38: agent chủ động (bản tin sáng, tác vụ định kỳ, chẩn đoán cảnh báo) chạy theo lịch ở hàng đợi `agent` (cần Redis).
+  // e2e đặt false: không đăng ký lịch, không chạy worker; chẩn đoán chạy thẳng; test gọi service tường minh.
+  AGENT_PROACTIVE_ENABLED: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(true)),
   // Bước 32: sao lưu CSDL hằng đêm (giờ ở cấu hình backup.time) bằng pg_dump, mã hoá AES-256-GCM rồi đưa lên kho riêng tư.
   BACKUP_ENABLED: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
   // Khoá mã hoá bản sao lưu: 32 byte dạng base64 (openssl rand -base64 32). Chỉ để trong .env; MẤT KHOÁ LÀ MẤT BẢN SAO LƯU.

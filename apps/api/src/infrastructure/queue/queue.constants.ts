@@ -5,8 +5,9 @@ export const REPORT_QUEUE = 'daily-report';
 export const AGENT_ACTION_QUEUE = 'agent-action';
 export const MEDIA_QUEUE = 'media-cleanup';
 export const MONITOR_QUEUE = 'monitoring'; // bước 26: kiểm tra sức khoẻ, đo dung lượng kho, dọn dữ liệu giám sát
+export const AGENT_QUEUE = 'agent'; // bước 38: agent chủ động (bản tin sáng, chẩn đoán cảnh báo, tác vụ định kỳ)
 
-export const QUEUE_NAMES = [PUBLISH_QUEUE, DEADLINE_QUEUE, REPORT_QUEUE, AGENT_ACTION_QUEUE, MEDIA_QUEUE, MONITOR_QUEUE] as const;
+export const QUEUE_NAMES = [PUBLISH_QUEUE, DEADLINE_QUEUE, REPORT_QUEUE, AGENT_ACTION_QUEUE, MEDIA_QUEUE, MONITOR_QUEUE, AGENT_QUEUE] as const;
 export type QueueName = (typeof QUEUE_NAMES)[number];
 
 // Tên job trong từng hàng đợi.
@@ -22,6 +23,11 @@ export const JOB_MONITOR_CLEANUP = 'cleanup'; // bước 26: mỗi ngày
 export const JOB_BACKUP = 'backup'; // bước 32: sao lưu CSDL mỗi đêm theo backup.time
 export const JOB_GRADUATE_LOCK = 'graduate-lock'; // bước 35: khoá tài khoản học sinh ra trường quá N ngày, mỗi ngày
 export const JOB_RETENTION = 'retention'; // bước 37: dọn dữ liệu cũ theo retention.*, mỗi đêm
+// Bước 38 (hàng đợi agent): mỗi người một lịch bản tin, mỗi tác vụ định kỳ một lịch; chẩn đoán cảnh báo là job một lần.
+export const JOB_BRIEF = 'brief'; // data { userId }
+export const JOB_ROUTINE = 'routine'; // data { routineId }
+export const JOB_OPS = 'ops'; // data { alertId }
+export const JOB_AGENT_RECONCILE = 'reconcile'; // dựng lại lịch bản tin/tác vụ (người mới thành BGH/ADMIN…)
 
 // Mã bộ lập lịch lặp (job scheduler) trong Redis.
 export const SCHEDULER_PUBLISH_SWEEP = 'publish-sweep';
@@ -38,6 +44,10 @@ export const SCHEDULER_GRADUATE_LOCK = 'graduate-lock-daily';
 export const GRADUATE_LOCK_CRON = '30 3 * * *'; // 03:30 giờ Việt Nam
 export const SCHEDULER_RETENTION = 'retention-nightly';
 export const RETENTION_CRON = '45 2 * * *'; // 02:45 giờ Việt Nam (trước sao lưu, ít người dùng)
+export const SCHEDULER_AGENT_RECONCILE = 'agent-reconcile';
+export const AGENT_RECONCILE_CRON = '5 0 * * *'; // 00:05 giờ Việt Nam
+export const briefSchedulerId = (userId: string) => `brief-${userId}`;
+export const routineSchedulerId = (routineId: string) => `routine-${routineId}`;
 
 export const PUBLISH_ATTEMPTS = 3;
 export const PUBLISH_BACKOFF_MS = 5_000;

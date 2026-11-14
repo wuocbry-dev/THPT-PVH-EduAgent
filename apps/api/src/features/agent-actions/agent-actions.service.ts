@@ -41,6 +41,16 @@ interface ActionArgs {
   draft?: NewPostInput;
   // Băm nội dung đề xuất; cùng người + cùng băm đang chờ thì không tạo thêm yêu cầu thứ hai.
   fingerprint?: string;
+  // Bước 38: dữ liệu của thao tác không phải bài viết (vd. tác vụ định kỳ), do handler đã đăng ký đọc khi xác nhận.
+  payload?: Record<string, unknown>;
+}
+
+type PostTool = Exclude<SensitiveTool, 'create_routine'>;
+
+// Bước 38: feature khác (tác vụ định kỳ) tự đăng ký cách thực thi khi người dùng bấm Xác nhận, tránh phụ thuộc vòng.
+// `execute` phải tự kiểm tra lại quyền và điều kiện (như mọi thao tác xác nhận khác).
+export interface ActionHandler {
+  execute(user: AuthUser, payload: Record<string, unknown>, meta: { channel: AuditChannel; ip?: string }): Promise<{ message: string }>;
 }
 
 // Cùng dữ liệu với đường lưu bài chung của PostsService (bước 30).
@@ -63,6 +73,8 @@ export interface ProposeInput {
 // Chuyển PENDING → CONFIRMED bằng cập nhật có điều kiện nên bấm lặp hoặc đồng thời chỉ chạy một lần.
 @Injectable()
 export class AgentActionsService {
+  private readonly handlers = new Map<SensitiveTool, ActionHandler>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly posts: PostsService,
@@ -77,10 +89,52 @@ export class AgentActionsService {
     }
   }
 
+  registerHandler(tool: SensitiveTool, handler: ActionHandler): void {
+    this.handlers.set(tool, handler);
+  }
+
+  // Bước 38: đề xuất một thao tác do handler đã đăng ký thực thi. Nơi gọi đã kiểm tra quyền và dữ liệu;
+  // cùng người + cùng nội dung đang chờ thì trả lại yêu cầu cũ (không tạo thêm). Audit chỉ ghi `auditParams`.
+  async proposeCustom(
+    user: AuthUser,
+    tool: SensitiveTool,
+    input: { description: string; payload: Record<string, unknown>; auditParams: Record<string, unknown> },
+    channel: AuditChannel,
+  ): Promise<AgentActionDto & { duplicate?: boolean }> {
+    await this.assertSensitiveEnabled();
+    if (!this.handlers.has(tool)) throw new BadRequestException(`Tool không được hỗ trợ: ${tool}`);
+    const fingerprint = createHash('sha256').update(JSON.stringify([tool, input.payload])).digest('hex');
+    const pending = await this.prisma.agentAction.findMany({
+      where: { userId: BigInt(user.id), toolName: tool, status: 'PENDING', expiresAt: { gt: new Date() } },
+    });
+    const same = pending.find((r) => (r.args as unknown as ActionArgs).fingerprint === fingerprint);
+    if (same) return { ...toDto(same), duplicate: true };
+    const args: ActionArgs = { postId: '', title: '', description: input.description, fingerprint, payload: input.payload };
+    const row = await this.prisma.agentAction.create({
+      data: {
+        userId: BigInt(user.id),
+        toolName: tool,
+        args: args as unknown as Prisma.InputJsonObject,
+        expiresAt: new Date(Date.now() + ACTION_TTL_MS),
+      },
+    });
+    await this.audit.record({
+      userId: user.id,
+      channel,
+      action: 'agent_action.propose',
+      targetType: 'agent_action',
+      targetId: row.id.toString(),
+      params: { tool, ...input.auditParams },
+      ok: true,
+    });
+    return toDto(row);
+  }
+
   // Kiểm tra quyền và trạng thái bài ngay lúc đề xuất để người dùng không phải xác nhận một việc chắc chắn lỗi.
   async propose(user: AuthUser, input: ProposeInput, channel: AuditChannel): Promise<AgentActionDto & { duplicate?: boolean }> {
     await this.assertSensitiveEnabled();
     if (input.tool === 'create_and_publish_post') return this.proposeNewPost(user, input, channel);
+    if (input.tool === 'create_routine') throw new BadRequestException('Dùng proposeCustom cho tác vụ định kỳ');
     if (!input.postId) throw new BadRequestException('Thiếu mã bài viết');
     const needsTime = input.tool === 'schedule_post' || input.tool === 'reschedule_post';
     if (needsTime && !input.publishAt) throw new BadRequestException('Cần chọn thời điểm đăng bài');
@@ -96,7 +150,7 @@ export class AgentActionsService {
       postId: preview.id,
       title: preview.title,
       publishAt: publishAt?.toISOString(),
-      description: describe(input.tool, preview.title, publishAt),
+      description: describe(input.tool as Exclude<PostTool, 'create_and_publish_post'>, preview.title, publishAt),
     };
     const row = await this.prisma.agentAction.create({
       data: {
@@ -200,14 +254,24 @@ export class AgentActionsService {
 
     const args = action.args as unknown as ActionArgs;
     const tool = action.toolName as SensitiveTool;
+    const handler = this.handlers.get(tool);
+    if (handler) {
+      try {
+        const done = await handler.execute(user, args.payload ?? {}, { channel, ip });
+        return await this.finish(user, action.id, 'DONE', { ok: true, message: done.message }, channel);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return this.finish(user, action.id, 'FAILED', { ok: false, message }, channel, message);
+      }
+    }
     try {
-      const post = await this.execute(user, tool, args, channel, ip);
+      const post = await this.execute(user, tool as PostTool, args, channel, ip);
       const result = {
         ok: true,
         postId: post.id,
         postSlug: post.slug,
         status: post.status,
-        message: doneMessage(tool, post.status, args),
+        message: doneMessage(tool as PostTool, post.status, args),
       };
       return await this.finish(user, action.id, 'DONE', result, channel);
     } catch (err) {
@@ -306,7 +370,7 @@ export class AgentActionsService {
     return toDto(action);
   }
 
-  private execute(user: AuthUser, tool: SensitiveTool, args: ActionArgs, channel: AuditChannel, ip?: string) {
+  private execute(user: AuthUser, tool: PostTool, args: ActionArgs, channel: AuditChannel, ip?: string) {
     const meta = { channel, ip };
     const publishAt = args.publishAt ? new Date(args.publishAt) : undefined;
     switch (tool) {
@@ -367,7 +431,7 @@ export class AgentActionsService {
   }
 }
 
-function describe(tool: Exclude<SensitiveTool, 'create_and_publish_post'>, title: string, publishAt?: Date): string {
+function describe(tool: Exclude<PostTool, 'create_and_publish_post'>, title: string, publishAt?: Date): string {
   const at = publishAt ? formatTime(publishAt.toISOString()) : '';
   switch (tool) {
     case 'approve_post':
@@ -401,7 +465,7 @@ function describeNewPost(
   ].join('\n');
 }
 
-function doneMessage(tool: SensitiveTool, status: string, args: ActionArgs): string {
+function doneMessage(tool: PostTool, status: string, args: ActionArgs): string {
   switch (tool) {
     case 'create_and_publish_post':
       return args.publishAt

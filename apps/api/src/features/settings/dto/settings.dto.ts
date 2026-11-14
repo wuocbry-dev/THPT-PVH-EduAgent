@@ -16,6 +16,14 @@ const intIn = (min: number, max: number) =>
     .regex(/^\d{1,6}$/,`Phải là số nguyên từ ${min} đến ${max}`)
     .refine((v) => Number(v) >= min && Number(v) <= max, `Phải từ ${min} đến ${max}`);
 
+// dd/mm/yyyy có thật (không nhận 31/02).
+function isVnDate(text: string): boolean {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])));
+  return d.getUTCDate() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1;
+}
+
 export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
   'school.name': text(150),
   'school.address': text(255),
@@ -71,6 +79,22 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 5 hoặc 2.5 (tối đa 2 chữ số thập phân)')
     .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
   'agent.hourly_alert': intIn(1, 10_000),
+  'agent.proactive_daily_cost_usd': z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 1 hoặc 0.5 (tối đa 2 chữ số thập phân)')
+    .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
+  'agent.routines_per_user': z
+    .string()
+    .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 0 đến 50')
+    .refine((v) => Number(v) <= 50, 'Phải từ 0 đến 50'),
+  'agent.brief_holidays': optionalOr(
+    z
+      .string()
+      .trim()
+      .max(2000)
+      .refine((v) => v.split(',').every((d) => isVnDate(d.trim())), 'Mỗi ngày có dạng dd/mm/yyyy, cách nhau bằng dấu phẩy'),
+  ),
   'scores.formula': z.string().refine((v) => {
     try {
       return formulaSchema.safeParse(JSON.parse(v)).success;

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import type { AuthUser } from '../../common/types/auth-user.js';
+import { TOOL_PROVIDERS } from './agent-tool-providers.js';
+import type { AgentToolProvider } from './agent-tool.js';
+import { AGENT_TOOL_MODES, readonlyTools } from './readonly-tools.js';
+
+// Danh sách VIẾT TAY các tool tác vụ định kỳ được dùng (bước 38). Thêm tool đọc mới thì phải thêm ở đây VÀ ở
+// AGENT_TOOL_MODES; tool ghi không bao giờ được xuất hiện ở đây.
+const EXPECTED_READONLY = [
+  'check_deadlines',
+  'get_post_draft',
+  'get_system_status',
+  'get_timetable',
+  'list_assignee_groups',
+  'list_assignees',
+  'list_categories',
+  'list_posts',
+  'search_library',
+  'summarize_day',
+];
+
+const user: AuthUser = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL'], permissions: [], mustChangePassword: false };
+
+// Dựng tool không cần Nest: handler chỉ dùng service khi được gọi, không lúc dựng.
+function allTools() {
+  return TOOL_PROVIDERS.flatMap((Provider) => {
+    const provider = new (Provider as unknown as new (...args: unknown[]) => AgentToolProvider)({}, {}, {}, {});
+    return provider.buildTools({ user, channel: 'telegram' });
+  });
+}
+
+describe('chế độ chỉ đọc của tác vụ định kỳ', () => {
+  it('mọi tool của agent đều được khai báo đọc/ghi ở AGENT_TOOL_MODES (tool mới quên khai báo → đỏ)', () => {
+    const names = allTools().map((t) => t.name).sort();
+    expect(names).toEqual(Object.keys(AGENT_TOOL_MODES).sort());
+  });
+
+  it('tập tool chạy được ở chế độ readonly đúng bằng danh sách viết tay', () => {
+    expect(readonlyTools(allTools()).map((t) => t.name).sort()).toEqual([...EXPECTED_READONLY].sort());
+  });
+
+  it('gắn nhầm cờ readOnlyHint cho tool ghi cũng không lọt vào chế độ readonly', () => {
+    const tools = allTools().map((t) => ({ ...t, annotations: { ...t.annotations, readOnlyHint: true } }));
+    const names = readonlyTools(tools).map((t) => t.name);
+    for (const write of ['create_task', 'update_task_status', 'create_post_draft', 'approve_post', 'create_routine', 'create_announcement']) {
+      expect(names).not.toContain(write);
+    }
+    expect(names.sort()).toEqual([...EXPECTED_READONLY].sort());
+  });
+
+  it('tool không có cờ readOnlyHint cũng bị loại dù nằm trong danh sách đọc', () => {
+    const tools = allTools().map((t) => (t.name === 'list_posts' ? { ...t, annotations: {} } : t));
+    expect(readonlyTools(tools).map((t) => t.name)).not.toContain('list_posts');
+  });
+});

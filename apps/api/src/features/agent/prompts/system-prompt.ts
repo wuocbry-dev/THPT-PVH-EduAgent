@@ -7,7 +7,8 @@ const CAPTION_MAX = 200;
 const KIND_NAMES = { IMAGE: 'ảnh', VIDEO: 'video', DOCUMENT: 'tệp' } as const;
 
 // Làm "dữ liệu" an toàn để đưa vào prompt: bỏ ký tự điều khiển, cắt ngắn, không để lọt dấu phân cách khối dữ liệu.
-const clean = (text: string, max: number) =>
+// Bước 38: dùng chung cho khối dữ liệu của bản tin, trực hệ thống, tác vụ định kỳ (`asData`).
+export const asData = (text: string, max: number) =>
   Array.from(text, (ch) => (ch.charCodeAt(0) < 32 && ch !== '\n' ? ' ' : ch))
     .join('')
     .replaceAll('<<<', '‹‹‹')
@@ -22,9 +23,9 @@ function contextBlocks({ attachments, history }: AgentContext): string {
     const albums = [...new Set(attachments.map((a) => a.albumId).filter(Boolean))];
     const lines = attachments.map((a) =>
       [
-        `- mediaId ${a.mediaId}: ${KIND_NAMES[a.kind]} "${clean(a.name, 80)}" (${(a.size / MB).toFixed(1)} MB)`,
+        `- mediaId ${a.mediaId}: ${KIND_NAMES[a.kind]} "${asData(a.name, 80)}" (${(a.size / MB).toFixed(1)} MB)`,
         a.albumId ? `, album A${albums.indexOf(a.albumId) + 1}` : '',
-        a.caption ? `, chú thích người gửi: "${clean(a.caption.replace(/\s+/g, ' '), CAPTION_MAX)}"` : '',
+        a.caption ? `, chú thích người gửi: "${asData(a.caption.replace(/\s+/g, ' '), CAPTION_MAX)}"` : '',
       ].join(''),
     );
     blocks.push(
@@ -32,7 +33,7 @@ function contextBlocks({ attachments, history }: AgentContext): string {
     );
   }
   if (history && history.length > 0) {
-    const lines = history.map((h) => `${h.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${clean(h.text, HISTORY_ITEM_MAX)}`);
+    const lines = history.map((h) => `${h.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${asData(h.text, HISTORY_ITEM_MAX)}`);
     blocks.push(
       `Các lượt trò chuyện gần đây trong cùng cuộc soạn bài (để nối ý, ví dụ "đăng đi", "thêm ảnh này"):\n<<<LICH_SU\n${lines.join('\n')}\nLICH_SU>>>`,
     );

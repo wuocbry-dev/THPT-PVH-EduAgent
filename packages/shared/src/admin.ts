@@ -68,6 +68,9 @@ export const SETTING_KEYS = [
   'agent.daily_total',
   'agent.daily_cost_usd',
   'agent.hourly_alert',
+  'agent.proactive_daily_cost_usd',
+  'agent.routines_per_user',
+  'agent.brief_holidays',
   'teaching.default_quota',
   'timetable.frame',
   'scores.formula',
@@ -260,6 +263,28 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     defaultValue: '40',
     optional: false,
     input: 'number',
+  },
+  'agent.proactive_daily_cost_usd': {
+    label: 'Chi phí Claude tối đa mỗi ngày cho phần chạy tự động (USD)',
+    description:
+      'Gồm bản tin sáng, chẩn đoán cảnh báo cho quản trị và tác vụ định kỳ; nằm trong chi phí tối đa mỗi ngày ở trên. Chạm mức này thì bản tin gửi dạng gạch đầu dòng, chẩn đoán và tác vụ định kỳ bỏ qua lượt đó, nhân sự vẫn trò chuyện được. Ví dụ 1 hoặc 0.5.',
+    defaultValue: '1',
+    optional: false,
+    input: 'text',
+  },
+  'agent.routines_per_user': {
+    label: 'Số tác vụ định kỳ tối đa mỗi người',
+    description: 'Tác vụ tự động do nhân sự đặt qua Trợ lý AI (0–50; 0 = không cho đặt mới).',
+    defaultValue: '5',
+    optional: false,
+    input: 'number',
+  },
+  'agent.brief_holidays': {
+    label: 'Ngày nghỉ không gửi bản tin sáng',
+    description: 'Các ngày dd/mm/yyyy, cách nhau bằng dấu phẩy (vd. 01/01/2027, 29/04/2027). Chủ nhật luôn không gửi.',
+    defaultValue: '',
+    optional: true,
+    input: 'text',
   },
   'teaching.default_quota': {
     label: 'Định mức tiết/tuần của giáo viên',

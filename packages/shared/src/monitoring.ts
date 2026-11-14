@@ -94,7 +94,15 @@ export interface SystemAlertDto {
   detail: string | null;
   openedAt: string;
   resolvedAt: string | null;
+  // Bước 38: chẩn đoán và gợi ý xử lý do Trợ lý AI viết (chỉ với loại cảnh báo được chẩn đoán).
+  diagnosable: boolean;
+  diagnosis: string | null;
+  diagnosedAt: string | null;
 }
+
+// Loại cảnh báo mà Trợ lý AI trực hệ thống viết chẩn đoán cho ADMIN (bước 38).
+export const DIAGNOSABLE_ALERT_KINDS = ['service_down', 'error_spike', 'job_failures', 'backup', 'storage'] as const satisfies readonly AlertKind[];
+export const isDiagnosableAlert = (kind: string) => (DIAGNOSABLE_ALERT_KINDS as readonly string[]).includes(kind);
 
 export interface SystemErrorDto {
   id: string;
@@ -209,6 +217,17 @@ export interface AgentToolStatDto {
   calls: number;
   errors: number;
   denied: number;
+  // Bước 38: thời gian chạy trung bình của tool (ms), null khi chưa có số đo.
+  avgMs: number | null;
+}
+
+// Bước 38: số lượt và chi phí theo nguồn chạy (trò chuyện, bản tin, trực hệ thống, tác vụ định kỳ).
+export interface AgentSourceStatDto {
+  source: string;
+  runs: number;
+  errors: number;
+  skipped: number;
+  costUsd: number;
 }
 
 export interface AgentStatsDto {
@@ -223,6 +242,11 @@ export interface AgentStatsDto {
   };
   switches: Record<AgentSwitchKey, boolean>;
   alerts: SystemAlertDto[];
+  sources: AgentSourceStatDto[];
+  // Chi phí chạy tự động hôm nay và trần riêng (agent.proactive_daily_cost_usd).
+  proactive: { costUsd: number; limitUsd: number };
+  // Chỉ số lượng: BGH/ADMIN không xem được câu lệnh tác vụ của người khác.
+  routines: { total: number; enabled: number; owners: number };
 }
 
 // ───────────── Sao lưu CSDL (bước 32) ─────────────

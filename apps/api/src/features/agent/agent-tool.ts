@@ -1,5 +1,5 @@
 import type { SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentActionDto, AgentAttachment } from '@pvh/shared';
+import type { AgentActionDto, AgentAttachment, AgentRunSource } from '@pvh/shared';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { AuditChannel } from '../audit-log/audit-log.service.js';
 
@@ -7,6 +7,8 @@ import type { AuditChannel } from '../audit-log/audit-log.service.js';
 export interface AgentContext {
   user: AuthUser;
   channel: AuditChannel;
+  // Bước 38: lượt này do ai khởi động (người dùng nhắn, bản tin sáng, chẩn đoán cảnh báo, tác vụ định kỳ). Mặc định chat.
+  source?: AgentRunSource;
   // Hành động chờ xác nhận mà tool nhạy cảm đề xuất trong lượt chat này (AgentService đọc ra để trả về).
   pendingActions?: AgentActionDto[];
   // Tệp (ảnh/video đã lưu thành media) người dùng gửi kèm và chưa gắn vào bài nào. Chỉ là dữ liệu mô tả, không có URL.

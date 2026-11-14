@@ -13,6 +13,8 @@ export const SENSITIVE_TOOLS = [
   'reschedule_post',
   'unpublish_post',
   'create_and_publish_post',
+  // Bước 38: tạo tác vụ định kỳ (chỉ đọc) do người dùng đặt qua Trợ lý AI.
+  'create_routine',
 ] as const;
 export type SensitiveTool = (typeof SENSITIVE_TOOLS)[number];
 
