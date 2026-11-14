@@ -10,6 +10,7 @@ import {
   type QuizEditDto,
   type QuizFormOptionsDto,
   type QuizImportPreviewDto,
+  type QuizNotStartedDto,
   type QuizQuestionInput,
   type QuizStatsDto,
   type QuizStatus,
@@ -34,6 +35,9 @@ export interface QuizInput {
   shuffleOptions: boolean;
   showAnswers: boolean;
   libraryItemId: string | null;
+  // Bước 37: giờ mở/đóng (ISO), tuỳ chọn.
+  opensAt: string | null;
+  closesAt: string | null;
 }
 
 // ── Học sinh ──
@@ -56,6 +60,19 @@ export const saveQuestions = (id: string, questions: QuizQuestionInput[]) => api
 export const setQuizStatus = (id: string, status: QuizStatus) => api<QuizEditDto>(`/quizzes/${id}/status`, json("POST", { status }));
 export const deleteQuiz = (id: string) => api<void>(`/quizzes/${id}`, { method: "DELETE" });
 export const getQuizStats = (id: string) => api<QuizStatsDto>(`/quizzes/${id}/stats`);
+export const getNotStarted = (id: string) => api<QuizNotStartedDto>(`/quizzes/${id}/not-started`);
+
+// Tải Excel danh sách chưa làm (cần cookie đăng nhập nên không dùng liên kết thường).
+export async function downloadNotStarted(id: string): Promise<void> {
+  const res = await apiFetch(`/quizzes/${id}/not-started/export`);
+  if (!res.ok) await parseResponse<never>(res);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "hoc-sinh-chua-lam.xlsx";
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 export const previewImport = (id: string, file: File) =>
   api<QuizImportPreviewDto>(`/quizzes/${id}/import/preview`, { method: "POST", body: file, headers: { "Content-Type": XLSX_MIME } });

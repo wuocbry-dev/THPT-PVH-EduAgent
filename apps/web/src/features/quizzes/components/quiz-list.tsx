@@ -3,7 +3,7 @@
 import { QUIZ_RESULT_NOTE, type QuizAvailableDto } from "@pvh/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
@@ -11,12 +11,34 @@ import { listAvailable, startAttempt } from "../api/quizzes-api";
 import { Button, EmptyState, ErrorState, Skeleton, useConfirm } from "@/shared/ui";
 
 const scoreText = (s: number | null) => (s === null ? "đang làm" : `${s.toLocaleString("vi-VN")} điểm`);
+const SOON_MS = 24 * 60 * 60 * 1000;
+
+// Bước 37: đếm ngược tới giờ đóng khi còn dưới 24 giờ (cập nhật mỗi 30 giây; giờ đóng thật do máy chủ kiểm).
+function CloseCountdown({ closesAt }: { closesAt: string }) {
+  const [left, setLeft] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => setLeft(new Date(closesAt).getTime() - Date.now());
+    tick();
+    const timer = setInterval(tick, 30_000);
+    return () => clearInterval(timer);
+  }, [closesAt]);
+  if (left === null || left <= 0 || left > SOON_MS) return null;
+  const hours = Math.floor(left / 3_600_000);
+  const minutes = Math.max(1, Math.ceil((left % 3_600_000) / 60_000));
+  return (
+    <p className="text-sm font-medium text-warning" role="status">
+      Còn {hours > 0 ? `${hours} giờ ` : ""}
+      {minutes} phút là đóng bài
+    </p>
+  );
+}
 
 function QuizCard({ quiz, onStart, busy }: { quiz: QuizAvailableDto; onStart: (q: QuizAvailableDto) => void; busy: boolean }) {
   const base = usePortalBase();
   const done = quiz.attempts.filter((a) => a.submittedAt);
   const best = done.reduce<number | null>((m, a) => (a.score !== null && (m === null || a.score > m) ? a.score : m), null);
   const out = quiz.attemptsLeft === 0 && !quiz.inProgressId;
+  const closed = quiz.closed && !quiz.inProgressId;
   return (
     <li className="space-y-2 rounded-2xl bg-surface border border-border p-3">
       <p className="font-semibold">{quiz.title}</p>
@@ -25,15 +47,22 @@ function QuizCard({ quiz, onStart, busy }: { quiz: QuizAvailableDto; onStart: (q
         {quiz.durationMinutes ? ` · ${quiz.durationMinutes} phút` : " · không giới hạn thời gian"}
         {quiz.maxAttempts ? ` · còn ${quiz.attemptsLeft}/${quiz.maxAttempts} lần` : ""}
       </p>
+      {(quiz.opensAt || quiz.closesAt) && (
+        <p className="text-sm">
+          {quiz.opensAt ? `Mở từ ${formatDateTime(quiz.opensAt)}` : "Đang mở"}
+          {quiz.closesAt ? ` đến ${formatDateTime(quiz.closesAt)}` : ""}
+        </p>
+      )}
+      {quiz.closesAt && !quiz.closed && <CloseCountdown closesAt={quiz.closesAt} />}
       {quiz.description && <p className="text-sm text-muted">{quiz.description}</p>}
       {best !== null && <p className="text-sm">Cao nhất: {best.toLocaleString("vi-VN")} điểm</p>}
       <Button
         
-        disabled={busy || out}
+        disabled={busy || out || closed}
         onClick={() => onStart(quiz)}
         full className="sm:w-auto"
       >
-        {quiz.inProgressId ? "Làm tiếp" : out ? "Đã hết lượt làm" : done.length ? "Làm lại" : "Bắt đầu làm bài"}
+        {quiz.inProgressId ? "Làm tiếp" : closed ? "Đã đóng bài" : out ? "Đã hết lượt làm" : done.length ? "Làm lại" : "Bắt đầu làm bài"}
       </Button>
       {done.length > 0 && (
         <details className="text-sm">
@@ -128,8 +157,8 @@ export function LibraryQuizzes({ libraryItemId }: { libraryItemId: string }) {
             <span className="min-w-0 flex-1">
               {q.title} ({q.questionCount} câu{q.durationMinutes ? `, ${q.durationMinutes} phút` : ""})
             </span>
-            <Button disabled={busy || (q.attemptsLeft === 0 && !q.inProgressId)} onClick={() => start(q)} size="sm">
-              {q.inProgressId ? "Làm tiếp" : "Làm bài"}
+            <Button disabled={busy || ((q.attemptsLeft === 0 || q.closed) && !q.inProgressId)} onClick={() => start(q)} size="sm">
+              {q.inProgressId ? "Làm tiếp" : q.closed ? "Đã đóng" : "Làm bài"}
             </Button>
           </li>
         ))}

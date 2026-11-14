@@ -9,12 +9,12 @@ import {
   type QuizStatus,
 } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
-import { formatDateTime } from "@/shared/lib/format";
+import { formatDateTime, fromDateTimeLocal, toDateTimeLocal } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 
-import { createQuiz, deleteQuiz, getFormOptions, getQuiz, getQuizStats, listManaged, setQuizStatus, updateQuiz, type QuizInput } from "../api/quizzes-api";
+import { createQuiz, deleteQuiz, downloadNotStarted, getFormOptions, getNotStarted, getQuiz, getQuizStats, listManaged, setQuizStatus, updateQuiz, type QuizInput } from "../api/quizzes-api";
 import { QuizQuestions } from "./quiz-questions";
-import { Button, buttonStyles, EmptyState, errorClass, FormActions, Input, Select, Skeleton, Tabs, Textarea, useConfirm, ErrorState } from "@/shared/ui";
+import { Button, buttonStyles, DateTimeInput, EmptyState, errorClass, FormActions, Input, Select, Skeleton, Table, Tabs, Textarea, useConfirm, ErrorState } from "@/shared/ui";
 const STATUS_STYLE: Record<QuizStatus, string> = {
   DRAFT: "border border-border bg-surface-muted text-muted",
   PUBLISHED: "bg-success-soft text-success",
@@ -77,6 +77,12 @@ export function QuizManager() {
                 <span className="font-medium">{q.title}</span>{" "}
                 <span className="text-xs text-muted">
                   {q.subjectName} · khối {q.gradeLevel} · {q.audienceLabel} · {q.questionCount} câu · {q.createdByName} · {formatDateTime(q.updatedAt)}
+                  {(q.opensAt || q.closesAt) && (
+                    <span className="block">
+                      {q.opensAt ? `Mở từ ${formatDateTime(q.opensAt)}` : "Mở ngay"}
+                      {q.closesAt ? ` đến ${formatDateTime(q.closesAt)}` : ""}
+                    </span>
+                  )}
                 </span>
               </span>
               <Button variant="secondary" size="sm" onClick={() => setOpen(q.id)}>
@@ -96,7 +102,7 @@ function QuizEditor({ id, options, onClose, onCreated }: { id: string | null; op
   const ask = useConfirm();
   const loaded = useData(loadQuiz, id);
   const [quiz, setQuiz] = useState<QuizEditDto | null>(null);
-  const [tab, setTab] = useState<"cau-hoi" | "cai-dat" | "thong-ke">("cai-dat");
+  const [tab, setTab] = useState<"cau-hoi" | "cai-dat" | "thong-ke" | "chua-lam">("cai-dat");
   const [error, setError] = useState<string | null>(null);
   const current = quiz ?? loaded.data;
   if (id && !current) return loaded.error ? <ErrorState message={loaded.error} onRetry={loaded.reload} /> : <Skeleton />;
@@ -162,6 +168,7 @@ function QuizEditor({ id, options, onClose, onCreated }: { id: string | null; op
               { id: "cai-dat", label: "Thông tin" },
               { id: "cau-hoi", label: `Câu hỏi (${current.questions.length})` },
               { id: "thong-ke", label: "Thống kê" },
+              { id: "chua-lam", label: "Chưa làm" },
             ]}
             value={tab}
             onChange={setTab}
@@ -183,6 +190,7 @@ function QuizEditor({ id, options, onClose, onCreated }: { id: string | null; op
       )}
       {current && tab === "cau-hoi" && <QuizQuestions key={`${current.id}-${current.updatedAt}`} quiz={current} onSaved={setQuiz} />}
       {current && tab === "thong-ke" && <QuizStats id={current.id} />}
+      {current && tab === "chua-lam" && <QuizNotStarted id={current.id} />}
     </div>
   );
 }
@@ -214,6 +222,8 @@ function QuizSettings({ quiz, options, onSaved }: { quiz: QuizEditDto | null; op
       shuffleOptions: data.get("shuffleOptions") === "on",
       showAnswers: data.get("showAnswers") === "on",
       libraryItemId: String(data.get("libraryItemId") ?? "") || null,
+      opensAt: String(data.get("opensAt") ?? "") ? fromDateTimeLocal(String(data.get("opensAt"))) : null,
+      closesAt: String(data.get("closesAt") ?? "") ? fromDateTimeLocal(String(data.get("closesAt"))) : null,
     };
     setBusy(true);
     setError(null);
@@ -300,6 +310,17 @@ function QuizSettings({ quiz, options, onSaved }: { quiz: QuizEditDto | null; op
           <span>Số lần làm tối đa (để trống = không giới hạn)</span>
           <Input name="maxAttempts" type="number" min={1} max={100} defaultValue={quiz?.maxAttempts ?? ""} />
         </label>
+        <label className={label}>
+          <span>Mở từ (để trống = mở ngay khi công bố)</span>
+          <DateTimeInput name="opensAt" aria-label="Giờ mở" defaultValue={quiz?.opensAt ? toDateTimeLocal(quiz.opensAt) : ""} />
+        </label>
+        <label className={label}>
+          <span>Đóng lúc (để trống = mở đến khi ẩn)</span>
+          <DateTimeInput name="closesAt" aria-label="Giờ đóng" defaultValue={quiz?.closesAt ? toDateTimeLocal(quiz.closesAt) : ""} />
+        </label>
+        <p className="text-xs text-muted sm:col-span-2">
+          Học sinh được báo khi bài tới giờ mở. Sau giờ đóng không bắt đầu được nữa; lần đang làm tự nộp theo hạn đã có lúc bắt đầu.
+        </p>
         <label className={`${label} sm:col-span-2`}>
           <span>Gắn với tài liệu thư viện (tuỳ chọn)</span>
           <Select name="libraryItemId" defaultValue={quiz?.libraryItemId ?? ""} >
@@ -384,6 +405,64 @@ function QuizStats({ id }: { id: string }) {
         )}
         <p className="text-xs text-muted">Câu bỏ trống tính là sai. Chỉ tính các lần đã nộp.</p>
       </section>
+    </div>
+  );
+}
+
+// Bước 37: học sinh trong đối tượng (đang học) chưa nộp lần nào; xuất Excel.
+function QuizNotStarted({ id }: { id: string }) {
+  const { data, error, reload } = useData(getNotStarted, id);
+  const [busy, setBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (!data) return <Skeleton />;
+  async function download() {
+    setBusy(true);
+    setDownloadError(null);
+    try {
+      await downloadNotStarted(id);
+    } catch (err) {
+      setDownloadError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm">
+          Đã nộp <span className="font-semibold tabular-nums">{data.submitted}/{data.total}</span> học sinh trong đối tượng.
+        </p>
+        <Button size="sm" variant="secondary" disabled={busy || data.students.length === 0} onClick={download}>
+          {busy ? "Đang tạo tệp…" : "Xuất Excel"}
+        </Button>
+      </div>
+      {downloadError && <p className={errorClass}>{downloadError}</p>}
+      {data.students.length === 0 ? (
+        <EmptyState>{data.total === 0 ? "Đối tượng của bài chưa có học sinh đang học." : "Mọi học sinh trong đối tượng đã nộp bài."}</EmptyState>
+      ) : (
+        <Table dense>
+          <thead>
+            <tr>
+              <th>Mã học sinh</th>
+              <th>Họ tên</th>
+              <th>Lớp</th>
+              <th>Ghi chú</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.students.map((st) => (
+              <tr key={st.id}>
+                <td className="tabular-nums">{st.code ?? "–"}</td>
+                <td>{st.fullName}</td>
+                <td>{st.className}</td>
+                <td>{st.inProgress ? "Đang làm dở" : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      <p className="text-xs text-muted">Chỉ tính học sinh đang học trong khối/lớp của bài.</p>
     </div>
   );
 }
