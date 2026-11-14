@@ -80,6 +80,9 @@ model User {
   media          Media[]
   notifications  Notification[]
   agentActions   AgentAction[]
+  // Bước 38: bản tin sáng (cài đặt từng người) và tác vụ định kỳ do người dùng đặt qua Trợ lý AI.
+  agentPreferences AgentPreference[]
+  agentRoutines    AgentRoutine[]
   auditLogs      AuditLog[]
   systemSettings SystemSetting[]
   refreshTokens  RefreshToken[]
@@ -679,6 +682,56 @@ model AgentAction {
 
   @@index([userId, status])
   @@map("agent_actions")
+}
+
+enum AgentPreferenceKind {
+  BRIEF
+}
+
+// Bước 38: cài đặt agent chủ động của từng người (không dùng system_settings cho dữ liệu từng người).
+// `enabled` rỗng = theo mặc định của vai trò (BGH, ADMIN bật; giáo viên tắt). `last_sent_on`: chống gửi trùng trong ngày.
+model AgentPreference {
+  id         BigInt              @id @default(autoincrement())
+  userId     BigInt              @map("user_id")
+  kind       AgentPreferenceKind
+  enabled    Boolean?
+  time       String              @default("06:30") @db.VarChar(5)
+  channel    String              @default("auto") @db.VarChar(20)
+  lastSentOn DateTime?           @map("last_sent_on") @db.Date
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind])
+  @@map("agent_preferences")
+}
+
+enum AgentRoutineFrequency {
+  DAILY
+  WEEKLY
+}
+
+// Bước 38: tác vụ định kỳ chỉ đọc (chỉ tạo qua xác nhận 2 bước). Chạy thay mặt chủ, quyền tính lại mỗi lần chạy.
+model AgentRoutine {
+  id             BigInt                @id @default(autoincrement())
+  ownerId        BigInt                @map("owner_id")
+  title          String                @db.VarChar(120)
+  prompt         String                @db.VarChar(500)
+  frequency      AgentRoutineFrequency
+  weekdays       Int[]
+  time           String                @db.VarChar(5)
+  channel        String                @default("auto") @db.VarChar(20)
+  enabled        Boolean               @default(true)
+  lastRunAt      DateTime?             @map("last_run_at") @db.Timestamptz
+  lastOk         Boolean?              @map("last_ok")
+  failCount      Int                   @default(0) @map("fail_count")
+  disabledReason String?               @map("disabled_reason") @db.VarChar(200)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz
+  owner          User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@index([enabled])
+  @@map("agent_routines")
 }
 
 model AuditLog {
@@ -1807,6 +1860,9 @@ model SystemAlert {
   resolvedAt DateTime? @map("resolved_at") @db.Timestamptz
   resolvedBy BigInt?   @map("resolved_by")
   resolver   User?     @relation("SystemAlertResolver", fields: [resolvedBy], references: [id], onDelete: SetNull)
+  // Bước 38: chẩn đoán + gợi ý xử lý do Trợ lý AI viết (đã làm sạch), xem lại ở trang Lỗi và hàng đợi.
+  diagnosis   String?   @db.VarChar(2000)
+  diagnosedAt DateTime? @map("diagnosed_at") @db.Timestamptz
 
   @@index([resolvedAt])
   @@index([openedAt])
