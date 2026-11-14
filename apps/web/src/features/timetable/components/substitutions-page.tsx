@@ -221,16 +221,24 @@ function ArrangeSection({ today, onSaved }: { today: string; onSaved: () => void
   );
 }
 
+// Hàm tải đặt ở cấp module: useData tải lại khi hàm đổi, hàm khai báo trong component thì đổi mỗi lần vẽ → gọi API vô hạn (429).
+async function loadList(k: string) {
+  const [a, b] = k.split("|");
+  const [subs, absences] = await Promise.all([listSubstitutions(a!, b!), listAbsences(a!, b!)]);
+  return { subs, absences };
+}
+
+async function loadLesson(k: string) {
+  const [teacher, date, period, classId] = k.split("|");
+  return (await absentLessons(teacher!, date!, date!, "FULL_DAY")).find((l) => l.period === Number(period) && l.classId === classId) ?? null;
+}
+
 function ListSection({ today }: { today: string }) {
   const ask = useConfirm();
   const toast = useToast();
   const [from, setFrom] = useState(addDays(today, -7));
   const [to, setTo] = useState(addDays(today, 21));
-  const data = useData(async (k: string) => {
-    const [a, b] = k.split("|");
-    const [subs, absences] = await Promise.all([listSubstitutions(a!, b!), listAbsences(a!, b!)]);
-    return { subs, absences };
-  }, `${from}|${to}`);
+  const data = useData(loadList, `${from}|${to}`);
   const [editing, setEditing] = useState<TimetableSubstitutionDto | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -339,13 +347,7 @@ function ListSection({ today }: { today: string }) {
 function ChangeDialog({ sub, onClose, onDone }: { sub: TimetableSubstitutionDto; onClose: () => void; onDone: () => void }) {
   const ask = useConfirm();
   const toast = useToast();
-  const lesson = useData(
-    async (k: string) => {
-      const [teacher, date] = k.split("|");
-      return (await absentLessons(teacher!, date!, date!, "FULL_DAY")).find((l) => l.period === sub.period && l.classId === sub.classId) ?? null;
-    },
-    `${sub.originalTeacherId}|${sub.date}`,
-  );
+  const lesson = useData(loadLesson, `${sub.originalTeacherId}|${sub.date}|${sub.period}|${sub.classId}`);
   const [value, setValue] = useState(sub.substituteTeacherId ?? EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
