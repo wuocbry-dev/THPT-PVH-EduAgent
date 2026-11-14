@@ -8,6 +8,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { safeCell } from '../roster/excel.js';
 import type { ExportQuery } from './dto/timetable.dto.js';
 import { pickEffective, vnToday, weekDates, weekStart, type VersionLike } from './timetable-dates.js';
+import { TimetableSubstitutionsService } from './timetable-substitutions.service.js';
 import { TimetableService } from './timetable.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
@@ -22,6 +23,7 @@ export class TimetableViewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly timetable: TimetableService,
+    private readonly substitutions: TimetableSubstitutionsService,
   ) {}
 
   // Lịch của chính mình: giáo viên thấy các tiết mình dạy, học sinh thấy lịch lớp mình (năm học hiện hành).
@@ -112,23 +114,31 @@ export class TimetableViewService {
     for (const d of dates) {
       const semester = semesters.filter((s) => dayText(s.startDate)! <= d.date && dayText(s.endDate)! >= d.date).sort((a, b) => Number(b.schoolYearId - a.schoolYearId))[0];
       const version = semester ? pickEffective(versionLikes.filter((v) => v.semesterId === semester.id.toString()), d.date) : null;
-      const slots: ViewSlotDto[] = [];
+      let slots: ViewSlotDto[] = [];
       if (version) {
         let rows = slotCache.get(version.id);
         if (!rows) {
           rows = await this.loadSlots(BigInt(version.id), scope);
           slotCache.set(version.id, rows);
         }
-        for (const s of rows.filter((r) => r.day === d.day)) {
-          slots.push({
+        const dayRows = rows
+          .filter((r) => r.day === d.day)
+          .map((s) => ({
             period: s.period,
+            classId: s.classId.toString(),
             className: s.class.name,
             subjectName: s.assignment.subject.name,
             teacherName: s.teacher.fullName,
             roomName: s.room?.name ?? null,
             fixedName: null,
-          });
-        }
+          }));
+        // Bước 40: dạy thay theo ngày áp lên bản đang hiệu lực (mẫu tuần không đổi).
+        slots = await this.substitutions.applyToDay(
+          d.date,
+          BigInt(version.id),
+          scope.kind === 'class' ? { kind: 'class', classId: scope.classId } : { kind: 'teacher', teacherId: scope.teacherId },
+          dayRows,
+        );
       }
       // Tiết cố định hiện cả khi chưa có phiên bản: Chào cờ, Sinh hoạt lớp…
       for (const f of fixed.filter((x) => x.day === d.day)) {
@@ -206,6 +216,16 @@ export class TimetableViewService {
           class: s.className,
           subject: s.subjectName ?? s.fixedName,
           teacher: s.teacherName,
+          // Bước 40: dạy thay theo ngày.
+          substitution: s.substitution
+            ? s.substitution.kind === 'SUBSTITUTE'
+              ? `Dạy thay ${s.substitution.otherTeacherName ?? ''}`.trim()
+              : s.substitution.kind === 'REPLACED'
+                ? s.substitution.otherTeacherName
+                  ? `${s.substitution.otherTeacherName} dạy thay`
+                  : 'Tiết trống (lớp tự học)'
+                : 'Tiết trống (lớp tự học)'
+            : undefined,
           room: s.roomName,
         };
       }),

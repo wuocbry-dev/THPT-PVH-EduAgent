@@ -43,7 +43,29 @@ import {
   type VersionsQuery,
   type WeekQuery,
 } from './dto/timetable.dto.js';
+import {
+  absenceSchema,
+  absentLessonsQuerySchema,
+  createSubstitutionsSchema,
+  lockSchema,
+  monthQuerySchema,
+  rangeQuerySchema,
+  suggestionsQuerySchema,
+  suggestSchema,
+  updateSubstitutionSchema,
+  type AbsenceInput,
+  type AbsentLessonsQuery,
+  type CreateSubstitutionsInput,
+  type LockInput,
+  type MonthQuery,
+  type RangeQuery,
+  type SuggestInput,
+  type SuggestionsQuery,
+  type UpdateSubstitutionInput,
+} from './dto/timetable-smart.dto.js';
 import { frameSchema, type FrameInput } from './frame.js';
+import { TimetableSubstitutionsService } from './timetable-substitutions.service.js';
+import { TimetableSuggestService } from './timetable-suggest.service.js';
 import { TimetableViewService } from './timetable-view.service.js';
 import { TimetableService } from './timetable.service.js';
 
@@ -53,7 +75,113 @@ export class TimetableController {
   constructor(
     private readonly timetable: TimetableService,
     private readonly views: TimetableViewService,
+    private readonly suggest: TimetableSuggestService,
+    private readonly subs: TimetableSubstitutionsService,
   ) {}
+
+  // ── Bước 40: gợi ý xếp lịch (chỉ BGH)
+  @Post('suggestions')
+  startSuggestion(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(suggestSchema)) body: SuggestInput, @Req() req: Request) {
+    return this.suggest.start(user, body, req.ip);
+  }
+
+  @Get('suggestions')
+  listSuggestions(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(suggestionsQuerySchema)) query: SuggestionsQuery) {
+    return this.suggest.list(user, query);
+  }
+
+  @Get('suggestions/:id')
+  getSuggestion(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.suggest.get(user, id);
+  }
+
+  @Post('suggestions/:id/cancel')
+  @HttpCode(200)
+  cancelSuggestion(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    return this.suggest.cancel(user, id, req.ip);
+  }
+
+  @Post('suggestions/:id/retry')
+  retrySuggestion(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    return this.suggest.retry(user, id, req.ip);
+  }
+
+  // ── Bước 40: khoá ô
+  @Patch('slots/:id/lock')
+  lockSlot(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(lockSchema)) body: LockInput, @Req() req: Request) {
+    return this.timetable.setLocked(user, id, body.locked, req.ip);
+  }
+
+  @Post('versions/:id/lock-all')
+  @HttpCode(200)
+  lockAll(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(lockSchema)) body: LockInput, @Req() req: Request) {
+    return this.timetable.lockAll(user, id, body.locked, req.ip);
+  }
+
+  // ── Bước 40: giáo viên nghỉ, dạy thay theo ngày (chỉ BGH)
+  @Get('absences')
+  listAbsences(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(rangeQuerySchema)) query: RangeQuery) {
+    return this.subs.listAbsences(user, query);
+  }
+
+  @Get('absences/lessons')
+  absentLessons(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(absentLessonsQuerySchema)) query: AbsentLessonsQuery) {
+    return this.subs.absentLessons(user, query);
+  }
+
+  @Post('absences')
+  createAbsence(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(absenceSchema)) body: AbsenceInput, @Req() req: Request) {
+    return this.subs.createAbsence(user, body, { ip: req.ip });
+  }
+
+  @Delete('absences/:id')
+  @HttpCode(204)
+  async cancelAbsence(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    await this.subs.cancelAbsence(user, id, { ip: req.ip });
+  }
+
+  @Get('substitutions')
+  listSubstitutions(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(rangeQuerySchema)) query: RangeQuery) {
+    return this.subs.list(user, query);
+  }
+
+  @Get('substitutions/stats')
+  substitutionStats(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(monthQuerySchema)) query: MonthQuery) {
+    return this.subs.stats(user, query.month);
+  }
+
+  @Get('substitutions/export')
+  async exportSubstitutions(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(monthQuerySchema)) query: MonthQuery) {
+    return new StreamableFile(await this.subs.exportWorkbook(user, query.month), {
+      type: XLSX_MIME,
+      disposition: `attachment; filename="day-thay-${query.month}.xlsx"`,
+    });
+  }
+
+  @Post('substitutions')
+  createSubstitutions(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(createSubstitutionsSchema)) body: CreateSubstitutionsInput,
+    @Req() req: Request,
+  ) {
+    return this.subs.create(user, body, { ip: req.ip });
+  }
+
+  @Patch('substitutions/:id')
+  updateSubstitution(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(updateSubstitutionSchema)) body: UpdateSubstitutionInput,
+    @Req() req: Request,
+  ) {
+    return this.subs.update(user, id, body, { ip: req.ip });
+  }
+
+  @Delete('substitutions/:id')
+  @HttpCode(204)
+  async cancelSubstitution(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    await this.subs.cancel(user, id, { ip: req.ip });
+  }
 
   // ── Khung tiết (ai đăng nhập cũng xem được; sửa cần timetable:manage hoặc setting:manage)
   @Get('frame')
