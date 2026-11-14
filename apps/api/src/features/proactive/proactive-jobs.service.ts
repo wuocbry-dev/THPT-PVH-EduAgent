@@ -10,6 +10,7 @@ import {
   JOB_BRIEF,
   JOB_OPS,
   JOB_ROUTINE,
+  JOB_TASK_DIGEST,
   SCHEDULER_AGENT_RECONCILE,
   TIME_ZONE,
 } from '../../infrastructure/queue/queue.constants.js';
@@ -18,6 +19,7 @@ import { SystemErrorsService } from '../monitoring/system-errors.service.js';
 import { AgentOpsService } from './agent-ops.service.js';
 import { BriefService } from './brief.service.js';
 import { RoutineRunnerService } from './routine-runner.service.js';
+import { TaskDigestService } from './task-digest.service.js';
 
 // Worker hàng đợi `agent` (bước 38): bản tin sáng (mỗi người một lịch), tác vụ định kỳ (mỗi tác vụ một lịch),
 // chẩn đoán cảnh báo (job một lần), đối chiếu lịch lúc khởi động và 00:05 mỗi ngày.
@@ -33,6 +35,7 @@ export class ProactiveJobsService implements OnApplicationBootstrap, OnModuleDes
     private readonly briefs: BriefService,
     private readonly routines: RoutineRunnerService,
     private readonly ops: AgentOpsService,
+    private readonly digest: TaskDigestService,
     private readonly systemErrors: SystemErrorsService,
     config: ConfigService<Env, true>,
   ) {
@@ -53,6 +56,7 @@ export class ProactiveJobsService implements OnApplicationBootstrap, OnModuleDes
       await this.queue
         .queue(AGENT_QUEUE)
         ?.upsertJobScheduler(SCHEDULER_AGENT_RECONCILE, { pattern: AGENT_RECONCILE_CRON, tz: TIME_ZONE }, { name: JOB_AGENT_RECONCILE, opts: { removeOnComplete: true, removeOnFail: 50 } });
+      await this.digest.schedule();
       await this.reconcile();
     } catch (err) {
       this.logger.error(`Không dựng được lịch của agent chủ động: ${describeError(err)}`);
@@ -72,6 +76,8 @@ export class ProactiveJobsService implements OnApplicationBootstrap, OnModuleDes
         return this.routines.run(data.routineId);
       case JOB_OPS:
         return this.ops.diagnose(data.alertId);
+      case JOB_TASK_DIGEST:
+        return this.digest.runAll();
       case JOB_AGENT_RECONCILE:
         return this.reconcile();
       default:

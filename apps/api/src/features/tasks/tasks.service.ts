@@ -10,6 +10,7 @@ import {
   TASK_GROUP_NAMES,
   TASK_GROUPS,
   TASK_MAX_ASSIGNEES,
+  TASK_REMIND_MESSAGE_MAX,
   type PrivateFileUrlDto,
   type SettableTaskStatus,
   type TaskAssigneeDto,
@@ -23,6 +24,7 @@ import {
   type TaskThreadDto,
 } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
+import { defang } from '../../common/utils/defang.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
 import { stripHtml } from '../../common/utils/sanitize-content.js';
@@ -73,6 +75,25 @@ export interface ActionMeta {
   ip?: string;
   channel?: AuditChannel;
 }
+
+// Bước 39 – tiến độ một việc cho người giao (tool `task_progress`, bản tin tuần). Chỉ số lượng và tên tổ; tên người chưa
+// xong chỉ có khi người xem là người giao việc đó (`own`). Không bao giờ có bài nộp hay nội dung trao đổi.
+export interface TaskFollowUp {
+  id: string;
+  title: string;
+  dueAt: string;
+  overdue: boolean;
+  own: boolean;
+  total: number;
+  done: number;
+  byDepartment: { name: string; total: number; done: number }[];
+  pendingNames?: string[];
+  remindedToday: boolean;
+}
+
+const NO_DEPARTMENT = 'Chưa thuộc tổ';
+const FOLLOW_UP_MAX = 30;
+const PENDING_NAMES_MAX = 50;
 
 const fmt = (d: Date) => d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
 const stateOf = (a: { status: SettableTaskStatus; completedAt: Date | null; removedAt: Date | null; user: { status: string } }): AssigneeState => ({
@@ -479,13 +500,118 @@ export class TasksService {
     return this.progress(user, id);
   }
 
+  // Bước 39: việc đang mở người này giao; với task:read:all còn thấy việc người khác giao (chỉ số lượng, không tên).
+  // `multiOnly`: chỉ việc của chính mình giao từ 2 người trở lên (bản tin tuần).
+  async followUp(user: AuthUser, opts: { multiOnly?: boolean } = {}, now = new Date()): Promise<TaskFollowUp[]> {
+    this.assertCanSeeProgress(user);
+    const all = can(user, 'task:read:all') && !opts.multiOnly;
+    const tasks = await this.prisma.task.findMany({
+      where: { status: { not: 'DONE' }, ...(all ? {} : { createdBy: BigInt(user.id) }) },
+      select: {
+        id: true,
+        title: true,
+        dueAt: true,
+        createdBy: true,
+        assignees: {
+          where: COUNTED,
+          select: {
+            status: true,
+            user: { select: { fullName: true, teacherProfile: { select: { department: { select: { name: true } } } } } },
+          },
+        },
+      },
+      orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+      take: 200,
+    });
+    const picked = tasks.filter((t) => t.assignees.length > (opts.multiOnly ? 1 : 0)).slice(0, FOLLOW_UP_MAX);
+    const reminded = await this.prisma.auditLog.findMany({
+      where: {
+        action: 'task.remind',
+        targetType: 'task',
+        targetId: { in: picked.map((t) => t.id) },
+        createdAt: { gt: new Date(now.getTime() - DAY_SEC * 1000) },
+      },
+      select: { targetId: true },
+    });
+    return picked.map((t) => {
+      const own = t.createdBy.toString() === user.id;
+      const departments = new Map<string, { name: string; total: number; done: number }>();
+      for (const a of t.assignees) {
+        const name = a.user.teacherProfile?.department?.name ?? NO_DEPARTMENT;
+        const d = departments.get(name) ?? { name, total: 0, done: 0 };
+        d.total++;
+        if (a.status === 'DONE') d.done++;
+        departments.set(name, d);
+      }
+      const pendingNames = t.assignees
+        .filter((a) => a.status !== 'DONE')
+        .map((a) => a.user.fullName)
+        .sort((a, b) => a.localeCompare(b, 'vi'))
+        .slice(0, PENDING_NAMES_MAX);
+      return {
+        id: t.id.toString(),
+        title: t.title,
+        dueAt: t.dueAt.toISOString(),
+        overdue: t.dueAt < now,
+        own,
+        total: t.assignees.length,
+        done: t.assignees.filter((a) => a.status === 'DONE').length,
+        // Tổ còn nhiều người chưa xong lên trước.
+        byDepartment: [...departments.values()].sort((a, b) => b.total - b.done - (a.total - a.done) || a.name.localeCompare(b.name, 'vi')),
+        ...(own ? { pendingNames } : {}),
+        remindedToday: reminded.some((r) => r.targetId === t.id),
+      };
+    });
+  }
+
+  // Bước 39: kiểm một việc sẽ giao (bước trong kế hoạch của Trợ lý AI) mà không ghi gì: quyền, người nhận, số người nhận.
+  async previewCreate(
+    user: AuthUser,
+    input: CreateTaskInput,
+    now = new Date(),
+  ): Promise<{ title: string; recipients: number; groupsLabel: string }> {
+    assertPermission(user, 'task:assign');
+    if (input.dueAt.getTime() <= now.getTime()) throw new BadRequestException('Hạn chót phải ở tương lai');
+    const title = stripHtml(input.title).trim();
+    if (!title) throw new BadRequestException('Chưa nhập tên công việc');
+    const people = await this.resolveSelection({
+      ...input.assignees,
+      userIds: [...(input.assigneeId ? [input.assigneeId] : []), ...(input.assignees?.userIds ?? [])],
+    });
+    const departmentIds = input.assignees?.departmentIds ?? [];
+    const departments = departmentIds.length
+      ? await this.prisma.department.findMany({ where: { id: { in: departmentIds.map((d) => parseId(d)) } }, select: { name: true } })
+      : [];
+    const singles = (input.assignees?.userIds?.length ?? 0) + (input.assigneeId ? 1 : 0);
+    const parts = [
+      ...departments.map((d) => `tổ ${d.name}`),
+      ...(input.assignees?.groups ?? []).map((g) => TASK_GROUP_NAMES[g].toLowerCase()),
+      ...(singles > 0 ? [`${singles} người chọn riêng`] : []),
+    ];
+    return { title, recipients: people.length, groupsLabel: parts.join(', ') };
+  }
+
+  // Bước 39: kiểm trước một lần nhắc (kế hoạch của Trợ lý AI): quyền, việc có thật, số người chưa xong, đã nhắc hôm nay chưa.
+  async previewRemind(user: AuthUser, id: string): Promise<{ title: string; pending: number; remindedToday: boolean }> {
+    assertPermission(user, 'task:assign');
+    const task = await this.findOrThrow(id);
+    const pending = await this.prisma.taskAssignee.count({ where: { taskId: task.id, ...COUNTED, status: { not: 'DONE' } } });
+    const last = await this.prisma.auditLog.findFirst({
+      where: { action: 'task.remind', targetType: 'task', targetId: task.id, createdAt: { gt: new Date(Date.now() - DAY_SEC * 1000) } },
+      select: { id: true },
+    });
+    return { title: task.title, pending, remindedToday: !!last };
+  }
+
   // Nhắc những người còn tính mà chưa xong: Telegram nếu đã liên kết, không thì hộp thông báo web. Tối đa 1 lần/ngày/việc.
-  async remind(user: AuthUser, id: string, meta: ActionMeta = {}): Promise<{ reminded: number }> {
+  // Bước 39: `message` (do Trợ lý AI viết, một đoạn cho cả lần nhắc) thay câu mặc định; hệ thống làm sạch bằng defang(),
+  // cắt TASK_REMIND_MESSAGE_MAX ký tự và tự thêm "Chào <họ tên>," cho từng người. Không bao giờ kèm tên người khác.
+  async remind(user: AuthUser, id: string, meta: ActionMeta = {}, opts: { message?: string } = {}): Promise<{ reminded: number }> {
     assertPermission(user, 'task:assign');
     const task = await this.findOrThrow(id);
     const pending = await this.prisma.taskAssignee.findMany({
       where: { taskId: task.id, ...COUNTED, status: { not: 'DONE' } },
-      select: { userId: true, user: { select: { telegramChatId: true } } },
+      select: { userId: true, user: { select: { telegramChatId: true, fullName: true } } },
     });
     if (pending.length === 0) return { reminded: 0 };
     const { count, retryAfterSec } = await this.limits.increment('task-remind', task.id.toString(), DAY_SEC);
@@ -496,10 +622,13 @@ export class TasksService {
       );
     }
     const title = 'Nhắc việc chưa xong';
-    const body = `Việc "${task.title}" (hạn ${fmt(task.dueAt)}) bạn chưa báo hoàn thành.`;
-    await this.notifications.notify(pending.filter((p) => p.user.telegramChatId).map((p) => ({ userId: p.userId, title, body })), 'telegram');
-    await this.notifications.notify(pending.filter((p) => !p.user.telegramChatId).map((p) => ({ userId: p.userId, title, body })), 'web');
-    await this.record(user, 'remind', task, meta, { reminded: pending.length });
+    const custom = opts.message ? defang(opts.message.replace(/\s+/g, ' ').trim().slice(0, TASK_REMIND_MESSAGE_MAX)) : '';
+    const body = (fullName: string) =>
+      custom ? `Chào ${fullName},\n${custom}` : `Việc "${task.title}" (hạn ${fmt(task.dueAt)}) bạn chưa báo hoàn thành.`;
+    const item = (p: (typeof pending)[number]) => ({ userId: p.userId, title, body: body(p.user.fullName) });
+    await this.notifications.notify(pending.filter((p) => p.user.telegramChatId).map(item), 'telegram');
+    await this.notifications.notify(pending.filter((p) => !p.user.telegramChatId).map(item), 'web');
+    await this.record(user, 'remind', task, meta, { reminded: pending.length, ...(custom ? { written: true } : {}) });
     return { reminded: pending.length };
   }
 

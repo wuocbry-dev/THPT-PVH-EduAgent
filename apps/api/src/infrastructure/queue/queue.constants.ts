@@ -28,6 +28,7 @@ export const JOB_BRIEF = 'brief'; // data { userId }
 export const JOB_ROUTINE = 'routine'; // data { routineId }
 export const JOB_OPS = 'ops'; // data { alertId }
 export const JOB_AGENT_RECONCILE = 'reconcile'; // dựng lại lịch bản tin/tác vụ (người mới thành BGH/ADMIN…)
+export const JOB_TASK_DIGEST = 'task-digest'; // bước 39: bản tin việc hằng tuần cho người giao việc
 
 // Mã bộ lập lịch lặp (job scheduler) trong Redis.
 export const SCHEDULER_PUBLISH_SWEEP = 'publish-sweep';
@@ -46,6 +47,8 @@ export const SCHEDULER_RETENTION = 'retention-nightly';
 export const RETENTION_CRON = '45 2 * * *'; // 02:45 giờ Việt Nam (trước sao lưu, ít người dùng)
 export const SCHEDULER_AGENT_RECONCILE = 'agent-reconcile';
 export const AGENT_RECONCILE_CRON = '5 0 * * *'; // 00:05 giờ Việt Nam
+export const SCHEDULER_TASK_DIGEST = 'task-digest-weekly';
+export const TASK_DIGEST_CRON = '0 7 * * 1'; // 07:00 thứ Hai giờ Việt Nam
 export const briefSchedulerId = (userId: string) => `brief-${userId}`;
 export const routineSchedulerId = (routineId: string) => `routine-${routineId}`;
 

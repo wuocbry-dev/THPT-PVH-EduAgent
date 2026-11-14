@@ -72,6 +72,13 @@ export class TasksAgentTools implements AgentToolProvider {
           return jsonResult({ id: task.id, title: task.title, dueAt: task.dueAt, priority: task.priority, assigneeCount: task.assigneeCount });
         },
       ),
+      tool(
+        'task_progress',
+        'Tiến độ các việc đang mở mà người dùng đã giao (người có quyền xem mọi việc thấy thêm việc người khác giao): số đã xong/tổng, theo từng tổ, hạn, đã nhắc hôm nay chưa. Tên người chưa xong (pendingNames) CHỈ có ở việc chính người dùng giao (own = true). Không có nội dung bài nộp hay trao đổi. Muốn nhắc người chưa xong thì đề xuất bước remind_task trong propose_plan.',
+        {},
+        async () => jsonResult({ tasks: await this.tasks.followUp(user) }),
+        { annotations: { readOnlyHint: true } },
+      ),
     ];
   }
 }

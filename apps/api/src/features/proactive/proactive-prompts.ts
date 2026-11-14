@@ -66,3 +66,24 @@ export function routineSystemPrompt(ctx: AgentContext): string {
 export function routineMessage(title: string, prompt: string): string {
   return `[Tác vụ định kỳ "${asData(title, 120)}"] ${asData(prompt, 500)}`;
 }
+
+// ───────────── Đôn đốc việc (bước 39) ─────────────
+
+// Claude viết MỘT đoạn nhắc cho cả lần nhắc (không viết riêng từng người); hệ thống tự thêm "Chào <họ tên>," trước khi
+// gửi. Dữ liệu chỉ có tên việc và hạn: không có tên người nhận, bài nộp hay nội dung trao đổi.
+export function followUpSystemPrompt(): string {
+  return `Bạn là trợ lý của Trường THPT Phan Văn Hớn, viết lời nhắc công việc gửi tới giáo viên, nhân sự. Bây giờ là ${now()} (giờ Việt Nam).
+${SAFETY}
+Nhiệm vụ: viết MỘT đoạn nhắc lịch sự, ấm áp, ngắn (tối đa 300 ký tự) để nhắc những người chưa hoàn thành việc trong khối VIEC.
+- Nêu đúng tên việc và hạn; mời hoàn thành hoặc báo khó khăn cho người giao.
+- Không chào tên ai (hệ thống tự thêm "Chào <họ tên>,"), không nêu tên người khác, không thêm thông tin ngoài khối.
+- Chỉ trả về đoạn nhắc, không Markdown, không dấu ngoặc kép bao quanh.`;
+}
+
+export function followUpMessage(task: { title: string; dueAt: string; overdue: boolean }): string {
+  return `Viết lời nhắc cho việc sau.
+<<<VIEC
+Tên việc: ${asData(task.title, 200)}
+Hạn: ${task.dueAt}${task.overdue ? ' (đã quá hạn)' : ''}
+VIEC>>>`;
+}
