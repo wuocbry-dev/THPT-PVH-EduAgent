@@ -1,11 +1,17 @@
-import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  ANNOUNCEMENT_EDIT_HOURS,
+  ANNOUNCEMENT_MAX_FILES,
+  ANNOUNCEMENT_SCHEDULE_MAX_DAYS,
   ANNOUNCEMENTS_PER_HOUR,
   audienceLabel,
   type AnnouncementDto,
+  type AnnouncementRevisionDto,
+  type AnnouncementState,
   type AudienceTargetsDto,
   type InboxDto,
   type InboxItemDto,
+  type PrivateFileUrlDto,
 } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -16,20 +22,30 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { PrivateFilesService, toPrivateFileDto } from '../private-files/private-files.service.js';
 import { audienceTargets, resolveTarget, viewerScope, visibleWhere } from './audience.js';
-import type { CreateAnnouncementInput, MarkReadInput } from './dto/announcements.dto.js';
+import type { CreateAnnouncementInput, MarkReadInput, UpdateAnnouncementInput } from './dto/announcements.dto.js';
 
 const INBOX_LIMIT = 60;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const FILE_READS_PER_MINUTE = 120;
 const INCLUDE = {
   class: { select: { name: true } },
   creator: { select: { fullName: true } },
-  _count: { select: { reads: true } },
+  attachments: { include: { file: true }, orderBy: { position: 'asc' } },
+  _count: { select: { reads: true, revisions: true } },
 } satisfies Prisma.AnnouncementInclude;
 type AnnouncementRow = Prisma.AnnouncementGetPayload<{ include: typeof INCLUDE }>;
+
+const stateOf = (a: { publishAt: Date; cancelledAt: Date | null }, now = new Date()): AnnouncementState =>
+  a.cancelledAt ? 'CANCELLED' : a.publishAt.getTime() > now.getTime() ? 'SCHEDULED' : 'SENT';
 
 // Thông báo theo đối tượng và hộp thông báo trong cổng (bước 20).
 // Gửi: announcement:send — giáo viên chỉ cho lớp mình dạy/chủ nhiệm; announcement:manage (BGH) mọi đối tượng.
 // Xem: ai đăng nhập cũng có hộp thông báo của mình (thông báo đúng đối tượng + thông báo hệ thống của chính mình).
+// Bước 37: sửa (người gửi trong 24 giờ, BGH lúc nào cũng được; lịch sử ở announcement_revisions, trạng thái đã đọc giữ
+// nguyên, không đổi đối tượng sau khi gửi), hẹn giờ gửi (chỉ hiện khi publish_at <= hiện tại), tệp/ảnh ở kho riêng tư.
 @Injectable()
 export class AnnouncementsService {
   constructor(
@@ -37,6 +53,7 @@ export class AnnouncementsService {
     private readonly audit: AuditLogService,
     private readonly limits: RateLimitService,
     private readonly storage: StorageService,
+    private readonly files: PrivateFilesService,
   ) {}
 
   async inbox(user: AuthUser): Promise<InboxDto> {
@@ -46,7 +63,7 @@ export class AnnouncementsService {
       this.prisma.announcement.findMany({
         where,
         include: { ...INCLUDE, reads: { where: { userId: uid }, select: { userId: true } } },
-        orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: [{ pinned: 'desc' }, { publishAt: 'desc' }, { id: 'desc' }],
         take: INBOX_LIMIT,
       }),
       this.prisma.notification.findMany({ where: { userId: uid }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: INBOX_LIMIT }),
@@ -58,11 +75,13 @@ export class AnnouncementsService {
         id: a.id.toString(),
         title: a.title,
         body: a.content,
-        createdAt: a.createdAt.toISOString(),
+        createdAt: a.publishAt.toISOString(),
         read: a.reads.length > 0,
         pinned: a.pinned,
         audienceLabel: audienceLabel(a.audience, a.gradeLevel, a.class?.name ?? null),
         senderName: a.creator.fullName,
+        editedAt: a.editedAt?.toISOString() ?? null,
+        attachments: a.attachments.map((x) => toPrivateFileDto(x.file)),
       })),
       ...notifications.map((n) => ({
         kind: 'NOTIFICATION' as const,
@@ -74,6 +93,8 @@ export class AnnouncementsService {
         pinned: false,
         audienceLabel: null,
         senderName: null,
+        editedAt: null,
+        attachments: [],
       })),
     ]
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt))
@@ -116,32 +137,35 @@ export class AnnouncementsService {
     return audienceTargets(this.prisma, user, can(user, 'announcement:manage'));
   }
 
-  // Thông báo đã gửi: BGH thấy mọi thông báo, giáo viên thấy thông báo của mình (kèm số người đã đọc).
+  // Thông báo đã gửi/đã hẹn: BGH thấy mọi thông báo, giáo viên thấy thông báo của mình (kèm số người đã đọc).
   async sent(user: AuthUser): Promise<AnnouncementDto[]> {
     assertPermission(user, 'announcement:send');
     const rows = await this.prisma.announcement.findMany({
       where: can(user, 'announcement:manage') ? {} : { createdBy: BigInt(user.id) },
       include: INCLUDE,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ publishAt: 'desc' }, { id: 'desc' }],
       take: 100,
     });
-    return rows.map(toDto);
+    return rows.map((r) => this.toDto(r, user));
   }
 
   async create(user: AuthUser, input: CreateAnnouncementInput, ip?: string): Promise<AnnouncementDto> {
     assertPermission(user, 'announcement:send');
     const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
-    const content = sanitizeContent(input.content, (url) => this.storage.mediaKindOfUrl(url));
-    if (!stripHtml(content).trim() && !/<(img|video)\b/i.test(content)) throw new BadRequestException('Nội dung trống sau khi làm sạch');
-    const title = stripHtml(input.title).trim();
-    if (!title) throw new BadRequestException('Chưa nhập tiêu đề');
+    const { title, content } = this.cleanText(input.title, input.content);
+    const now = new Date();
+    const publishAt = input.publishAt ? this.futurePublishAt(input.publishAt, now) : now;
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
-    if (expiresAt && expiresAt.getTime() <= Date.now()) throw new BadRequestException('Hạn hiển thị phải ở tương lai');
+    if (expiresAt && expiresAt.getTime() <= Math.max(now.getTime(), publishAt.getTime())) {
+      throw new BadRequestException('Hạn hiển thị phải sau giờ gửi');
+    }
 
     const { count, retryAfterSec } = await this.limits.increment('announcement-send', user.id, 3600);
     if (count > ANNOUNCEMENTS_PER_HOUR) {
       throw new HttpException(`Bạn gửi quá nhiều thông báo, vui lòng thử lại sau ${Math.ceil(retryAfterSec / 60)} phút`, HttpStatus.TOO_MANY_REQUESTS);
     }
+    const files = await this.claimFiles(user, input.attachmentIds ?? []);
+    const scheduled = publishAt.getTime() > now.getTime();
     const row = await this.prisma.announcement.create({
       data: {
         title,
@@ -151,61 +175,280 @@ export class AnnouncementsService {
         classId: target.classId,
         pinned: input.pinned ?? false,
         expiresAt,
+        publishAt,
+        publishedAt: scheduled ? null : now,
         createdBy: BigInt(user.id),
+        attachments: { create: files.map((f, i) => ({ fileId: f.id, position: i })) },
       },
       include: INCLUDE,
     });
-    await this.record(user, 'announcement.create', row, ip);
-    return toDto(row);
+    await this.record(user, scheduled ? 'announcement.schedule' : 'announcement.create', row, ip, {
+      ...(scheduled ? { publishAt: publishAt.toISOString() } : {}),
+      files: files.length || undefined,
+    });
+    return this.toDto(row, user);
   }
 
-  // Người gửi xoá thông báo của mình; BGH xoá được mọi thông báo.
+  // Sửa thông báo. Đã gửi: người gửi trong 24 giờ, BGH lúc nào cũng được; không đổi đối tượng/giờ gửi. Chưa tới giờ gửi
+  // (hoặc đã huỷ hẹn): đổi được cả đối tượng và giờ gửi (hẹn lại). Nội dung cũ vào lịch sử; trạng thái đã đọc giữ nguyên.
+  async update(user: AuthUser, id: string, input: UpdateAnnouncementInput, ip?: string): Promise<AnnouncementDto> {
+    assertPermission(user, 'announcement:send');
+    const row = await this.ownOrManaged(user, id);
+    const now = new Date();
+    const state = stateOf(row, now);
+    if (!this.canEdit(user, row, now)) {
+      throw new ForbiddenException(`Đã quá ${ANNOUNCEMENT_EDIT_HOURS} giờ kể từ lúc gửi: chỉ Ban giám hiệu sửa được thông báo này`);
+    }
+    const data: Prisma.AnnouncementUncheckedUpdateInput = {};
+    const changed: string[] = [];
+
+    const audienceTouched =
+      (input.audience !== undefined && input.audience !== row.audience) ||
+      (input.gradeLevel !== undefined && (input.gradeLevel ?? null) !== row.gradeLevel) ||
+      (input.classId !== undefined && (input.classId ?? null) !== (row.classId?.toString() ?? null));
+    if (audienceTouched) {
+      if (state === 'SENT') throw new BadRequestException('Thông báo đã gửi nên không đổi được đối tượng; hãy gửi thông báo mới');
+      const target = resolveTarget(
+        {
+          audience: input.audience ?? row.audience,
+          gradeLevel: input.gradeLevel === undefined ? row.gradeLevel : input.gradeLevel,
+          classId: input.classId === undefined ? row.classId?.toString() : input.classId,
+        },
+        await audienceTargets(this.prisma, user, can(user, 'announcement:manage')),
+      );
+      Object.assign(data, { audience: target.audience, gradeLevel: target.gradeLevel, classId: target.classId });
+      changed.push('audience');
+    }
+
+    let revision: { title: string; content: string } | null = null;
+    if (input.title !== undefined || input.content !== undefined) {
+      const { title, content } = this.cleanText(input.title ?? row.title, input.content ?? row.content);
+      if (title !== row.title || content !== row.content) {
+        revision = { title: row.title, content: row.content };
+        data.title = title;
+        data.content = content;
+        changed.push('content');
+      }
+    }
+    if (input.pinned !== undefined && input.pinned !== row.pinned) {
+      data.pinned = input.pinned;
+      changed.push('pinned');
+    }
+
+    let publishAt = row.publishAt;
+    if (input.publishAt !== undefined) {
+      const wanted = input.publishAt ? this.futurePublishAt(input.publishAt, now) : now;
+      if (wanted.getTime() !== row.publishAt.getTime() || row.cancelledAt) {
+        if (state === 'SENT') throw new BadRequestException('Thông báo đã gửi nên không đổi được giờ gửi');
+        publishAt = wanted;
+        const sendNow = wanted.getTime() <= now.getTime();
+        Object.assign(data, { publishAt: wanted, cancelledAt: null, publishedAt: sendNow ? now : null });
+        changed.push('publishAt');
+      }
+    }
+    if (input.expiresAt !== undefined) {
+      const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+      if (expiresAt && expiresAt.getTime() <= Math.max(now.getTime(), publishAt.getTime())) {
+        throw new BadRequestException('Hạn hiển thị phải sau giờ gửi');
+      }
+      if ((expiresAt?.getTime() ?? null) !== (row.expiresAt?.getTime() ?? null)) {
+        data.expiresAt = expiresAt;
+        changed.push('expiresAt');
+      }
+    }
+
+    // Tệp/ảnh: danh sách mới thay danh sách cũ; tệp đã gắn giữ nguyên, tệp mới phải của chính người sửa; tệp bỏ ra bị xoá.
+    let removedFiles: bigint[] = [];
+    let attachments: { fileId: bigint; position: number }[] | null = null;
+    if (input.attachmentIds !== undefined) {
+      const current = row.attachments.map((a) => a.fileId.toString());
+      const wanted = [...new Set(input.attachmentIds)];
+      if (wanted.join(',') !== current.join(',')) {
+        const fresh = await this.claimFiles(user, wanted.filter((w) => !current.includes(w)));
+        attachments = wanted.map((w, i) => ({ fileId: BigInt(w), position: i }));
+        removedFiles = row.attachments.filter((a) => !wanted.includes(a.fileId.toString())).map((a) => a.fileId);
+        if (fresh.length + current.length - removedFiles.length !== wanted.length) throw new BadRequestException('Có tệp không hợp lệ');
+        changed.push('attachments');
+      }
+    }
+
+    if (changed.length === 0) return this.toDto(row, user);
+    if (state === 'SENT' && changed.some((c) => c === 'content' || c === 'attachments')) data.editedAt = now;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (revision) await tx.announcementRevision.create({ data: { announcementId: row.id, ...revision, editedBy: BigInt(user.id) } });
+      if (attachments) {
+        await tx.announcementAttachment.deleteMany({ where: { announcementId: row.id } });
+        await tx.announcementAttachment.createMany({ data: attachments.map((a) => ({ announcementId: row.id, ...a })) });
+      }
+      return tx.announcement.update({ where: { id: row.id }, data, include: INCLUDE });
+    });
+    await this.files.purge(removedFiles);
+    await this.record(user, 'announcement.update', updated, ip, { fields: changed, state });
+    return this.toDto(updated, user);
+  }
+
+  // Huỷ hẹn giờ: chỉ khi chưa tới giờ gửi. Thông báo không bao giờ hiện; hẹn lại bằng cách sửa giờ gửi.
+  async cancel(user: AuthUser, id: string, ip?: string): Promise<AnnouncementDto> {
+    assertPermission(user, 'announcement:send');
+    const row = await this.ownOrManaged(user, id);
+    const { count } = await this.prisma.announcement.updateMany({
+      where: { id: row.id, cancelledAt: null, publishAt: { gt: new Date() } },
+      data: { cancelledAt: new Date() },
+    });
+    if (count !== 1) throw new ConflictException('Chỉ huỷ được thông báo đang hẹn giờ, chưa tới giờ gửi');
+    const updated = await this.prisma.announcement.findUniqueOrThrow({ where: { id: row.id }, include: INCLUDE });
+    await this.record(user, 'announcement.cancel', updated, ip);
+    return this.toDto(updated, user);
+  }
+
+  // Lịch sử sửa (nội dung trước mỗi lần sửa), mới nhất trước: người gửi và BGH.
+  async revisions(user: AuthUser, id: string): Promise<AnnouncementRevisionDto[]> {
+    assertPermission(user, 'announcement:send');
+    const row = await this.ownOrManaged(user, id);
+    const rows = await this.prisma.announcementRevision.findMany({
+      where: { announcementId: row.id },
+      include: { editor: { select: { fullName: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return rows.map((r) => ({ id: r.id.toString(), title: r.title, content: r.content, editorName: r.editor.fullName, createdAt: r.createdAt.toISOString() }));
+  }
+
+  // URL đọc tệp/ảnh (ký sẵn 5 phút): người thấy thông báo trong hộp thư, người gửi và BGH. Người khác: 404.
+  async fileUrl(user: AuthUser, id: string, fileId: string): Promise<PrivateFileUrlDto> {
+    const link = await this.prisma.announcementAttachment.findFirst({
+      where: { announcementId: parseId(id), fileId: parseId(fileId) },
+      include: { file: true, announcement: { select: { createdBy: true } } },
+    });
+    const visible =
+      !!link &&
+      ((can(user, 'announcement:send') && (link.announcement.createdBy.toString() === user.id || can(user, 'announcement:manage'))) ||
+        (await this.prisma.announcement.count({ where: { AND: [{ id: link.announcementId }, await this.inboxWhere(user)] } })) > 0);
+    if (!link || !visible) throw new NotFoundException('Không tìm thấy tệp');
+    const { count } = await this.limits.increment('announcement-file', user.id, 60);
+    if (count > FILE_READS_PER_MINUTE) throw new HttpException('Mở tệp quá nhiều lần, thử lại sau ít phút', HttpStatus.TOO_MANY_REQUESTS);
+    // Ảnh xem ngay trong trang; tệp tài liệu luôn tải về.
+    return this.files.readUrl(link.file, !link.file.mimeType.startsWith('image/'));
+  }
+
+  // Người gửi xoá thông báo của mình; BGH xoá được mọi thông báo. Tệp/ảnh ở kho riêng tư bị xoá theo.
   async remove(user: AuthUser, id: string, ip?: string): Promise<void> {
     assertPermission(user, 'announcement:send');
-    const row = await this.prisma.announcement.findUnique({ where: { id: parseId(id) }, include: INCLUDE });
-    if (!row) throw new NotFoundException('Không tìm thấy thông báo');
-    if (row.createdBy.toString() !== user.id && !can(user, 'announcement:manage')) {
-      throw new ForbiddenException('Bạn chỉ xoá được thông báo do mình gửi');
-    }
+    const row = await this.ownOrManaged(user, id, 'Bạn chỉ xoá được thông báo do mình gửi');
     await this.prisma.announcement.delete({ where: { id: row.id } });
+    await this.files.purge(row.attachments.map((a) => a.fileId));
     await this.record(user, 'announcement.delete', row, ip);
   }
 
-  // Thông báo đúng đối tượng của người xem, còn hạn hiển thị.
-  private async inboxWhere(user: AuthUser): Promise<Prisma.AnnouncementWhereInput> {
-    const scope = await viewerScope(this.prisma, user, can(user, 'announcement:manage'));
-    return { AND: [visibleWhere<Prisma.AnnouncementWhereInput>(scope, user.id), { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }] };
+  // Bộ lập lịch (mỗi phút, và quét bù khi khởi động): ghi nhận các thông báo hẹn giờ đã tới giờ gửi. Người nhận thấy thông
+  // báo đúng giờ vì hộp thư lọc theo publish_at lúc truy vấn; bước này chỉ đánh dấu đã gửi và ghi audit.
+  async activateDue(now = new Date()): Promise<number> {
+    const due = await this.prisma.announcement.findMany({
+      where: { publishedAt: null, cancelledAt: null, publishAt: { lte: now } },
+      include: INCLUDE,
+      take: 200,
+    });
+    let activated = 0;
+    for (const row of due) {
+      const { count } = await this.prisma.announcement.updateMany({ where: { id: row.id, publishedAt: null, cancelledAt: null }, data: { publishedAt: now } });
+      if (count !== 1) continue;
+      activated++;
+      await this.audit.record({
+        userId: null,
+        channel: 'scheduler',
+        action: 'announcement.publish',
+        targetType: 'announcement',
+        targetId: row.id.toString(),
+        params: { audience: audienceLabel(row.audience, row.gradeLevel, row.class?.name ?? null) },
+        ok: true,
+      });
+    }
+    return activated;
   }
 
-  private record(user: AuthUser, action: string, row: AnnouncementRow, ip: string | undefined) {
+  // Thông báo đúng đối tượng của người xem, đã tới giờ gửi, chưa huỷ hẹn, còn hạn hiển thị.
+  private async inboxWhere(user: AuthUser): Promise<Prisma.AnnouncementWhereInput> {
+    const scope = await viewerScope(this.prisma, user, can(user, 'announcement:manage'));
+    const now = new Date();
+    return {
+      AND: [
+        visibleWhere<Prisma.AnnouncementWhereInput>(scope, user.id),
+        { publishAt: { lte: now }, cancelledAt: null },
+        { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      ],
+    };
+  }
+
+  private async ownOrManaged(user: AuthUser, id: string, message = 'Bạn chỉ sửa được thông báo do mình gửi'): Promise<AnnouncementRow> {
+    const row = await this.prisma.announcement.findUnique({ where: { id: parseId(id) }, include: INCLUDE });
+    if (!row) throw new NotFoundException('Không tìm thấy thông báo');
+    if (row.createdBy.toString() !== user.id && !can(user, 'announcement:manage')) throw new ForbiddenException(message);
+    return row;
+  }
+
+  // Người gửi: trước giờ gửi, và tới 24 giờ sau giờ gửi. BGH: lúc nào cũng được.
+  private canEdit(user: AuthUser, row: AnnouncementRow, now = new Date()): boolean {
+    if (can(user, 'announcement:manage')) return true;
+    if (row.createdBy.toString() !== user.id || !can(user, 'announcement:send')) return false;
+    return now.getTime() - row.publishAt.getTime() <= ANNOUNCEMENT_EDIT_HOURS * HOUR_MS;
+  }
+
+  private cleanText(rawTitle: string, rawContent: string): { title: string; content: string } {
+    const content = sanitizeContent(rawContent, (url) => this.storage.mediaKindOfUrl(url));
+    if (!stripHtml(content).trim() && !/<(img|video)\b/i.test(content)) throw new BadRequestException('Nội dung trống sau khi làm sạch');
+    const title = stripHtml(rawTitle).trim();
+    if (!title) throw new BadRequestException('Chưa nhập tiêu đề');
+    return { title, content };
+  }
+
+  private futurePublishAt(value: string, now: Date): Date {
+    const at = new Date(value);
+    if (at.getTime() <= now.getTime()) throw new BadRequestException('Giờ gửi phải ở tương lai; muốn gửi ngay thì để trống');
+    if (at.getTime() > now.getTime() + ANNOUNCEMENT_SCHEDULE_MAX_DAYS * DAY_MS) {
+      throw new BadRequestException(`Chỉ hẹn giờ gửi trong vòng ${ANNOUNCEMENT_SCHEDULE_MAX_DAYS} ngày tới`);
+    }
+    return at;
+  }
+
+  private claimFiles(user: AuthUser, ids: string[]) {
+    if (ids.length > ANNOUNCEMENT_MAX_FILES) throw new BadRequestException(`Tối đa ${ANNOUNCEMENT_MAX_FILES} tệp mỗi thông báo`);
+    return this.files.claim(user, ids, 'ANNOUNCEMENT');
+  }
+
+  private toDto(a: AnnouncementRow, viewer: AuthUser): AnnouncementDto {
+    return {
+      id: a.id.toString(),
+      title: a.title,
+      content: a.content,
+      audience: a.audience,
+      gradeLevel: a.gradeLevel,
+      classId: a.classId?.toString() ?? null,
+      className: a.class?.name ?? null,
+      audienceLabel: audienceLabel(a.audience, a.gradeLevel, a.class?.name ?? null),
+      pinned: a.pinned,
+      expiresAt: a.expiresAt?.toISOString() ?? null,
+      createdAt: a.createdAt.toISOString(),
+      createdById: a.createdBy.toString(),
+      createdByName: a.creator.fullName,
+      readCount: a._count.reads,
+      publishAt: a.publishAt.toISOString(),
+      state: stateOf(a),
+      editedAt: a.editedAt?.toISOString() ?? null,
+      revisionCount: a._count.revisions,
+      attachments: a.attachments.map((x) => toPrivateFileDto(x.file)),
+      canEdit: this.canEdit(viewer, a),
+    };
+  }
+
+  private record(user: AuthUser, action: string, row: AnnouncementRow, ip: string | undefined, extra: Record<string, unknown> = {}) {
     return this.audit.record({
       userId: user.id,
       channel: 'web',
       action,
       targetType: 'announcement',
       targetId: row.id.toString(),
-      params: { title: row.title, audience: audienceLabel(row.audience, row.gradeLevel, row.class?.name ?? null) },
+      params: { title: row.title, audience: audienceLabel(row.audience, row.gradeLevel, row.class?.name ?? null), ...extra },
       ok: true,
       ip,
     });
   }
-}
-
-function toDto(a: AnnouncementRow): AnnouncementDto {
-  return {
-    id: a.id.toString(),
-    title: a.title,
-    content: a.content,
-    audience: a.audience,
-    gradeLevel: a.gradeLevel,
-    classId: a.classId?.toString() ?? null,
-    className: a.class?.name ?? null,
-    audienceLabel: audienceLabel(a.audience, a.gradeLevel, a.class?.name ?? null),
-    pinned: a.pinned,
-    expiresAt: a.expiresAt?.toISOString() ?? null,
-    createdAt: a.createdAt.toISOString(),
-    createdById: a.createdBy.toString(),
-    createdByName: a.creator.fullName,
-    readCount: a._count.reads,
-  };
 }

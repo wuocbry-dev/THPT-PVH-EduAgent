@@ -256,6 +256,10 @@ export const ROUTES: Record<string, Access> = {
   'GET /announcements/sent': ['announcement:send'],
   'POST /announcements': ['announcement:send|announcement:manage'], // giáo viên: lớp mình dạy/chủ nhiệm; announcement:manage: mọi đối tượng
   'DELETE /announcements/:id': ['announcement:send|announcement:manage'], // người gửi hoặc announcement:manage
+  'PATCH /announcements/:id': ['announcement:send'], // bước 37: người gửi trong 24 giờ, BGH lúc nào cũng được; không đổi đối tượng sau khi gửi
+  'POST /announcements/:id/cancel': ['announcement:send'], // chỉ khi đang hẹn giờ
+  'GET /announcements/:id/revisions': ['announcement:send'], // người gửi và BGH
+  'POST /announcements/:id/files/:fileId/access': 'self', // người thấy thông báo, người gửi, BGH; khác → 404; URL ký sẵn 5 phút
 
   // Thư viện số (bước 21): danh mục công khai chỉ tài liệu toàn trường; đọc phải đăng nhập và đúng đối tượng xem.
   'GET /public/library/home': 'public',

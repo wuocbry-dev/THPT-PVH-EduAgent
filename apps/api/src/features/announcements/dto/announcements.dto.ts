@@ -1,9 +1,9 @@
-import { ANNOUNCEMENT_CONTENT_MAX, ANNOUNCEMENT_TITLE_MAX, AUDIENCES } from '@pvh/shared';
+import { ANNOUNCEMENT_CONTENT_MAX, ANNOUNCEMENT_MAX_FILES, ANNOUNCEMENT_TITLE_MAX, AUDIENCES } from '@pvh/shared';
 import { z } from 'zod';
 
 const id = z.string().regex(/^\d{1,18}$/, 'Mã không hợp lệ');
 
-export const createAnnouncementSchema = z.object({
+const fields = {
   title: z.string().trim().min(1, 'Chưa nhập tiêu đề').max(ANNOUNCEMENT_TITLE_MAX),
   content: z.string().trim().min(1, 'Chưa nhập nội dung').max(ANNOUNCEMENT_CONTENT_MAX, 'Nội dung quá dài'),
   audience: z.enum(AUDIENCES),
@@ -11,8 +11,17 @@ export const createAnnouncementSchema = z.object({
   classId: id.nullish(),
   pinned: z.boolean().optional(),
   expiresAt: z.iso.datetime({ offset: true, error: 'Hạn hiển thị không hợp lệ' }).nullish(),
-});
+  // Bước 37: hẹn giờ gửi (bỏ trống = gửi ngay) và tệp/ảnh ở kho riêng tư.
+  publishAt: z.iso.datetime({ offset: true, error: 'Giờ gửi không hợp lệ' }).nullish(),
+  attachmentIds: z.array(id).max(ANNOUNCEMENT_MAX_FILES, `Tối đa ${ANNOUNCEMENT_MAX_FILES} tệp mỗi thông báo`).optional(),
+};
+
+export const createAnnouncementSchema = z.object(fields);
 export type CreateAnnouncementInput = z.infer<typeof createAnnouncementSchema>;
+
+// Sửa: mọi trường tuỳ chọn; trường không gửi thì giữ nguyên.
+export const updateAnnouncementSchema = z.object(fields).partial();
+export type UpdateAnnouncementInput = z.infer<typeof updateAnnouncementSchema>;
 
 // Đánh dấu đã đọc: theo từng mục, hoặc tất cả.
 export const markReadSchema = z.object({

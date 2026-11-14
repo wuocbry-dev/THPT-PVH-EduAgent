@@ -48,6 +48,7 @@ import { SystemErrorsService } from '../monitoring/system-errors.service.js';
 import { PostsService } from '../posts/posts.service.js';
 import { PrivateFilesService } from '../private-files/private-files.service.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
+import { AnnouncementsService } from '../announcements/announcements.service.js';
 import { RolloverService } from '../rollover/rollover.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
@@ -72,6 +73,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly media: MediaService,
     private readonly privateFiles: PrivateFilesService,
     private readonly quizzes: QuizzesService,
+    private readonly announcements: AnnouncementsService,
     private readonly monitoring: MonitoringService,
     private readonly backups: BackupService,
     private readonly rollover: RolloverService,
@@ -115,6 +117,11 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     } catch (err) {
       this.logger.error(`Không báo được bài trắc nghiệm tới giờ mở: ${describeError(err)}`);
     }
+    try {
+      await this.announcements.activateDue(now);
+    } catch (err) {
+      this.logger.error(`Không kích hoạt được thông báo hẹn giờ: ${describeError(err)}`);
+    }
   }
 
   private startWorkers(): void {
@@ -137,7 +144,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
 
     start(PUBLISH_QUEUE, async (job) => {
       const result = await this.publisher.process(job);
-      // Bước 37: lượt quét mỗi phút cũng xử lý nội dung hẹn giờ khác (trắc nghiệm tới giờ mở).
+      // Bước 37: lượt quét mỗi phút cũng xử lý nội dung hẹn giờ khác (trắc nghiệm tới giờ mở, thông báo hẹn giờ).
       if (job.name === JOB_PUBLISH_SWEEP) await this.contentSweep();
       return result;
     }).on('failed', (job, err) => {

@@ -8,6 +8,13 @@ export const PRIVATE_FILE_NAME_MAX = 200;
 // Số lần xin tải lên mỗi giờ của một người (RateLimitService `private-upload`).
 export const PRIVATE_UPLOADS_PER_HOUR = 60;
 
+export interface PrivateFileDto {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+}
+
 // POST /api/private-files/presign
 export interface PrivateUploadDto {
   id: string;

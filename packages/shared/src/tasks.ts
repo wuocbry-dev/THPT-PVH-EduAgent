@@ -1,4 +1,5 @@
 import type { Audience } from './announcements.js';
+import type { PrivateFileDto } from './files.js';
 
 // Khớp enum TaskStatus / TaskPriority trong ERD / prisma/schema.prisma.
 export const TASK_STATUSES = ['TODO', 'IN_PROGRESS', 'DONE', 'OVERDUE'] as const;
@@ -115,13 +116,6 @@ export const TASK_SUBMISSION_MIME_TYPES = [
   'image/png',
   'image/webp',
 ] as const;
-
-export interface PrivateFileDto {
-  id: string;
-  filename: string;
-  mimeType: string;
-  size: number;
-}
 
 export interface TaskSubmissionDto {
   id: string;

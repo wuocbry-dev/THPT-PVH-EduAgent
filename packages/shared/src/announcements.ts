@@ -1,4 +1,5 @@
 // Thông báo theo đối tượng và hộp thông báo trong cổng (bước 20).
+import type { PrivateFileDto } from './files.js';
 
 // Đối tượng của thông báo/sự kiện: toàn trường, một khối, một lớp, hoặc chỉ nhân sự (học sinh không thấy).
 export const AUDIENCES = ['SCHOOL', 'GRADE', 'CLASS', 'TEACHERS'] as const;
@@ -20,6 +21,19 @@ export const ANNOUNCEMENT_TITLE_MAX = 200;
 export const ANNOUNCEMENT_CONTENT_MAX = 20_000;
 // Số thông báo một người được gửi trong một giờ.
 export const ANNOUNCEMENTS_PER_HOUR = 20;
+// Bước 37: người gửi sửa được trong 24 giờ sau khi gửi (BGH – announcement:manage – sửa lúc nào cũng được);
+// hẹn giờ gửi tối đa 60 ngày tới; tối đa 10 tệp/ảnh mỗi thông báo (kho riêng tư).
+export const ANNOUNCEMENT_EDIT_HOURS = 24;
+export const ANNOUNCEMENT_SCHEDULE_MAX_DAYS = 60;
+export const ANNOUNCEMENT_MAX_FILES = 10;
+
+export const ANNOUNCEMENT_STATES = ['SCHEDULED', 'SENT', 'CANCELLED'] as const;
+export type AnnouncementState = (typeof ANNOUNCEMENT_STATES)[number];
+export const ANNOUNCEMENT_STATE_NAMES: Record<AnnouncementState, string> = {
+  SCHEDULED: 'Đã hẹn giờ',
+  SENT: 'Đã gửi',
+  CANCELLED: 'Đã huỷ hẹn',
+};
 
 export interface AnnouncementDto {
   id: string;
@@ -36,6 +50,21 @@ export interface AnnouncementDto {
   createdById: string;
   createdByName: string;
   readCount: number; // số người đã đọc (chỉ có ý nghĩa với người gửi)
+  // Bước 37
+  publishAt: string; // giờ gửi (hẹn giờ) hoặc lúc gửi
+  state: AnnouncementState;
+  editedAt: string | null; // sửa sau khi đã gửi
+  revisionCount: number;
+  attachments: PrivateFileDto[];
+  canEdit: boolean; // người xem còn sửa được (người gửi trong 24 giờ, hoặc BGH)
+}
+
+export interface AnnouncementRevisionDto {
+  id: string;
+  title: string;
+  content: string; // nội dung TRƯỚC lần sửa
+  editorName: string;
+  createdAt: string; // lúc sửa
 }
 
 // Một mục trong hộp thông báo: thông báo do người gửi soạn, hoặc thông báo hệ thống tự sinh (bảng notifications:
@@ -50,6 +79,9 @@ export interface InboxItemDto {
   pinned: boolean;
   audienceLabel: string | null;
   senderName: string | null;
+  // Bước 37: chỉ có với thông báo (ANNOUNCEMENT).
+  editedAt: string | null;
+  attachments: PrivateFileDto[];
 }
 
 export interface InboxDto {
@@ -72,4 +104,10 @@ export interface CreateAnnouncementRequest {
   classId?: string | null;
   pinned?: boolean;
   expiresAt?: string | null;
+  // Bước 37: hẹn giờ gửi (ISO, tương lai); bỏ trống = gửi ngay. Tệp/ảnh đã tải lên kho riêng tư (mục ANNOUNCEMENT).
+  publishAt?: string | null;
+  attachmentIds?: string[];
 }
+
+// PATCH /announcements/:id: đối tượng chỉ đổi được khi chưa tới giờ gửi.
+export type UpdateAnnouncementRequest = Partial<CreateAnnouncementRequest>;

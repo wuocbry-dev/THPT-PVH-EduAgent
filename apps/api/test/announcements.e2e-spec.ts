@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { AnnouncementsService } from './../src/features/announcements/announcements.service.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
@@ -245,6 +246,119 @@ describe('Thông báo theo đối tượng, sự kiện theo lớp, lớp chủ 
       res = await studentP.post('/announcements/inbox/read').send({ all: true }).expect(200);
       expect(res.body.unread).toBe(0);
       expect((await studentP.get('/announcements/inbox').expect(200)).body.items.every((i: { read: boolean }) => i.read)).toBe(true);
+    });
+  });
+
+  describe('sửa, hẹn giờ, tệp/ảnh riêng tư (bước 37)', () => {
+    const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n', 'latin1'), Buffer.alloc(1024, 0x20), Buffer.from('\n%%EOF', 'latin1')]);
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const item = async (agent: Agent, id: string) => ((await agent.get('/announcements/inbox').expect(200)).body as InboxDto).items.find((i) => i.kind === 'ANNOUNCEMENT' && i.id === id);
+    const raw = (agent: Agent, url: string) =>
+      agent.get(url).buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    async function upload(agent: Agent, body: Buffer, mimeType: string, filename: string): Promise<string> {
+      const p = (await agent.post('/private-files/presign').send({ purpose: 'ANNOUNCEMENT', filename, mimeType, size: body.length }).expect(201)).body;
+      await request(app.getHttpServer()).put(p.uploadUrl).set(p.headers).send(body).expect(204);
+      return (await agent.post(`/private-files/${p.id}/complete`).expect(200)).body.id as string;
+    }
+
+    beforeAll(async () => {
+      for (const id of [t1.id, t2.id, (await principal.get('/auth/me')).body.id]) await limits.reset('announcement-send', id);
+    });
+
+    it('người gửi sửa trong 24 giờ: có lịch sử, đã đọc giữ nguyên, hiện "đã sửa"; không đổi đối tượng; quá 24 giờ chỉ BGH sửa', async () => {
+      const a = (await post(teacher1, 'Sửa', { audience: 'CLASS', classId: clsP.id }).expect(201)).body as AnnouncementDto;
+      expect(a).toMatchObject({ state: 'SENT', canEdit: true, editedAt: null });
+      await studentP.post('/announcements/inbox/read').send({ announcementIds: [a.id] }).expect(200);
+
+      const edited = (await teacher1.patch(`/announcements/${a.id}`).send({ content: '<p>Nội dung đã sửa</p>' }).expect(200)).body as AnnouncementDto;
+      expect(edited.editedAt).not.toBeNull();
+      expect(edited.revisionCount).toBe(1);
+      const seen = await item(studentP, a.id);
+      expect(seen).toMatchObject({ read: true, body: '<p>Nội dung đã sửa</p>' });
+      expect(seen!.editedAt).not.toBeNull();
+      const history = (await teacher1.get(`/announcements/${a.id}/revisions`).expect(200)).body;
+      expect(history).toHaveLength(1);
+      expect(history[0].content).toContain('Nội dung Sửa');
+      // Lịch sử là bảng chỉ thêm.
+      await expect(prisma.announcementRevision.updateMany({ where: { announcementId: BigInt(a.id) }, data: { title: 'x' } })).rejects.toThrow();
+
+      await teacher1.patch(`/announcements/${a.id}`).send({ audience: 'CLASS', classId: clsQ.id }).expect(400);
+      await teacher2.patch(`/announcements/${a.id}`).send({ title: 'Người khác sửa' }).expect(403);
+      await studentP.patch(`/announcements/${a.id}`).send({ title: 'Học sinh sửa' }).expect(403);
+      await studentP.get(`/announcements/${a.id}/revisions`).expect(403);
+
+      // Giả lập đã gửi được 25 giờ.
+      await prisma.announcement.update({ where: { id: BigInt(a.id) }, data: { publishAt: new Date(Date.now() - 25 * 3_600_000) } });
+      await teacher1.patch(`/announcements/${a.id}`).send({ content: '<p>Sửa muộn</p>' }).expect(403);
+      await principal.patch(`/announcements/${a.id}`).send({ content: '<p>BGH sửa</p>' }).expect(200);
+      expect((await item(studentP, a.id))!.read).toBe(true);
+    });
+
+    it('hẹn giờ gửi: chưa tới giờ không hiện, tới giờ hiện ngay; huỷ hẹn thì không bao giờ hiện', async () => {
+      await post(principal, 'Quá khứ', { audience: 'SCHOOL', publishAt: new Date(Date.now() - 60_000).toISOString() }).expect(400);
+      const inHour = new Date(Date.now() + 3_600_000).toISOString();
+      const a = (await post(principal, 'Hẹn', { audience: 'SCHOOL', publishAt: inHour }).expect(201)).body as AnnouncementDto;
+      expect(a.state).toBe('SCHEDULED');
+      expect(await item(studentP, a.id)).toBeUndefined();
+      // Chưa gửi thì đổi được đối tượng.
+      const moved = (await principal.patch(`/announcements/${a.id}`).send({ audience: 'GRADE', gradeLevel: 11 }).expect(200)).body as AnnouncementDto;
+      expect(moved.audienceLabel).toBe('Khối 11');
+
+      // Giả lập tới giờ: hộp thư lọc theo giờ gửi nên hiện ngay; bộ lập lịch ghi nhận đúng một lần.
+      await prisma.announcement.update({ where: { id: BigInt(a.id) }, data: { publishAt: new Date(Date.now() - 1000) } });
+      expect(await item(studentP, a.id)).toBeDefined();
+      expect(await item(studentR, a.id)).toBeUndefined(); // khối 12
+      const svc = app.get(AnnouncementsService);
+      expect(await svc.activateDue()).toBeGreaterThanOrEqual(1);
+      expect((await prisma.announcement.findUniqueOrThrow({ where: { id: BigInt(a.id) } })).publishedAt).not.toBeNull();
+      expect(await prisma.auditLog.count({ where: { action: 'announcement.publish', targetId: BigInt(a.id) } })).toBe(1);
+      await svc.activateDue();
+      expect(await prisma.auditLog.count({ where: { action: 'announcement.publish', targetId: BigInt(a.id) } })).toBe(1);
+      // Đã gửi thì không đổi đối tượng/giờ gửi, không huỷ được.
+      await principal.patch(`/announcements/${a.id}`).send({ audience: 'SCHOOL' }).expect(400);
+      await principal.post(`/announcements/${a.id}/cancel`).expect(409);
+
+      const b = (await post(principal, 'Huỷ hẹn', { audience: 'SCHOOL', publishAt: inHour }).expect(201)).body as AnnouncementDto;
+      expect((await principal.post(`/announcements/${b.id}/cancel`).expect(200)).body.state).toBe('CANCELLED');
+      await prisma.announcement.update({ where: { id: BigInt(b.id) }, data: { publishAt: new Date(Date.now() - 1000) } });
+      expect(await item(studentP, b.id)).toBeUndefined();
+      await svc.activateDue();
+      expect((await prisma.announcement.findUniqueOrThrow({ where: { id: BigInt(b.id) } })).publishedAt).toBeNull();
+    });
+
+    it('tệp/ảnh ở kho riêng tư: chỉ người trong đối tượng mở được; ảnh xem trong trang, tệp tải về', async () => {
+      await studentP.post('/private-files/presign').send({ purpose: 'ANNOUNCEMENT', filename: 'a.pdf', mimeType: 'application/pdf', size: 10 }).expect(403);
+      const pdf = await upload(teacher1, PDF, 'application/pdf', 'Lịch thi.pdf');
+      const png = await upload(teacher1, PNG, 'image/png', 'so-do.png');
+      const other = await upload(teacher2, PDF, 'application/pdf', 'khac.pdf');
+      await post(teacher1, 'Tệp lạ', { audience: 'CLASS', classId: clsP.id, attachmentIds: [other] }).expect(400);
+
+      const a = (await post(teacher1, 'Tệp', { audience: 'CLASS', classId: clsP.id, attachmentIds: [pdf, png] }).expect(201)).body as AnnouncementDto;
+      expect(a.attachments.map((f) => f.filename)).toEqual(['Lịch thi.pdf', 'so-do.png']);
+      const seen = await item(studentP, a.id);
+      expect(seen!.attachments).toHaveLength(2);
+
+      const doc = (await studentP.post(`/announcements/${a.id}/files/${pdf}/access`).expect(200)).body as { url: string };
+      const got = await raw(studentP, doc.url).expect(200);
+      expect(got.headers['content-disposition']).toMatch(/^attachment/);
+      expect(Buffer.compare(got.body as Buffer, PDF)).toBe(0);
+      const img = (await studentP.post(`/announcements/${a.id}/files/${png}/access`).expect(200)).body as { url: string };
+      expect((await raw(studentP, img.url).expect(200)).headers['content-disposition']).toBe('inline');
+      // Học sinh lớp khác, giáo viên không liên quan: 404.
+      await studentQ.post(`/announcements/${a.id}/files/${pdf}/access`).expect(404);
+      await studentR.post(`/announcements/${a.id}/files/${pdf}/access`).expect(404);
+
+      // Bỏ ảnh khi sửa: tệp bị xoá khỏi kho.
+      const edited = (await teacher1.patch(`/announcements/${a.id}`).send({ attachmentIds: [pdf] }).expect(200)).body as AnnouncementDto;
+      expect(edited.attachments).toHaveLength(1);
+      expect(await prisma.privateFile.count({ where: { id: BigInt(png) } })).toBe(0);
+      await teacher1.delete(`/announcements/${a.id}`).expect(204);
+      expect(await prisma.privateFile.count({ where: { id: BigInt(pdf) } })).toBe(0);
+      await prisma.privateFile.deleteMany({ where: { id: BigInt(other) } });
     });
   });
 

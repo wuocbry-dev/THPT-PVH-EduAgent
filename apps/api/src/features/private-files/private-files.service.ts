@@ -137,6 +137,7 @@ export class PrivateFilesService {
         purpose,
         status: 'READY',
         submissionFiles: { none: {} },
+        announcementFiles: { none: {} },
       },
     });
     if (rows.length !== wanted.length) {
@@ -181,13 +182,13 @@ export class PrivateFilesService {
     await this.prisma.privateFile.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
   }
 
-  // Dọn tệp mồ côi (job dọn media): PENDING quá 1 ngày, hoặc READY quá 1 ngày mà không gắn vào bài nộp nào.
+  // Dọn tệp mồ côi (job dọn media): PENDING quá 1 ngày, hoặc READY quá 1 ngày mà không gắn vào bài nộp/thông báo nào.
   async cleanupStale(now = new Date()): Promise<number> {
     const before = new Date(now.getTime() - DAY_MS);
     const stale = await this.prisma.privateFile.findMany({
       where: {
         createdAt: { lt: before },
-        OR: [{ status: 'PENDING' }, { status: 'READY', submissionFiles: { none: {} } }],
+        OR: [{ status: 'PENDING' }, { status: 'READY', submissionFiles: { none: {} }, announcementFiles: { none: {} } }],
       },
       select: { id: true, key: true },
       take: 500,
