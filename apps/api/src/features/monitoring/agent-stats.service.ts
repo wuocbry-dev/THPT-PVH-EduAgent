@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AGENT_STATS_MAX_DAYS, AGENT_SWITCH_KEYS, type AgentStatsDto, type AgentSwitchKey } from '@pvh/shared';
+import { AGENT_RUN_SOURCES, AGENT_STATS_MAX_DAYS, AGENT_SWITCH_KEYS, type AgentSourceStatDto, type AgentStatsDto, type AgentSwitchKey } from '@pvh/shared';
 import { assertPermission } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
@@ -15,6 +15,8 @@ const DENIED_SQL = `(payload->>'error') ILIKE '%không có quyền%' OR (payload
 // Thống kê AI Agent (bước 27) cho trang /admin/giam-sat-ai, quyền system:read.
 // Chỉ đếm từ audit_logs (agent.chat, agent:<tool>) và agent_actions: CHỈ số lượng và tên tool,
 // không bao giờ đọc hay trả tham số tool, nội dung lệnh, câu trả lời hay giá trị điểm.
+// Bước 38: thời gian chạy trung bình theo tool (payload.meta.ms), số lượt/lỗi/bỏ qua/chi phí theo nguồn chạy
+// (chat, bản tin, trực hệ thống, tác vụ định kỳ), trần chi phí chạy tự động, và CHỈ số lượng tác vụ định kỳ.
 @Injectable()
 export class AgentStatsService {
   constructor(
@@ -28,7 +30,7 @@ export class AgentStatsService {
     assertPermission(actor, 'system:read');
     const span = Math.min(Math.max(days, 1), AGENT_STATS_MAX_DAYS);
     const since = new Date(Date.now() - span * DAY_MS);
-    const [perDay, byRole, tools, actions, today, limits, switches, alerts] = await Promise.all([
+    const [perDay, byRole, tools, actions, today, limits, switches, alerts, sources, skipped, proactive, routines] = await Promise.all([
       this.prisma.$queryRaw<{ day: string; channel: string; commands: number; errors: number; flagged: number; cost: number | null }[]>`
         SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day, channel,
                count(*)::int AS commands,
@@ -46,10 +48,11 @@ export class AgentStatsService {
         WHERE a.action = 'agent.chat' AND a.created_at >= ${since}
         GROUP BY 1
         ORDER BY 2 DESC`,
-      this.prisma.$queryRawUnsafe<{ tool: string; calls: number; errors: number; denied: number }[]>(
+      this.prisma.$queryRawUnsafe<{ tool: string; calls: number; errors: number; denied: number; avg_ms: number | null }[]>(
         `SELECT substring(action FROM 7) AS tool, count(*)::int AS calls,
                 count(*) FILTER (WHERE payload->>'ok' = 'false')::int AS errors,
-                count(*) FILTER (WHERE payload->>'ok' = 'false' AND (${DENIED_SQL}))::int AS denied
+                count(*) FILTER (WHERE payload->>'ok' = 'false' AND (${DENIED_SQL}))::int AS denied,
+                avg((payload->'meta'->>'ms')::numeric) FILTER (WHERE payload->'meta'->>'ms' ~ '^[0-9]+$')::float AS avg_ms
          FROM audit_logs
          WHERE action LIKE 'agent:%' AND created_at >= $1
          GROUP BY 1
@@ -62,7 +65,37 @@ export class AgentStatsService {
       this.guard.limitsNow(),
       Promise.all(AGENT_SWITCH_KEYS.map(async (k) => [k, (await this.settings.effective(k)) === 'true'] as const)),
       this.alerts.list(actor, false, ['agent_abuse', 'agent_quota', 'agent_switch'], 30),
+      this.prisma.$queryRaw<{ source: string; runs: number; errors: number; cost: number | null }[]>`
+        SELECT coalesce(payload->'params'->>'source', 'chat') AS source, count(*)::int AS runs,
+               count(*) FILTER (WHERE payload->>'ok' = 'false')::int AS errors,
+               sum((payload->'params'->>'costUsd')::numeric)::float AS cost
+        FROM audit_logs
+        WHERE action = 'agent.chat' AND created_at >= ${since}
+        GROUP BY 1`,
+      // Lượt bỏ qua: bản tin gửi dạng gạch đầu dòng, chẩn đoán không chạy, tác vụ định kỳ bị chặn trước khi gọi Claude.
+      this.prisma.$queryRaw<{ source: string; skipped: number }[]>`
+        SELECT CASE action WHEN 'agent.brief' THEN 'brief' WHEN 'agent.ops' THEN 'ops' ELSE 'routine' END AS source, count(*)::int AS skipped
+        FROM audit_logs
+        WHERE created_at >= ${since}
+          AND ((action = 'agent.brief' AND payload->'params'->>'claude' = 'false')
+            OR (action = 'agent.ops' AND payload->>'ok' = 'false')
+            OR (action = 'agent.routine_run' AND payload->'params'->>'outcome' = 'skipped'))
+        GROUP BY 1`,
+      this.guard.proactiveToday(),
+      this.prisma.$queryRaw<{ total: number; enabled: number; owners: number }[]>`
+        SELECT count(*)::int AS total, count(*) FILTER (WHERE enabled)::int AS enabled, count(DISTINCT owner_id)::int AS owners
+        FROM agent_routines`,
     ]);
+    const bySource: AgentSourceStatDto[] = AGENT_RUN_SOURCES.map((source) => {
+      const row = sources.find((r) => r.source === source);
+      return {
+        source,
+        runs: row?.runs ?? 0,
+        errors: row?.errors ?? 0,
+        skipped: skipped.find((r) => r.source === source)?.skipped ?? 0,
+        costUsd: Math.round((row?.cost ?? 0) * 10_000) / 10_000,
+      };
+    });
 
     // Đủ mọi ngày trong khoảng (ngày không có lệnh = 0), cũ trước mới sau.
     const dayList = Array.from({ length: span }, (_, i) => vnDay(new Date(Date.now() - (span - 1 - i) * DAY_MS)));
@@ -80,11 +113,14 @@ export class AgentStatsService {
         };
       }),
       byRole,
-      tools,
+      tools: tools.map(({ avg_ms, ...t }) => ({ ...t, avgMs: avg_ms === null ? null : Math.round(avg_ms) })),
       actions: actions.map((a) => ({ status: a.status, count: a._count._all })).sort((x, y) => y.count - x.count),
       today: { ...today, limits },
       switches: Object.fromEntries(switches) as Record<AgentSwitchKey, boolean>,
       alerts,
+      sources: bySource,
+      proactive,
+      routines: routines[0] ?? { total: 0, enabled: 0, owners: 0 },
     };
   }
 }
