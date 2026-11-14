@@ -20,12 +20,18 @@ export const AGENT_TOOL_MODES = {
   unpublish_post: 'write',
   create_and_publish_post: 'write',
   create_routine: 'write',
+  propose_plan: 'write',
   // Công việc
   check_deadlines: 'read',
   list_assignees: 'read',
   list_assignee_groups: 'read',
   update_task_status: 'write',
   create_task: 'write',
+  task_progress: 'read',
+  // Thông báo, tài liệu gửi kèm (bước 39)
+  find_audience: 'read',
+  read_document: 'read',
+  attach_document: 'write',
   // Hệ thống, thời khoá biểu, thư viện
   get_system_status: 'read',
   summarize_day: 'read',

@@ -1,0 +1,89 @@
+import { AUDIENCES, PLAN_MAX_STEPS_LIMIT, TASK_GROUPS, TASK_PRIORITIES, TASK_REMIND_MESSAGE_MAX, type PlanStepKind } from '@pvh/shared';
+import { z } from 'zod';
+import { newPostToolSchema } from '../posts/dto/create-post.dto.js';
+
+// Bước 39 – dữ liệu của từng loại bước (tool `propose_plan`). Mỗi loại chuyển sang đúng input của service nghiệp vụ;
+// service tự kiểm quyền, làm sạch nội dung, ghi audit như khi thao tác trên web.
+
+const id = z.string().regex(/^\d{1,18}$/, 'Mã không hợp lệ');
+const iso = (what: string) => z.iso.datetime({ offset: true, error: `${what} phải là ISO 8601 có múi giờ, ví dụ 2026-11-20T18:00:00+07:00` });
+// Mã bài: id có sẵn (list_posts) hoặc {{buocN.id}} của bước tạo bài nháp trong cùng kế hoạch.
+const postId = z
+  .string()
+  .regex(/^(\d{1,18}|\{\{\s*buoc\d{1,2}\.id\s*\}\})$/, 'Mã bài phải là id bài hoặc {{buocN.id}} của bước tạo bài nháp')
+  .describe('id bài (list_posts) hoặc "{{buocN.id}}" của bước create_post_draft trước đó');
+const audience = {
+  audience: z.enum(AUDIENCES).describe('SCHOOL toàn trường, GRADE một khối, CLASS một lớp, TEACHERS chỉ nhân sự; lấy từ find_audience'),
+  gradeLevel: z.number().int().min(10).max(12).optional().describe('Với GRADE'),
+  classId: id.optional().describe('Với CLASS: classId từ find_audience'),
+};
+
+export const PLAN_STEP_SCHEMAS = {
+  create_event: z.object({
+    kind: z.literal('create_event'),
+    title: z.string().trim().min(1).max(255),
+    location: z.string().trim().max(255).optional(),
+    startAt: iso('Giờ bắt đầu'),
+    endAt: iso('Giờ kết thúc'),
+    ...audience,
+    audience: audience.audience.optional().describe('Mặc định SCHOOL (hiện trên lịch công khai)'),
+  }),
+  send_announcement: z.object({
+    kind: z.literal('send_announcement'),
+    title: z.string().trim().min(1).max(200),
+    content: z.string().trim().min(1).max(5000).describe('Văn bản thường (xuống dòng bằng \\n, đoạn cách bằng dòng trống); dùng được {{buocN.tieu_de}}, {{buocN.thoi_gian}}, {{buocN.dia_diem}}, {{buocN.lien_ket}}'),
+    ...audience,
+    publishAt: iso('Giờ gửi').optional().describe('Bỏ trống = gửi ngay khi xác nhận; có giá trị = hẹn giờ gửi'),
+    pinned: z.boolean().optional(),
+  }),
+  create_task: z.object({
+    kind: z.literal('create_task'),
+    title: z.string().trim().min(1).max(255),
+    description: z.string().trim().max(5000).optional(),
+    assigneeIds: z.array(id).max(200).optional().describe('id từng người (list_assignees)'),
+    departmentIds: z.array(id).max(50).optional().describe('id tổ chuyên môn (list_assignee_groups)'),
+    groups: z.array(z.enum(TASK_GROUPS)).optional(),
+    priority: z.enum(TASK_PRIORITIES).optional(),
+    dueAt: iso('Hạn chót'),
+  }),
+  create_post_draft: newPostToolSchema.extend({ kind: z.literal('create_post_draft') }),
+  submit_post: z.object({ kind: z.literal('submit_post'), postId }),
+  schedule_post: z.object({ kind: z.literal('schedule_post'), postId, publishAt: iso('Giờ đăng') }),
+  remind_task: z.object({
+    kind: z.literal('remind_task'),
+    taskId: id.describe('id việc (task_progress)'),
+    message: z
+      .string()
+      .trim()
+      .max(TASK_REMIND_MESSAGE_MAX)
+      .optional()
+      .describe(`Một đoạn nhắc lịch sự (≤ ${TASK_REMIND_MESSAGE_MAX} ký tự) theo tên việc và hạn; hệ thống tự thêm "Chào <họ tên>," cho từng người. Không nêu tên người khác`),
+  }),
+} satisfies Record<PlanStepKind, z.ZodObject>;
+
+export const planStepSchema = z.discriminatedUnion('kind', [
+  PLAN_STEP_SCHEMAS.create_event,
+  PLAN_STEP_SCHEMAS.send_announcement,
+  PLAN_STEP_SCHEMAS.create_task,
+  PLAN_STEP_SCHEMAS.create_post_draft,
+  PLAN_STEP_SCHEMAS.submit_post,
+  PLAN_STEP_SCHEMAS.schedule_post,
+  PLAN_STEP_SCHEMAS.remind_task,
+]);
+export type PlanStep = z.infer<typeof planStepSchema>;
+export type StepOf<K extends PlanStepKind> = Extract<PlanStep, { kind: K }>;
+
+export const proposePlanSchema = {
+  title: z.string().trim().min(1).max(120).describe('Tên ngắn của kế hoạch, ví dụ "Họp phụ huynh khối 10"'),
+  steps: z.array(planStepSchema).min(1).max(PLAN_MAX_STEPS_LIMIT),
+};
+
+// Văn bản thường → HTML đoạn (giống ô soạn thông báo trên web): thoát HTML, dòng trống tách đoạn, xuống dòng thành <br>.
+export function textToHtml(text: string): string {
+  const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((p) => `<p>${escape(p.trim()).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}

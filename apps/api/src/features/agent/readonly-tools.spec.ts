@@ -8,6 +8,7 @@ import { AGENT_TOOL_MODES, readonlyTools } from './readonly-tools.js';
 // AGENT_TOOL_MODES; tool ghi không bao giờ được xuất hiện ở đây.
 const EXPECTED_READONLY = [
   'check_deadlines',
+  'find_audience',
   'get_post_draft',
   'get_system_status',
   'get_timetable',
@@ -15,8 +16,10 @@ const EXPECTED_READONLY = [
   'list_assignees',
   'list_categories',
   'list_posts',
+  'read_document',
   'search_library',
   'summarize_day',
+  'task_progress',
 ];
 
 const user: AuthUser = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL'], permissions: [], mustChangePassword: false };
@@ -42,7 +45,7 @@ describe('chế độ chỉ đọc của tác vụ định kỳ', () => {
   it('gắn nhầm cờ readOnlyHint cho tool ghi cũng không lọt vào chế độ readonly', () => {
     const tools = allTools().map((t) => ({ ...t, annotations: { ...t.annotations, readOnlyHint: true } }));
     const names = readonlyTools(tools).map((t) => t.name);
-    for (const write of ['create_task', 'update_task_status', 'create_post_draft', 'approve_post', 'create_routine', 'create_announcement']) {
+    for (const write of ['create_task', 'update_task_status', 'create_post_draft', 'approve_post', 'create_routine', 'create_announcement', 'propose_plan', 'attach_document']) {
       expect(names).not.toContain(write);
     }
     expect(names.sort()).toEqual([...EXPECTED_READONLY].sort());

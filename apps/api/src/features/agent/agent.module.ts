@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { AgentActionsModule } from '../agent-actions/agent-actions.module.js';
+import { AgentPlansModule } from '../agent-plans/agent-plans.module.js';
+import { AnnouncementsModule } from '../announcements/announcements.module.js';
+import { DocumentsModule } from '../documents/documents.module.js';
 import { LibraryModule } from '../library/library.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { PostsModule } from '../posts/posts.module.js';
@@ -17,7 +20,19 @@ import { AgentService } from './agent.service.js';
 const toolProviders = TOOL_PROVIDERS;
 
 @Module({
-  imports: [PostsModule, TasksModule, SystemModule, AgentActionsModule, TimetableModule, LibraryModule, SettingsModule, RoutinesModule],
+  imports: [
+    PostsModule,
+    TasksModule,
+    SystemModule,
+    AgentActionsModule,
+    TimetableModule,
+    LibraryModule,
+    SettingsModule,
+    RoutinesModule,
+    AgentPlansModule,
+    AnnouncementsModule,
+    DocumentsModule,
+  ],
   controllers: [AgentController],
   providers: [
     AgentService,
@@ -29,6 +44,6 @@ const toolProviders = TOOL_PROVIDERS;
       inject: toolProviders,
     },
   ],
-  exports: [AgentService, AgentGuardService],
+  exports: [AgentService, AgentGuardService, DocumentsModule],
 })
 export class AgentModule {}

@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AudienceTargetsDto, EventDto } from '@pvh/shared';
+import { audienceLabel, type AudienceTargetsDto, type EventDto } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
@@ -12,7 +12,7 @@ import type { Event, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RevalidateService } from '../../infrastructure/revalidate/revalidate.service.js';
 import { audienceTargets, resolveTarget, viewerScope, visibleWhere } from '../announcements/audience.js';
-import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
 import type {
   CreateEventInput,
   ListEventsQuery,
@@ -70,10 +70,21 @@ export class EventsService {
     return { audience: t.audience, gradeLevel: t.gradeLevel, classId: t.classId };
   }
 
+  // Bước 39: kiểm một sự kiện sẽ tạo (bước trong kế hoạch của Trợ lý AI) mà không ghi gì: quyền và đối tượng.
+  async previewCreate(user: AuthUser, input: CreateEventInput): Promise<{ title: string; targetLabel: string }> {
+    assertPermission(user, 'post:approve');
+    const t = resolveTarget({ ...input, audience: input.audience ?? 'SCHOOL' }, await audienceTargets(this.prisma, user, true));
+    const title = stripHtml(input.title).trim();
+    if (!title) throw new BadRequestException('Chưa nhập tên sự kiện');
+    return { title, targetLabel: audienceLabel(t.audience, t.gradeLevel, t.className) };
+  }
+
+  // `channel` (bước 39): kế hoạch của Trợ lý AI xác nhận trên Telegram ghi audit kênh telegram.
   async create(
     user: AuthUser,
     input: CreateEventInput,
     ip?: string,
+    channel: AuditChannel = 'web',
   ): Promise<EventDto> {
     assertPermission(user, 'post:approve');
     const event = await this.prisma.event.create({
@@ -87,7 +98,7 @@ export class EventsService {
       },
       include: WITH_CLASS,
     });
-    await this.record(user, 'create', event, ip, { title: event.title });
+    await this.record(user, 'create', event, ip, { title: event.title }, channel);
     return toEventDto(event);
   }
 
@@ -147,10 +158,11 @@ export class EventsService {
     event: Event,
     ip: string | undefined,
     params: Record<string, unknown>,
+    channel: AuditChannel = 'web',
   ): Promise<void> {
     await this.audit.record({
       userId: user.id,
-      channel: 'web',
+      channel,
       action: `event.${action}`,
       targetType: 'event',
       targetId: event.id.toString(),

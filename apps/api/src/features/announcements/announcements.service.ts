@@ -21,9 +21,11 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
-import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
 import { PrivateFilesService, toPrivateFileDto } from '../private-files/private-files.service.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { audienceTargets, resolveTarget, viewerScope, visibleWhere } from './audience.js';
+import { matchAudience, type AudienceMatch } from './audience-match.js';
 import type { CreateAnnouncementInput, MarkReadInput, UpdateAnnouncementInput } from './dto/announcements.dto.js';
 
 const INBOX_LIMIT = 60;
@@ -149,7 +151,8 @@ export class AnnouncementsService {
     return rows.map((r) => this.toDto(r, user));
   }
 
-  async create(user: AuthUser, input: CreateAnnouncementInput, ip?: string): Promise<AnnouncementDto> {
+  // `channel` (bước 39): kế hoạch của Trợ lý AI xác nhận trên Telegram ghi audit kênh telegram.
+  async create(user: AuthUser, input: CreateAnnouncementInput, ip?: string, channel: AuditChannel = 'web'): Promise<AnnouncementDto> {
     assertPermission(user, 'announcement:send');
     const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
     const { title, content } = this.cleanText(input.title, input.content);
@@ -182,11 +185,64 @@ export class AnnouncementsService {
       },
       include: INCLUDE,
     });
-    await this.record(user, scheduled ? 'announcement.schedule' : 'announcement.create', row, ip, {
-      ...(scheduled ? { publishAt: publishAt.toISOString() } : {}),
-      files: files.length || undefined,
-    });
+    await this.record(
+      user,
+      scheduled ? 'announcement.schedule' : 'announcement.create',
+      row,
+      ip,
+      { ...(scheduled ? { publishAt: publishAt.toISOString() } : {}), files: files.length || undefined },
+      channel,
+    );
     return this.toDto(row, user);
+  }
+
+  // Bước 39: kiểm một thông báo sẽ gửi (bước trong kế hoạch của Trợ lý AI) mà KHÔNG ghi gì: quyền, đối tượng trong phạm vi,
+  // nội dung, giờ gửi; trả nhãn đối tượng và số người nhận để thẻ xác nhận nói rõ. Lúc chạy vẫn đi qua `create` như web.
+  async previewCreate(
+    user: AuthUser,
+    input: CreateAnnouncementInput,
+    now = new Date(),
+  ): Promise<{ title: string; targetLabel: string; recipients: number; publishAt: string | null }> {
+    assertPermission(user, 'announcement:send');
+    const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
+    const { title } = this.cleanText(input.title, input.content);
+    const publishAt = input.publishAt ? this.futurePublishAt(input.publishAt, now) : null;
+    const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+    if (expiresAt && expiresAt.getTime() <= Math.max(now.getTime(), publishAt?.getTime() ?? 0)) {
+      throw new BadRequestException('Hạn hiển thị phải sau giờ gửi');
+    }
+    return {
+      title,
+      targetLabel: audienceLabel(target.audience, target.gradeLevel, target.className),
+      recipients: await this.countRecipients(target),
+      publishAt: publishAt?.toISOString() ?? null,
+    };
+  }
+
+  // Bước 39: tìm đối tượng theo chữ người dùng gõ, chỉ trong phạm vi được gửi. Không chắc thì trả lựa chọn để hỏi lại.
+  async findAudience(user: AuthUser, query: string): Promise<AudienceMatch> {
+    assertPermission(user, 'announcement:send');
+    const manageAll = can(user, 'announcement:manage');
+    const targets = await audienceTargets(this.prisma, user, manageAll);
+    const first = matchAudience(query, targets);
+    if (first.status !== 'not_found' || manageAll) return first;
+    // Giáo viên gõ đúng tên một lớp có thật nhưng không dạy/chủ nhiệm: báo đúng lý do.
+    const all = await audienceTargets(this.prisma, user, true);
+    const elsewhere = matchAudience(query, all);
+    return elsewhere.status === 'ok' && elsewhere.target.audience === 'CLASS' ? matchAudience(query, targets, true) : first;
+  }
+
+  // Số người sẽ thấy thông báo (ước lượng lúc đề xuất): học sinh đang học của lớp/khối; nhân sự đang hoạt động; toàn trường.
+  private async countRecipients(target: { audience: string; gradeLevel: number | null; classId: bigint | null }): Promise<number> {
+    const staff = { status: 'ACTIVE' as const, roles: { some: { role: { code: { not: 'STUDENT' } } } } };
+    if (target.audience === 'CLASS') return this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ classId: target.classId! }) });
+    if (target.audience === 'GRADE') {
+      return this.prisma.classEnrollment.count({
+        where: activeEnrollmentWhere({ class: { schoolYear: { isCurrent: true }, grade: { level: target.gradeLevel! } } }),
+      });
+    }
+    if (target.audience === 'TEACHERS') return this.prisma.user.count({ where: staff });
+    return this.prisma.user.count({ where: { status: 'ACTIVE' } });
   }
 
   // Sửa thông báo. Đã gửi: người gửi trong 24 giờ, BGH lúc nào cũng được; không đổi đối tượng/giờ gửi. Chưa tới giờ gửi
@@ -439,10 +495,17 @@ export class AnnouncementsService {
     };
   }
 
-  private record(user: AuthUser, action: string, row: AnnouncementRow, ip: string | undefined, extra: Record<string, unknown> = {}) {
+  private record(
+    user: AuthUser,
+    action: string,
+    row: AnnouncementRow,
+    ip: string | undefined,
+    extra: Record<string, unknown> = {},
+    channel: AuditChannel = 'web',
+  ) {
     return this.audit.record({
       userId: user.id,
-      channel: 'web',
+      channel,
       action,
       targetType: 'announcement',
       targetId: row.id.toString(),

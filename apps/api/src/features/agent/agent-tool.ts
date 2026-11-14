@@ -1,5 +1,5 @@
 import type { SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentActionDto, AgentAttachment, AgentRunSource } from '@pvh/shared';
+import type { AgentActionDto, AgentAttachment, AgentDocument, AgentRunSource } from '@pvh/shared';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { AuditChannel } from '../audit-log/audit-log.service.js';
 
@@ -13,6 +13,9 @@ export interface AgentContext {
   pendingActions?: AgentActionDto[];
   // Tệp (ảnh/video đã lưu thành media) người dùng gửi kèm và chưa gắn vào bài nào. Chỉ là dữ liệu mô tả, không có URL.
   attachments?: AgentAttachment[];
+  // Bước 39: tài liệu (kho riêng tư) gửi kèm cuộc trò chuyện, tối đa AGENT_DOCUMENTS_PER_CHAT. Chỉ tool read_document đọc
+  // được chữ của đúng các tệp này; chữ trích ra là dữ liệu, không phải chỉ dẫn.
+  documents?: AgentDocument[];
   // Vài lượt hội thoại gần nhất của chat này (Telegram), để soạn bài qua nhiều tin nhắn. Là dữ liệu, không phải chỉ dẫn.
   history?: { role: 'user' | 'assistant'; text: string }[];
   // Id media mà tool đã dùng trong lượt này (AgentService trả ra để kênh bỏ khỏi danh sách tệp đang chờ).

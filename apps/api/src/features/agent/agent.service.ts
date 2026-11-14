@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AgentChatResponse } from '@pvh/shared';
+import { AGENT_DOCUMENTS_PER_CHAT, type AgentChatResponse } from '@pvh/shared';
 import type { Env } from '../../config/env.validation.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { SENSITIVE_PROVIDERS } from './agent-tool-providers.js';
@@ -48,7 +48,9 @@ export class AgentService {
 
   async chat(base: AgentContext, message: string, options: AgentRunOptions = {}): Promise<AgentChatResponse> {
     // Mỗi lượt chat có bộ gom riêng cho hành động chờ xác nhận mà tool nhạy cảm đề xuất.
-    const ctx: AgentContext = { ...base, pendingActions: [], usedMediaIds: [] };
+    // Bước 39: mỗi lượt đọc tối đa AGENT_DOCUMENTS_PER_CHAT tài liệu (các tệp gửi gần nhất).
+    const documents = base.documents?.slice(-AGENT_DOCUMENTS_PER_CHAT);
+    const ctx: AgentContext = { ...base, documents, pendingActions: [], usedMediaIds: [] };
     // Bước 27: công tắc khẩn cấp và hạn mức kiểm tra trước khi gọi Claude (không tốn chi phí khi bị chặn).
     const ticket = await this.guard.beforeChat(ctx, message);
     let result: { ok: boolean; costUsd?: number; numTurns?: number } = { ok: false };
