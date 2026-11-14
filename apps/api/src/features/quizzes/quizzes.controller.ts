@@ -27,6 +27,7 @@ import {
   imagePresignSchema,
   manageQuerySchema,
   questionsSchema,
+  quizDraftSchema,
   quizSchema,
   statusSchema,
   submitSchema,
@@ -35,11 +36,13 @@ import {
   type ImagePresignInput,
   type ManageQuery,
   type QuestionsInput,
+  type QuizDraftBody,
   type QuizInput,
   type StatusInput,
   type SubmitInput,
 } from './dto/quizzes.dto.js';
 import { QuizAttemptsService } from './quiz-attempts.service.js';
+import { QuizDraftService } from './quiz-draft.service.js';
 import { QuizImportService } from './quiz-import.service.js';
 import { QuizzesService } from './quizzes.service.js';
 
@@ -50,6 +53,7 @@ export class QuizzesController {
     private readonly quizzes: QuizzesService,
     private readonly attempts: QuizAttemptsService,
     private readonly importer: QuizImportService,
+    private readonly drafts: QuizDraftService,
   ) {}
 
   // ── Học sinh ──
@@ -138,6 +142,14 @@ export class QuizzesController {
     @Req() req: Request,
   ) {
     return this.quizzes.setQuestions(user, id, body, req.ip);
+  }
+
+  // Bước 41: nhờ AI soạn nháp câu hỏi (không lưu; giáo viên sửa rồi tự lưu bằng PUT :id/questions).
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Post(':id/ai-draft')
+  @HttpCode(200)
+  aiDraft(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(quizDraftSchema)) body: QuizDraftBody, @Req() req: Request) {
+    return this.drafts.draft(user, id, body, req.ip);
   }
 
   @Post(':id/status')

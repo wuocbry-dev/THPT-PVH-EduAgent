@@ -70,7 +70,8 @@ export interface QuizFormOptionsDto {
   canManage: boolean;
   // Môn được soạn (giáo viên: môn mình dạy năm học hiện hành), kèm khối/lớp được giao cho môn đó.
   subjects: { id: string; name: string; grades: number[]; classes: { id: string; name: string; gradeLevel: number }[] }[];
-  libraryItems: { id: string; title: string }[];
+  // Bước 41: aiPages = số trang trợ lý đọc được (PDF đã lập chỉ mục), null = không dùng được cho "Tạo nháp bằng AI".
+  libraryItems: { id: string; title: string; aiPages: number | null }[];
 }
 
 // Học sinh: quiz được làm, kèm các lần đã làm.

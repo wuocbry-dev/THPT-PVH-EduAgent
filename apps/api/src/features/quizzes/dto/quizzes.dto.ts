@@ -1,6 +1,11 @@
 import {
   MEDIA_IMAGE_MIME_TYPES,
   QUIZ_AUDIENCES,
+  QUIZ_DRAFT_LEVELS,
+  QUIZ_DRAFT_MAX_PAGES,
+  QUIZ_DRAFT_MAX_QUESTIONS,
+  QUIZ_DRAFT_TEXT_MAX,
+  QUIZ_DRAFT_TYPES,
   QUIZ_MAX_OPTIONS,
   QUIZ_MAX_QUESTIONS,
   QUIZ_MIN_OPTIONS,
@@ -87,3 +92,26 @@ export const imagePresignSchema = z.object({
   size: z.number().int().positive(),
 });
 export type ImagePresignInput = z.infer<typeof imagePresignSchema>;
+
+// Bước 41: nhờ AI soạn nháp câu hỏi – từ một khoảng trang của tài liệu thư viện HOẶC từ đoạn văn dán vào.
+export const quizDraftSchema = z
+  .object({
+    libraryItemId: id.optional(),
+    pageFrom: z.number().int().min(1).max(10_000).optional(),
+    pageTo: z.number().int().min(1).max(10_000).optional(),
+    text: z.string().trim().max(QUIZ_DRAFT_TEXT_MAX, `Đoạn văn tối đa ${QUIZ_DRAFT_TEXT_MAX.toLocaleString('vi-VN')} ký tự`).optional(),
+    count: z.number().int().min(1).max(QUIZ_DRAFT_MAX_QUESTIONS, `Tối đa ${QUIZ_DRAFT_MAX_QUESTIONS} câu mỗi lần`),
+    level: z.enum(QUIZ_DRAFT_LEVELS),
+    type: z.enum(QUIZ_DRAFT_TYPES),
+  })
+  .refine((v) => !!v.libraryItemId !== !!v.text, { message: 'Chọn một tài liệu thư viện hoặc dán đoạn văn (chỉ một trong hai)', path: ['text'] })
+  .refine((v) => !v.text || v.text.length >= 50, { message: 'Đoạn văn quá ngắn để soạn câu hỏi (ít nhất 50 ký tự)', path: ['text'] })
+  .refine((v) => !v.libraryItemId || (v.pageFrom !== undefined && v.pageTo !== undefined && v.pageTo >= v.pageFrom), {
+    message: 'Chọn khoảng trang (từ trang ≤ đến trang)',
+    path: ['pageTo'],
+  })
+  .refine((v) => !v.libraryItemId || v.pageTo! - v.pageFrom! < QUIZ_DRAFT_MAX_PAGES, {
+    message: `Mỗi lần tối đa ${QUIZ_DRAFT_MAX_PAGES} trang`,
+    path: ['pageTo'],
+  });
+export type QuizDraftBody = z.infer<typeof quizDraftSchema>;

@@ -87,7 +87,7 @@ export class QuizzesService {
     const manage = can(user, 'quiz:manage');
     const libraryItems = await this.prisma.libraryItem.findMany({
       where: { status: 'PUBLISHED' },
-      select: { id: true, title: true },
+      select: { id: true, title: true, kind: true, indexStatus: true, indexPages: true },
       orderBy: { title: 'asc' },
       take: 500,
     });
@@ -111,7 +111,12 @@ export class QuizzesService {
         }))
         .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     }
-    return { canManage: manage, subjects, libraryItems: libraryItems.map((i) => ({ id: i.id.toString(), title: i.title })) };
+    return { canManage: manage, subjects, libraryItems: libraryItems.map((i) => ({
+        id: i.id.toString(),
+        title: i.title,
+        aiPages: i.kind === 'PDF' && i.indexStatus === 'READY' ? i.indexPages : null,
+      })),
+    };
   }
 
   // Quiz của tôi; người quản lý xem được tất cả.
