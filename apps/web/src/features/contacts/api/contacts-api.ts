@@ -1,8 +1,17 @@
-import type { ContactDto, ContactStatus, CreateContactRequest } from "@pvh/shared";
+import type { ContactDto, ContactFormTokenDto, ContactStatus, CreateContactRequest } from "@pvh/shared";
 import { api } from "@/shared/lib/api-client";
 
 export function sendContact(body: CreateContactRequest) {
   return api<{ message: string }>("/contacts", { method: "POST", body: JSON.stringify(body) });
+}
+
+// Bước 37: token ký kèm thời điểm mở form (chống bot gửi tự động quá nhanh).
+export function getContactFormToken() {
+  return api<ContactFormTokenDto>("/contacts/form-token");
+}
+
+export function replyContact(id: string, channel: "EMAIL" | "PHONE", body: string) {
+  return api<ContactDto>(`/contacts/${id}/replies`, { method: "POST", body: JSON.stringify({ channel, body }) });
 }
 
 export interface ContactList {

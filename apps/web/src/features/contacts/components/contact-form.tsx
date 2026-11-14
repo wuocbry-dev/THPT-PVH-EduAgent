@@ -1,14 +1,28 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { sendContact } from "../api/contacts-api";
+import { useEffect, useState, type FormEvent } from "react";
+import { getContactFormToken, sendContact } from "../api/contacts-api";
 import { Alert, Button, Input, Textarea } from "@/shared/ui";
 
-// F07 – form liên hệ. Có ô ẩn `website` chống bot; server giới hạn tần suất theo IP.
+// F07 – form liên hệ. Chống bot (bước 37): ô ẩn `website`, token ký kèm thời điểm mở form (gửi quá nhanh coi như bot),
+// server giới hạn theo IP và email. Không dùng CAPTCHA bên thứ ba.
 export function ContactForm() {
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [formToken, setFormToken] = useState<string | null>(null);
+  const [tokenVersion, setTokenVersion] = useState(0);
+
+  // Lấy token mỗi lần form (mở lại) sẵn sàng; lỗi mạng thì gửi không token (máy chủ bỏ qua nhưng không báo lỗi).
+  useEffect(() => {
+    let current = true;
+    getContactFormToken()
+      .then((t) => current && setFormToken(t.token))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [tokenVersion]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -25,8 +39,10 @@ export function ContactForm() {
         subject: String(form.get("subject")),
         message: String(form.get("message")),
         website: String(form.get("website")),
+        formToken: formToken ?? undefined,
       });
       formEl.reset();
+      setTokenVersion((v) => v + 1);
       setDone(res.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
