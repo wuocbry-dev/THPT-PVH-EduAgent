@@ -132,6 +132,20 @@ export const ROUTES: Record<string, Access> = {
   'PATCH /tasks/:id': ['task:assign'],
   'PATCH /tasks/:id/status': ['task:assign|task:read:own|task:read:all'], // người được giao tự đổi trạng thái việc của mình
   'DELETE /tasks/:id': ['task:assign'],
+  // Bước 37: giao việc nhiều người, tiến độ, nhắc, trao đổi, nộp kết quả (tệp ở kho riêng tư)
+  'GET /tasks/assignee-groups': ['task:assign'],
+  'GET /tasks/:id/progress': ['task:assign|task:read:all'],
+  'POST /tasks/:id/assignees': ['task:assign'],
+  'DELETE /tasks/:id/assignees/:userId': ['task:assign'],
+  'POST /tasks/:id/remind': ['task:assign'], // tối đa 1 lần/ngày mỗi việc
+  'GET /tasks/:id/thread': ['task:assign|task:read:own|task:read:all'], // người nhận: luồng của mình; người giao: mọi luồng
+  'POST /tasks/:id/comments': ['task:assign|task:read:own|task:read:all'], // tin chung chỉ người giao viết
+  'POST /tasks/:id/submissions': ['task:assign|task:read:own|task:read:all'], // chỉ người nhận còn trong việc
+  'POST /tasks/:id/files/:fileId/access': ['task:assign|task:read:own|task:read:all'], // chỉ người nộp và người giao; khác → 404
+  'POST /private-files/presign': 'self', // mục TASK_SUBMISSION cần quyền việc, ANNOUNCEMENT cần announcement:send
+  'POST /private-files/:id/complete': 'self', // chỉ chủ tệp
+  'PUT /private-files/local-upload/:id': 'public', // chỉ driver local; token HMAC `put` trong query
+  'GET /private-files/files/:id': 'public', // chỉ driver local; token HMAC `get` hết hạn 5 phút, cấp sau khi kiểm tra quyền
 
   'POST /telegram/webhook': 'public',
   'GET /timetable/frame': 'self',

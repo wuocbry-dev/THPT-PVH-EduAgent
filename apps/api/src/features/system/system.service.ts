@@ -105,11 +105,11 @@ export class SystemService {
     if (scope) {
       // Việc quá hạn: chưa DONE và đã qua due_at (tính khi truy vấn, như danh sách công việc).
       dashboard.tasksOverdue = await this.prisma.task.count({
-        where: {
-          status: { not: 'DONE' },
-          dueAt: { lt: new Date() },
-          assigneeId: scope === 'all' ? undefined : BigInt(user.id),
-        },
+        where:
+          scope === 'all'
+            ? { status: { not: 'DONE' }, dueAt: { lt: new Date() } }
+            : // Bước 37: phần việc chưa xong của chính mình (việc giao nhiều người).
+              { dueAt: { lt: new Date() }, assignees: { some: { userId: BigInt(user.id), removedAt: null, status: { not: 'DONE' } } } },
       });
       dashboard.tasksOverdueScope = scope;
     }

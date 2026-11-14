@@ -3,8 +3,8 @@ import { copyFile, mkdir, open, rm, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../../config/env.validation.js';
-import { BACKUP_KEY, PRIVATE_KEY } from './private-types.js';
-import { PrivateStorageService, READ_TTL_SEC, type PresignedRead, type PresignGetInput } from './private-storage.service.js';
+import { ATTACHMENT_KEY, BACKUP_KEY, PRIVATE_KEY } from './private-types.js';
+import { PrivateStorageService, READ_TTL_SEC, type PresignedRead, type PresignGetInput, type PrivateRoute } from './private-storage.service.js';
 import { PRESIGN_TTL_SEC, type PresignedUpload, type PresignInput } from './storage.service.js';
 import { localPing, localUsageBytes } from './usage.js';
 
@@ -34,7 +34,7 @@ export class LocalPrivateStorageService extends PrivateStorageService {
     this.secret = `library-private:${config.get('JWT_ACCESS_SECRET', { infer: true })}`;
   }
 
-  async presignPut(input: PresignInput): Promise<PresignedUpload> {
+  async presignPut(input: PresignInput & { route?: PrivateRoute }): Promise<PresignedUpload> {
     const expiresAt = new Date(Date.now() + PRESIGN_TTL_SEC * 1000);
     const token = this.signToken({
       op: 'put',
@@ -44,7 +44,8 @@ export class LocalPrivateStorageService extends PrivateStorageService {
       size: input.size,
       exp: Math.floor(expiresAt.getTime() / 1000),
     });
-    return { uploadUrl: `/library/local-upload/${input.id}?token=${token}`, headers: { 'Content-Type': input.mimeType }, expiresAt };
+    const base = input.route === 'files' ? '/private-files/local-upload' : '/library/local-upload';
+    return { uploadUrl: `${base}/${input.id}?token=${token}`, headers: { 'Content-Type': input.mimeType }, expiresAt };
   }
 
   async presignGet(input: PresignGetInput): Promise<PresignedRead> {
@@ -58,7 +59,7 @@ export class LocalPrivateStorageService extends PrivateStorageService {
       filename: input.filename,
       exp: Math.floor(expiresAt.getTime() / 1000),
     });
-    const base = input.route === 'backup' ? '/backups/files' : '/library/files';
+    const base = input.route === 'backup' ? '/backups/files' : input.route === 'files' ? '/private-files/files' : '/library/files';
     return { url: `${base}/${input.id}?token=${token}`, expiresAt };
   }
 
@@ -123,7 +124,7 @@ export class LocalPrivateStorageService extends PrivateStorageService {
 
   // Đường dẫn file; khoá phải đúng định dạng đã sinh (chặn ../).
   path(key: string): string {
-    if (!PRIVATE_KEY.test(key) && !BACKUP_KEY.test(key)) throw new Error('Khoá file không hợp lệ');
+    if (!PRIVATE_KEY.test(key) && !BACKUP_KEY.test(key) && !ATTACHMENT_KEY.test(key)) throw new Error('Khoá file không hợp lệ');
     return resolve(this.dir, key);
   }
 

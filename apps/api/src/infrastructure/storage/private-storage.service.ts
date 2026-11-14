@@ -8,14 +8,17 @@ export interface PresignGetInput {
   // true = tải về (Content-Disposition: attachment), false = đọc/nghe/xem trong trang.
   download: boolean;
   filename: string; // tên gợi ý khi tải về (đã bỏ ký tự lạ), không dùng làm khoá
-  // Driver local: route đọc tệp (thư viện số hay bản sao lưu). R2 không dùng.
-  route?: 'library' | 'backup';
+  // Driver local: route đọc tệp (thư viện số, bản sao lưu hay tệp nghiệp vụ của bước 37). R2 không dùng.
+  route?: PrivateRoute;
 }
 
 export interface PresignedRead {
   url: string; // tuyệt đối (R2) hoặc tương đối so với địa chỉ API (local)
   expiresAt: Date;
 }
+
+// Route của driver local: mỗi loại tệp đọc/tải lên qua controller riêng (token loại này không đọc được tệp loại kia).
+export type PrivateRoute = 'library' | 'backup' | 'files';
 
 export const READ_TTL_SEC = LIBRARY_READ_URL_TTL_SEC;
 
@@ -25,7 +28,7 @@ export const READ_TTL_SEC = LIBRARY_READ_URL_TTL_SEC;
 export abstract class PrivateStorageService {
   abstract readonly driver: 'local' | 'r2';
 
-  abstract presignPut(input: PresignInput): Promise<PresignedUpload>;
+  abstract presignPut(input: PresignInput & { route?: PrivateRoute }): Promise<PresignedUpload>;
 
   abstract presignGet(input: PresignGetInput): Promise<PresignedRead>;
 

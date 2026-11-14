@@ -2,6 +2,7 @@ export * from './roles.js';
 export * from './posts.js';
 export * from './post-blocks.js';
 export * from './tasks.js';
+export * from './files.js';
 export * from './agent.js';
 export * from './auth.js';
 export * from './users.js';

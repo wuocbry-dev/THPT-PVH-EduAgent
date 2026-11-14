@@ -268,7 +268,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       expect(names).toEqual(
         [
           'approve_post', 'check_deadlines', 'create_and_publish_post', 'create_announcement', 'create_post_draft',
-          'create_post_with_media', 'create_task', 'get_post_draft', 'get_system_status', 'get_timetable', 'list_assignees', 'list_categories',
+          'create_post_with_media', 'create_task', 'get_post_draft', 'get_system_status', 'get_timetable', 'list_assignee_groups', 'list_assignees', 'list_categories',
           'list_posts', 'reschedule_post', 'schedule_post', 'search_library', 'submit_post_for_review', 'summarize_day',
           'unpublish_post', 'update_post_draft', 'update_task_status',
         ].sort(),

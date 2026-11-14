@@ -27,6 +27,7 @@ import { SettingsModule } from './features/settings/settings.module.js';
 import { SchedulerModule } from './features/scheduler/scheduler.module.js';
 import { SystemModule } from './features/system/system.module.js';
 import { TasksModule } from './features/tasks/tasks.module.js';
+import { PrivateFilesModule } from './features/private-files/private-files.module.js';
 import { TimetableModule } from './features/timetable/timetable.module.js';
 import { TeachingModule } from './features/teaching/teaching.module.js';
 import { TelegramModule } from './features/telegram/telegram.module.js';
@@ -71,6 +72,7 @@ import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.
     ContactsModule,
     EventsModule,
     SettingsModule,
+    PrivateFilesModule,
     TasksModule,
     SystemModule,
     AgentActionsModule,

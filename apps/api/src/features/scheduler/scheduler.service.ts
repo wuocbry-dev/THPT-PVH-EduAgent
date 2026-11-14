@@ -46,6 +46,7 @@ import { BackupService } from '../backup/backup.service.js';
 import { MonitoringService } from '../monitoring/monitoring.service.js';
 import { SystemErrorsService } from '../monitoring/system-errors.service.js';
 import { PostsService } from '../posts/posts.service.js';
+import { PrivateFilesService } from '../private-files/private-files.service.js';
 import { RolloverService } from '../rollover/rollover.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
@@ -68,6 +69,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly reports: DailyReportProcessor,
     private readonly agentActions: AgentActionsService,
     private readonly media: MediaService,
+    private readonly privateFiles: PrivateFilesService,
     private readonly monitoring: MonitoringService,
     private readonly backups: BackupService,
     private readonly rollover: RolloverService,
@@ -131,7 +133,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     start(DEADLINE_QUEUE, () => this.deadlines.run());
     start(REPORT_QUEUE, () => this.reports.run());
     start(AGENT_ACTION_QUEUE, () => this.agentActions.expireDue());
-    start(MEDIA_QUEUE, () => this.media.cleanupStale());
+    start(MEDIA_QUEUE, async () => ({ media: await this.media.cleanupStale(), privateFiles: await this.privateFiles.cleanupStale() }));
     start(MONITOR_QUEUE, (job) => {
       if (job.name === JOB_STORAGE_USAGE) return this.monitoring.measureStorage();
       if (job.name === JOB_MONITOR_CLEANUP) return this.monitoring.cleanup();

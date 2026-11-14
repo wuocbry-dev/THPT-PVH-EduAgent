@@ -11,6 +11,7 @@ import {
   READ_TTL_SEC,
   type PresignedRead,
   type PresignGetInput,
+  type PrivateRoute,
 } from './private-storage.service.js';
 import { PRESIGN_TTL_SEC, type PresignedUpload, type PresignInput } from './storage.service.js';
 
@@ -27,7 +28,7 @@ export class R2PrivateStorageService extends PrivateStorageService {
     this.s3 = createR2Client(config);
   }
 
-  async presignPut(input: PresignInput): Promise<PresignedUpload> {
+  async presignPut(input: PresignInput & { route?: PrivateRoute }): Promise<PresignedUpload> {
     const command = new PutObjectCommand({ Bucket: this.bucket, Key: input.key, ContentType: input.mimeType, ContentLength: input.size });
     const uploadUrl = await getSignedUrl(this.s3, command, {
       expiresIn: PRESIGN_TTL_SEC,

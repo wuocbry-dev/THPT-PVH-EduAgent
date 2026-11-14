@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { LibraryKind } from '@pvh/shared';
+import { MEDIA_TYPES, type MediaType } from './media-types.js';
 
 export interface PrivateFileType {
   mime: string;
@@ -46,3 +47,13 @@ export const newPrivateKey = (type: PrivateFileType): string => `lib-${randomUUI
 export const BACKUP_KEY = /^backup-\d{8}-\d{4}(-\d{1,3})?\.dump\.enc$/;
 
 export const PRIVATE_KEY = new RegExp(`^lib-[0-9a-f-]{36}\\.(${PRIVATE_FILE_TYPES.map((t) => t.ext).join('|')})$`);
+
+// Bước 37 – tệp nghiệp vụ trong kho riêng tư (bài nộp của việc, tệp/ảnh của thông báo): ảnh + PDF/DOCX/XLSX/PPTX, nhận dạng
+// bằng đúng bảng magic bytes của luồng media (DOCX/XLSX/PPTX cần cả tệp). Không nhận video, HTML, SVG, ZIP thường, macro.
+export const ATTACHMENT_TYPES: MediaType[] = MEDIA_TYPES.filter((t) => t.kind !== 'VIDEO');
+
+export const attachmentTypeByMime = (mime: string): MediaType | undefined => ATTACHMENT_TYPES.find((t) => t.mime === mime);
+
+export const newAttachmentKey = (type: MediaType): string => `att-${randomUUID()}.${type.ext}`;
+
+export const ATTACHMENT_KEY = new RegExp(`^att-[0-9a-f-]{36}\\.(${ATTACHMENT_TYPES.map((t) => t.ext).join('|')})$`);

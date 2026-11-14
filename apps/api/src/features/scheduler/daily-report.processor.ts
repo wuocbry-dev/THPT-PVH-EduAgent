@@ -41,7 +41,11 @@ export class DailyReportProcessor {
     const [dueToday, overdueCount, scheduledToday, pendingReview, stuckScheduled] = await Promise.all([
       this.prisma.task.findMany({
         where: { status: { not: 'DONE' }, dueAt: { gte: start, lt: end } },
-        include: { assignee: { select: { fullName: true } } },
+        include: {
+          assignee: { select: { fullName: true } },
+          // Bước 37: tính theo từng người nhận còn tính.
+          assignees: { where: { removedAt: null, user: { status: 'ACTIVE' } }, select: { status: true } },
+        },
         orderBy: { dueAt: 'asc' },
       }),
       this.prisma.task.count({ where: { status: { not: 'DONE' }, dueAt: { lt: now } } }),
@@ -58,7 +62,9 @@ export class DailyReportProcessor {
     const lines = [`📋 ${title}`, ''];
     lines.push(`Việc đến hạn hôm nay: ${dueToday.length}`);
     for (const t of dueToday.slice(0, LIST_LIMIT)) {
-      lines.push(`• ${t.title} (${t.assignee.fullName}, hạn ${vnTime(t.dueAt)})`);
+      const left = t.assignees.filter((a) => a.status !== 'DONE').length;
+      const who = t.assignees.length > 1 ? `${left}/${t.assignees.length} người chưa xong` : t.assignee.fullName;
+      lines.push(`• ${t.title} (${who}, hạn ${vnTime(t.dueAt)})`);
     }
     if (dueToday.length > LIST_LIMIT) lines.push(`… và ${dueToday.length - LIST_LIMIT} việc khác`);
     lines.push(`Việc đã quá hạn: ${overdueCount}`, '');
