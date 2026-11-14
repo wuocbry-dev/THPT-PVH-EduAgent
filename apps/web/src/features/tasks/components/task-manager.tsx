@@ -8,6 +8,7 @@ import {
   type AuthMeDto,
   type SettableTaskStatus,
   type TaskAssigneeDto,
+  type TaskAssigneeGroupsDto,
   type TaskDto,
 } from "@pvh/shared";
 import { useEffect, useState } from "react";
@@ -15,11 +16,13 @@ import { api } from "@/shared/lib/api-client";
 import { formatDateTime } from "@/shared/lib/format";
 import {
   deleteTask,
+  getAssigneeGroups,
   listAssignees,
   listTasks,
   setTaskStatus,
   type TaskFilters,
 } from "../api/tasks-api";
+import { ProgressBar, TaskDetail } from "./task-detail";
 import { TaskForm } from "./task-form";
 import { Button, DateInput, EmptyState, errorClass, ErrorState, Select, Skeleton, Table, useConfirm } from "@/shared/ui";
 
@@ -29,10 +32,14 @@ const EMPTY_FILTERS: TaskFilters = { assigneeId: "", status: "", dueFrom: "", du
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 // F14 – công việc và hạn chót. Giáo viên (chỉ task:read:own) chỉ thấy việc của mình; người có task:assign giao/sửa/xóa.
+// Bước 37: một việc giao cho nhiều người (tổ, nhóm); mỗi người đổi trạng thái riêng, nộp kết quả ở mục Chi tiết.
 export function TaskManager() {
   const ask = useConfirm();
   const [me, setMe] = useState<AuthMeDto | null>(null);
   const [assignees, setAssignees] = useState<TaskAssigneeDto[]>([]);
+  const [groups, setGroups] = useState<TaskAssigneeGroupsDto | null>(null);
+  // Mở chi tiết theo id: luôn lấy bản mới nhất trong danh sách (sau khi đổi trạng thái, nộp kết quả…).
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [tasks, setTasks] = useState<TaskDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +59,10 @@ export function TaskManager() {
         if (user.permissions.includes("task:assign") || user.permissions.includes("task:read:all")) {
           const list = await listAssignees();
           if (current) setAssignees(list);
+        }
+        if (user.permissions.includes("task:assign")) {
+          const g = await getAssigneeGroups();
+          if (current) setGroups(g);
         }
       })
       .catch((err) => current && setLoadError(errorText(err)));
@@ -75,6 +86,7 @@ export function TaskManager() {
   }, [filters, version]);
 
   const reload = () => setVersion((v) => v + 1);
+  const detail = tasks?.find((t) => t.id === detailId) ?? null;
   const setFilter = (patch: Partial<TaskFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
   async function changeStatus(task: TaskDto, status: SettableTaskStatus) {
@@ -88,7 +100,16 @@ export function TaskManager() {
   }
 
   async function remove(task: TaskDto) {
-    if (!(await ask(`Xóa công việc "${task.title}"?`))) return;
+    const ok = await ask({
+      title: `Xóa công việc "${task.title}"?`,
+      message:
+        task.assigneeCount > 1
+          ? `Việc của ${task.assigneeCount} người nhận sẽ bị xoá cùng mọi bài nộp, tệp đính kèm và trao đổi. Không hoàn tác được.`
+          : "Việc sẽ bị xoá cùng bài nộp, tệp đính kèm và trao đổi. Không hoàn tác được.",
+      confirmLabel: "Xóa công việc",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
     try {
       await deleteTask(task.id);
@@ -158,6 +179,7 @@ export function TaskManager() {
           key={editing.mode === "edit" ? editing.task.id : "create"}
           task={editing.mode === "edit" ? editing.task : undefined}
           assignees={assignees}
+          groups={groups}
           onCancel={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -175,16 +197,19 @@ export function TaskManager() {
           <thead className="border-b border-border">
             <tr>
               <th className="py-2 pr-4">Công việc</th>
-              <th className="py-2 pr-4">Phụ trách</th>
+              <th className="py-2 pr-4">Người nhận</th>
               <th className="py-2 pr-4">Ưu tiên</th>
               <th className="py-2 pr-4">Hạn chót</th>
               <th className="py-2 pr-4">Trạng thái</th>
-              {canAssign && <th className="py-2">Thao tác</th>}
+              <th className="py-2">Thao tác</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {tasks.map((task) => {
-              const mayChange = task.assigneeId === me?.id || canAssign;
+              // Người nhận đổi trạng thái riêng của mình; người giao (không phải người nhận) đổi cho cả việc.
+              const mine = task.myStatus !== null;
+              const mayChange = mine || canAssign;
+              const shown = mine ? task.myStatus! : task.status;
               return (
                 <tr key={task.id} className={task.status === "DONE" ? "text-muted" : ""}>
                   <td className="py-2 pr-4">
@@ -192,7 +217,9 @@ export function TaskManager() {
                     {task.description && <span className="block text-xs text-muted">{task.description}</span>}
                     <span className="block text-xs text-muted">Giao bởi {task.createdByName}</span>
                   </td>
-                  <td className="py-2 pr-4">{task.assigneeName}</td>
+                  <td className="py-2 pr-4">
+                    {task.assigneeCount > 1 ? <ProgressBar done={task.doneCount} total={task.assigneeCount} /> : task.assigneeName}
+                  </td>
                   <td className="py-2 pr-4">{TASK_PRIORITY_NAMES[task.priority]}</td>
                   <td className={`py-2 pr-4 ${task.overdue ? "font-semibold text-danger" : ""}`}>
                     {task.overdue && "Quá hạn · "}
@@ -201,13 +228,14 @@ export function TaskManager() {
                   </td>
                   <td className="py-2 pr-4">
                     <Select
-                      value={task.status}
+                      value={shown}
                       disabled={!mayChange}
+                      title={!mine && canAssign && task.assigneeCount > 1 ? "Đổi cho mọi người nhận" : undefined}
                       onChange={(e) => changeStatus(task, e.target.value as SettableTaskStatus)}
                       aria-label={`Trạng thái: ${task.title}`}
                       className="w-auto"
                     >
-                      {task.status === "OVERDUE" && (
+                      {shown === "OVERDUE" && (
                         <option value="OVERDUE" disabled>
                           {TASK_STATUS_NAMES.OVERDUE}
                         </option>
@@ -219,28 +247,48 @@ export function TaskManager() {
                       ))}
                     </Select>
                   </td>
-                  {canAssign && (
-                    <td className="py-2"><div className="flex gap-3">
-                      <Button size="sm" variant="ghost" onClick={() => setEditing({ mode: "edit", task })}>
-                        Sửa
+                  <td className="py-2">
+                    <div className="flex gap-3">
+                      <Button size="sm" variant="ghost" onClick={() => setDetailId(task.id)}>
+                        Chi tiết
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => remove(task)}>
-                        Xóa
-                      </Button>
-                    </div></td>
-                  )}
+                      {canAssign && (
+                        <>
+                          <Button size="sm" variant="ghost" onClick={() => setEditing({ mode: "edit", task })}>
+                            Sửa
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => remove(task)}>
+                            Xóa
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               );
             })}
             {tasks.length === 0 && (
               <tr>
-                <td colSpan={canAssign ? 6 : 5} className="py-2">
+                <td colSpan={6} className="py-2">
                   <EmptyState title="Không có công việc nào." className="border-0">{canAssign ? "Đổi bộ lọc hoặc bấm Giao việc mới." : "Khi có việc được giao, việc sẽ hiện ở đây."}</EmptyState>
                 </td>
               </tr>
             )}
           </tbody>
         </Table>
+      )}
+
+      {detail && detailId && (
+        <TaskDetail
+          key={detail.id}
+          task={detail}
+          canAssign={canAssign}
+          canSeeAll={canSeeAll}
+          people={assignees}
+          groups={groups}
+          onClose={() => setDetailId(null)}
+          onChanged={reload}
+        />
       )}
     </div>
   );
