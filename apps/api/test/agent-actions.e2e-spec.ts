@@ -167,7 +167,8 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
 
   async function auditActions(uid: bigint, targetId?: string) {
     const rows = await prisma.auditLog.findMany({
-      where: { userId: uid, createdAt: { gte: START }, targetId: targetId ? BigInt(targetId) : undefined },
+      // Lọc cả loại đối tượng: id bài viết có thể trùng số với id yêu cầu xác nhận.
+      where: { userId: uid, createdAt: { gte: START }, ...(targetId ? { targetType: 'agent_action', targetId: BigInt(targetId) } : {}) },
       orderBy: { id: 'asc' },
     });
     return rows.map((r) => `${r.action}:${(r.payload as { ok: boolean }).ok ? 'ok' : 'fail'}:${r.channel}`);

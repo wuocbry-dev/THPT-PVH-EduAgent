@@ -487,7 +487,8 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
       const got = await updated(p1.id);
       expect(got).toHaveLength(1);
       expect(got[0].channel).toBe('web');
-      expect(`${got[0].title} ${got[0].body}`).not.toMatch(/7([.,]25)?(?!\d)|4[.,]5/);
+      // Giá trị điểm đứng riêng (7, 7,25, 4.5); không tính chữ số nằm trong mã đợt/tên môn sinh theo thời gian.
+      expect(`${got[0].title} ${got[0].body}`).not.toMatch(/(?<![\w.,-])(7([.,]25)?|4[.,]5)(?!\w|[.,]\d)/);
       expect(got[0].body).toContain(a.code);
       expect(await updated(p2.id)).toHaveLength(0); // không đổi điểm thì không báo
 
