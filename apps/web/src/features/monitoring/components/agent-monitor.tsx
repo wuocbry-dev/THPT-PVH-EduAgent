@@ -1,6 +1,16 @@
 "use client";
 
-import { AGENT_SWITCH_KEYS, ALERT_KIND_NAMES, ROLE_NAMES, SETTING_META, type AgentStatsDto, type AgentSwitchKey, type Role } from "@pvh/shared";
+import {
+  AGENT_RUN_SOURCE_NAMES,
+  AGENT_SWITCH_KEYS,
+  ALERT_KIND_NAMES,
+  ROLE_NAMES,
+  SETTING_META,
+  type AgentRunSource,
+  type AgentStatsDto,
+  type AgentSwitchKey,
+  type Role,
+} from "@pvh/shared";
 import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
@@ -58,8 +68,19 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
           <Meter label="Chi phí Claude" used={today.costUsd} limit={today.limits.costUsd} text={`${usd(today.costUsd)} / ${usd(today.limits.costUsd)}`} />
           <Tile label="Trần mỗi người/ngày" value={`${today.limits.perUser.toLocaleString("vi-VN")} lệnh`} />
           <Tile label="Báo lạm dụng khi một người quá" value={`${today.limits.hourlyAlert.toLocaleString("vi-VN")} lệnh/giờ`} />
+          <Meter
+            label="Chi phí chạy tự động (bản tin, trực hệ thống, tác vụ)"
+            used={data.proactive.costUsd}
+            limit={data.proactive.limitUsd}
+            text={`${usd(data.proactive.costUsd)} / ${usd(data.proactive.limitUsd)}`}
+          />
+          <Tile label="Tác vụ định kỳ đang bật" value={`${data.routines.enabled.toLocaleString("vi-VN")} / ${data.routines.total.toLocaleString("vi-VN")}`} />
+          <Tile label="Số người đặt tác vụ định kỳ" value={data.routines.owners.toLocaleString("vi-VN")} />
         </div>
-        <p className="text-xs text-muted">Hạn mức chỉnh ở trang Cấu hình (agent.*). Ngày tính theo giờ Việt Nam.</p>
+        <p className="text-xs text-muted">
+          Hạn mức chỉnh ở trang Cấu hình (agent.*). Ngày tính theo giờ Việt Nam. Chạy tự động có trần chi phí riêng nằm trong chi phí chung; câu lệnh tác vụ định kỳ của
+          từng người không hiện ở đây.
+        </p>
       </section>
 
       <section aria-labelledby="ai-theo-ngay" className="space-y-3">
@@ -113,6 +134,37 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
         </div>
       </section>
 
+      <section aria-labelledby="ai-nguon" className="space-y-2">
+        <h2 id="ai-nguon" className="text-lg font-semibold">
+          Theo nguồn chạy
+        </h2>
+        <Table>
+          <thead>
+            <tr className="border-b border-border text-muted">
+              <th className={th}>Nguồn</th>
+              <th className={`${th} text-right`}>Lượt gọi Claude</th>
+              <th className={`${th} text-right`}>Lỗi</th>
+              <th className={`${th} text-right`}>Bỏ qua / gạch đầu dòng</th>
+              <th className={`${th} text-right`}>Chi phí</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.sources.map((r) => (
+              <tr key={r.source} className="border-b border-border">
+                <td className="py-1 pr-3">{AGENT_RUN_SOURCE_NAMES[r.source as AgentRunSource] ?? r.source}</td>
+                <td className="py-1 pr-3 text-right">{r.runs.toLocaleString("vi-VN")}</td>
+                <td className="py-1 pr-3 text-right">{r.errors.toLocaleString("vi-VN")}</td>
+                <td className="py-1 pr-3 text-right">{r.skipped.toLocaleString("vi-VN")}</td>
+                <td className="py-1 pr-3 text-right">{usd(r.costUsd)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+        <p className="text-xs text-muted">
+          Bản tin sáng gửi dạng gạch đầu dòng khi Trợ lý AI tạm dừng, hết hạn mức hoặc lỗi; chẩn đoán và tác vụ định kỳ bỏ qua lượt đó.
+        </p>
+      </section>
+
       <section aria-labelledby="ai-tool" className="space-y-2">
         <h2 id="ai-tool" className="text-lg font-semibold">
           Tool được gọi
@@ -128,6 +180,8 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
                 <th className={`${th} text-right`}>Lỗi</th>
                 <th className={`${th} text-right`}>Thiếu quyền</th>
                 <th className={`${th} text-right`}>Tỷ lệ lỗi</th>
+                <th className={`${th} text-right`}>Tỷ lệ thiếu quyền</th>
+                <th className={`${th} text-right`}>Thời gian TB</th>
               </tr>
             </thead>
             <tbody>
@@ -138,6 +192,8 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
                   <td className="py-1 pr-3 text-right">{t.errors.toLocaleString("vi-VN")}</td>
                   <td className="py-1 pr-3 text-right">{t.denied.toLocaleString("vi-VN")}</td>
                   <td className="py-1 pr-3 text-right">{t.calls ? `${Math.round((t.errors / t.calls) * 100)}%` : "–"}</td>
+                  <td className="py-1 pr-3 text-right">{t.calls ? `${Math.round((t.denied / t.calls) * 100)}%` : "–"}</td>
+                  <td className="py-1 pr-3 text-right tabular-nums">{t.avgMs === null ? "–" : t.avgMs >= 1000 ? `${(t.avgMs / 1000).toFixed(1)} giây` : `${t.avgMs} ms`}</td>
                 </tr>
               ))}
             </tbody>

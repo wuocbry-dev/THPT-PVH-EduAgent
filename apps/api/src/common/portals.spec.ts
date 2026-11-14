@@ -124,6 +124,7 @@ describe('cổng theo vai trò (@pvh/shared)', () => {
       ['Hệ thống', 'Nhật ký hoạt động'],
       ['Hệ thống', 'Sao lưu dữ liệu'],
       ['Hệ thống', 'Lỗi và hàng đợi'],
+      ['Hệ thống', 'Tác vụ tự động'], // bước 38: tác vụ định kỳ của chính mình
     ]);
     // Mỗi nhóm liền một khối (menu hiện tiêu đề khi nhóm đổi, nhóm lặp lại sẽ bị hiện hai lần).
     const groups = nav.map((n) => n.group).filter((g, i, all) => g !== all[i - 1]);

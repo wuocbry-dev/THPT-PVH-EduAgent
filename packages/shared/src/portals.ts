@@ -48,6 +48,8 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'sao-luu', label: 'Sao lưu dữ liệu', permissions: ['system:read'], group: 'Hệ thống' },
       // Cùng trang giám sát với 'giam-sat' nhưng chỉ các thẻ cảnh báo, lỗi máy chủ, hàng đợi job.
       { slug: 'loi-he-thong', label: 'Lỗi và hàng đợi', permissions: ['system:read'], group: 'Hệ thống' },
+      // Bước 38: tác vụ định kỳ của chính mình (đặt qua Trợ lý AI trên Telegram).
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Hệ thống' },
     ],
   },
   bgh: {
@@ -72,6 +74,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'cong-viec', label: 'Giao việc', permissions: ['task:read:own', 'task:read:all'] },
       { slug: 'lich', label: 'Lịch sự kiện' },
       { slug: 'tro-ly-ai', label: 'Trợ lý AI' },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động' },
     ],
   },
   'bien-tap': {
@@ -85,6 +88,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'lien-he', label: 'Liên hệ', permissions: ['post:approve'] },
       { slug: 'lich', label: 'Lịch sự kiện' },
       { slug: 'tro-ly-ai', label: 'Trợ lý AI' },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động' },
     ],
   },
   'thu-thu': {
@@ -98,6 +102,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'danh-muc-thu-vien', label: 'Danh mục', permissions: ['library:manage'] },
       { slug: 'tai-lieu-cua-toi', label: 'Tài liệu tôi gửi', permissions: ['library:submit'] },
       { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:manage'] },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động' },
     ],
   },
   'giao-vien': {
@@ -120,6 +125,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:create', 'quiz:manage'], group: 'Học liệu' },
       { slug: 'tu-sach', label: 'Tủ sách của tôi', group: 'Học liệu' },
       { slug: 'tro-ly-ai', label: 'Trợ lý AI', group: 'Trợ lý' },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Trợ lý' },
     ],
   },
   'hoc-sinh': {

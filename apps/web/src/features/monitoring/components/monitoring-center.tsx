@@ -2,6 +2,7 @@
 
 import { ALERT_KIND_NAMES, ROLE_NAMES, USER_STATUS_NAMES, type BulkUserAction, type BulkUserActionResultDto, type UserDto } from "@pvh/shared";
 import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
@@ -9,6 +10,7 @@ import { errorText, useData } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import {
   bulkUserAction,
+  checkNow,
   getSecurity,
   listAlerts,
   listErrors,
@@ -22,7 +24,7 @@ import {
   searchUsers,
   unblock,
 } from "../api/monitoring-api";
-import { Button, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, Tabs, useConfirm } from "@/shared/ui";
+import { Button, buttonStyles, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, Tabs, useConfirm } from "@/shared/ui";
 
 // Bước 28: hai mục menu cùng dùng trang này. "Lỗi và hàng đợi" (nhóm Hệ thống) và "Bảo mật và đăng nhập" (nhóm Tài khoản).
 export type MonitoringSection = "system" | "security";
@@ -116,10 +118,35 @@ function AlertsTab() {
               </p>
               <p className="font-medium">{a.title}</p>
               {a.detail && <p className="break-words text-muted">{a.detail}</p>}
+              {/* Bước 38: chẩn đoán và gợi ý xử lý của Trợ lý AI trực hệ thống (agent không tự làm thao tác nào). */}
+              {a.diagnosable && (
+                <div className="rounded-xl border border-border bg-surface-muted p-3">
+                  <p className="text-xs font-semibold text-navy">
+                    Chẩn đoán của Trợ lý AI{a.diagnosedAt && <span className="font-normal text-muted"> · {formatDateTime(a.diagnosedAt)}</span>}
+                  </p>
+                  {a.diagnosis ? (
+                    <p className="mt-1 whitespace-pre-line break-words">{a.diagnosis}</p>
+                  ) : (
+                    <p className="mt-1 text-muted">Chưa có chẩn đoán (Trợ lý AI tạm dừng, hết hạn mức, hoặc cảnh báo này đã được chẩn đoán trong giờ qua).</p>
+                  )}
+                </div>
+              )}
               {!a.resolvedAt && (
-                <Button variant="secondary" size="sm" disabled={action.busy} onClick={() => action.run(() => resolveAlert(a.id))}>
-                  Đánh dấu đã xử lý
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" size="sm" disabled={action.busy} onClick={() => action.run(() => resolveAlert(a.id))}>
+                    Đánh dấu đã xử lý
+                  </Button>
+                  {a.diagnosable && (
+                    <Button variant="secondary" size="sm" disabled={action.busy} onClick={() => action.run(async () => void (await checkNow()))}>
+                      Kiểm tra ngay
+                    </Button>
+                  )}
+                  {a.diagnosable && (a.kind === "job_failures" || a.kind === "service_down") && (
+                    <Link href="?tab=hang-doi" className={buttonStyles({ variant: "ghost", size: "sm" })}>
+                      Xem hàng đợi, chạy lại job
+                    </Link>
+                  )}
+                </div>
               )}
             </li>
           ))}
