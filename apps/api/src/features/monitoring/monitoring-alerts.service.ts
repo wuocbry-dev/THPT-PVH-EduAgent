@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ALERT_MESSAGES_PER_HOUR, ALERT_KIND_NAMES, type AlertKind, type SystemAlertDto } from '@pvh/shared';
+import { ALERT_MESSAGES_PER_HOUR, ALERT_KIND_NAMES, isDiagnosableAlert, type AlertKind, type SystemAlertDto } from '@pvh/shared';
 import type { SystemAlert } from '../../generated/prisma/client.js';
 import { assertPermission } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -13,7 +13,8 @@ import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.ser
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { TelegramBotService } from '../telegram/telegram-bot.service.js';
+import { TelegramBotService, type TelegramButton } from '../telegram/telegram-bot.service.js';
+import { isPublicHttps } from '../telegram/telegram-review.service.js';
 
 const TZ = 'Asia/Ho_Chi_Minh';
 
@@ -25,8 +26,14 @@ export function toAlertDto(a: SystemAlert): SystemAlertDto {
     detail: a.detail,
     openedAt: a.openedAt.toISOString(),
     resolvedAt: a.resolvedAt?.toISOString() ?? null,
+    diagnosable: isDiagnosableAlert(a.kind),
+    diagnosis: a.diagnosis,
+    diagnosedAt: a.diagnosedAt?.toISOString() ?? null,
   };
 }
+
+// Bước 38: nghe khi có cảnh báo MỚI mở (Trợ lý AI trực hệ thống xếp job chẩn đoán). Lỗi của listener chỉ ghi log.
+export type AlertOpenedListener = (alert: SystemAlertDto, key: string) => Promise<unknown>;
 
 export const formatVnTime = (date: Date) =>
   date.toLocaleString('vi-VN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hour12: false });
@@ -44,6 +51,8 @@ export class MonitoringAlertsService {
   // Cảnh báo đã gửi thẳng khi không ghi được CSDL, và chat Telegram của người nhận lần gửi gần nhất.
   private readonly openWithoutDb = new Set<string>();
   private knownChats: string[] = [];
+  private readonly openedListeners: AlertOpenedListener[] = [];
+  private readonly webOrigin: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -55,6 +64,11 @@ export class MonitoringAlertsService {
     config: ConfigService<Env, true>,
   ) {
     this.enabled = config.get('MONITORING_ENABLED', { infer: true });
+    this.webOrigin = config.get('WEB_ORIGIN', { infer: true }).replace(/\/+$/, '');
+  }
+
+  onOpened(listener: AlertOpenedListener): void {
+    this.openedListeners.push(listener);
   }
 
   // Mở cảnh báo; đã có cảnh báo đang mở cùng key thì không làm gì (trả null).
@@ -78,7 +92,11 @@ export class MonitoringAlertsService {
       return null;
     }
     await this.send(heading, detail, excludeUserIds);
-    return toAlertDto(row);
+    const dto = toAlertDto(row);
+    for (const listener of this.openedListeners) {
+      listener(dto, row.key).catch((err: unknown) => this.logger.error(`Lỗi xử lý cảnh báo mới ${row.key}: ${String(err)}`));
+    }
+    return dto;
   }
 
   // Đóng mọi cảnh báo đang mở của key; `notify` = gửi tin báo đã ổn (vd. dịch vụ hồi phục). Trả về số cảnh báo đã đóng.
@@ -129,6 +147,50 @@ export class MonitoringAlertsService {
       });
     }
     return toAlertDto(row);
+  }
+
+  async find(id: bigint): Promise<SystemAlert | null> {
+    return this.prisma.systemAlert.findUnique({ where: { id } });
+  }
+
+  // Bước 38: lưu chẩn đoán (đã làm sạch ở nơi gọi) rồi gửi cho người có system:read theo đúng đường cảnh báo:
+  // tôn trọng `telegram.admin_alerts` và ALERT_MESSAGES_PER_HOUR. Trên Telegram kèm nút "Kiểm tra ngay"
+  // (bấm vẫn kiểm `setting:manage`) và nút mở trang Lỗi và hàng đợi (chỉ khi web là https công khai).
+  async saveDiagnosis(alertId: bigint, diagnosis: string): Promise<SystemAlert> {
+    return this.prisma.systemAlert.update({ where: { id: alertId }, data: { diagnosis: diagnosis.slice(0, 2000), diagnosedAt: new Date() } });
+  }
+
+  async sendDiagnosis(alert: SystemAlert, diagnosis: string): Promise<{ sent: number; skipped?: string }> {
+    if (!this.enabled) return { sent: 0, skipped: 'monitoring_disabled' };
+    if ((await this.settings.effective('telegram.admin_alerts')) !== 'true') return { sent: 0, skipped: 'alerts_off' };
+    const { count } = await this.limits.increment('monitor-alert', 'all', 3600);
+    if (count > ALERT_MESSAGES_PER_HOUR) return { sent: 0, skipped: 'hourly_limit' };
+    const title = defang(`Chẩn đoán: ${ALERT_KIND_NAMES[alert.kind as AlertKind] ?? alert.kind}: ${alert.title}`);
+    const body = defang(diagnosis);
+    const recipients = await this.prisma.user.findMany({
+      where: { status: 'ACTIVE', roles: { some: { role: { permissions: { some: { permission: { code: 'system:read' } } } } } } },
+      select: { id: true, telegramChatId: true },
+    });
+    const buttons: TelegramButton[] = [{ text: '🔄 Kiểm tra ngay', data: `op:h:${alert.id.toString()}` }];
+    const page = `${this.webOrigin}/admin/loi-he-thong`;
+    if (isPublicHttps(page)) buttons.push({ text: 'Mở Lỗi và hàng đợi', url: page });
+    let sent = 0;
+    for (const r of recipients) {
+      if (r.telegramChatId && this.telegram.enabled) {
+        try {
+          await this.telegram.sendWithButtons(r.telegramChatId, `🩺 ${title}\n\n${body}`, buttons);
+          // Ghi vào hộp thông báo như tin đã gửi (bộ gửi Telegram không gửi lại).
+          await this.prisma.notification.create({ data: { userId: r.id, channel: 'telegram', title: title.slice(0, 200), body, sentAt: new Date() } });
+          sent++;
+          continue;
+        } catch (err) {
+          this.logger.warn(`Không gửi được chẩn đoán qua Telegram, ghi vào hộp thông báo web: ${String(err)}`);
+        }
+      }
+      await this.notifications.notify([{ userId: r.id, title, body }], 'web');
+      sent++;
+    }
+    return { sent };
   }
 
   private async send(title: string, detail?: string, excludeUserIds: string[] = []): Promise<void> {

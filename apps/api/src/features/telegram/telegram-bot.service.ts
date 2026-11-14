@@ -129,9 +129,17 @@ interface SavedFile {
 
 // A01–A04 – bot Telegram (grammY). Chỉ chat riêng đã liên kết mới được ra lệnh; người lạ chỉ nhận hướng dẫn.
 // Chế độ theo TELEGRAM_MODE: polling (dev), webhook (production, nhận qua TelegramController), off.
+// Nút inline: `data` = callback_data (≤ 64 byte), hoặc `url` (chỉ https công khai).
+export interface TelegramButton {
+  text: string;
+  data?: string;
+  url?: string;
+}
+
 @Injectable()
 export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(TelegramBotService.name);
+  private opsCheckHandler?: (user: AuthUser, alertId: string) => Promise<string>;
   readonly bot?: Bot;
   readonly mode: Env['TELEGRAM_MODE'];
   private initPromise?: Promise<void>;
@@ -233,6 +241,30 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
     await this.bot.handleUpdate(update);
   }
 
+  // Bước 38: tin văn bản thuần kèm nút (callback hoặc URL). Văn bản đã được nơi gọi làm sạch (defang).
+  async sendWithButtons(chatId: string | number, text: string, buttons: TelegramButton[]): Promise<void> {
+    if (!this.bot) return;
+    const keyboard = new InlineKeyboard();
+    for (const b of buttons) {
+      if (b.url) keyboard.url(b.text, b.url);
+      else if (b.data) keyboard.text(b.text, b.data);
+      keyboard.row();
+    }
+    const parts = splitMessage(text);
+    for (const [i, part] of parts.entries()) {
+      await this.bot.api.sendMessage(chatId, part, {
+        link_preview_options: { is_disabled: true },
+        reply_markup: i === parts.length - 1 ? keyboard : undefined,
+      });
+    }
+  }
+
+  // Bước 38: nút "Kiểm tra ngay" dưới chẩn đoán cảnh báo. Trung tâm giám sát đăng ký cách xử lý (tránh phụ thuộc vòng);
+  // handler tự kiểm `setting:manage` như endpoint POST /monitoring/check-now.
+  setOpsCheckHandler(handler: (user: AuthUser, alertId: string) => Promise<string>): void {
+    this.opsCheckHandler = handler;
+  }
+
   // Gửi tin văn bản thuần, tự chia nếu dài quá 4096 ký tự.
   async sendText(chatId: string | number, text: string): Promise<void> {
     if (!this.bot) return;
@@ -309,6 +341,8 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
     bot.callbackQuery(/^rv:([var]):(\d{1,18})$/, (ctx) =>
       this.review.onButton(ctx, ctx.match[1] as 'v' | 'a' | 'r', ctx.match[2]),
     );
+    // Bước 38: nút dưới chẩn đoán cảnh báo cho quản trị. callback_data: op:h:<alertId>.
+    bot.callbackQuery(/^op:h:(\d{1,18})$/, (ctx) => this.onOpsCheck(ctx, ctx.match[1]));
     bot.on('callback_query:data', (ctx) => ctx.answerCallbackQuery().catch(() => undefined));
 
     bot.command('start', async (ctx) => {
@@ -623,6 +657,23 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
       `⚠️ Cần xác nhận:\n${action.description}\n\nYêu cầu hết hạn sau 10 phút.`,
       { reply_markup: keyboard },
     );
+  }
+
+  private async onOpsCheck(ctx: Context, alertId: string): Promise<void> {
+    const chatId = String(ctx.callbackQuery!.from.id);
+    const user = await this.links.findUserByChat(chatId);
+    if (!user || !this.opsCheckHandler) {
+      await ctx.answerCallbackQuery({ text: 'Chat này chưa liên kết tài khoản.', show_alert: true }).catch(() => undefined);
+      return;
+    }
+    await ctx.answerCallbackQuery().catch(() => undefined);
+    let line: string;
+    try {
+      line = await this.opsCheckHandler(user, alertId);
+    } catch (err) {
+      line = errorText(err);
+    }
+    await this.sendText(chatId, line);
   }
 
   // Bấm nút: service kiểm tra đúng người tạo, chưa hết hạn, chưa xử lý và kiểm tra lại quyền.

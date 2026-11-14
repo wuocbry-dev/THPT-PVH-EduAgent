@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   ERROR_RETENTION_DAYS,
@@ -26,10 +26,11 @@ import { RedisService } from '../../infrastructure/queue/redis.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import { PrivateStorageService } from '../../infrastructure/storage/private-storage.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
-import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
 import { ACTIVATE_ID_MAX_FAILURES, ACTIVATE_IP_MAX_FAILURES } from '../auth/auth.service.js';
 import { LOGIN_IP_MAX_FAILURES, LOGIN_PAIR_MAX_FAILURES } from '../auth/login-rate-limiter.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { TelegramBotService } from '../telegram/telegram-bot.service.js';
 import { HealthProbeService, type ProbeResult } from './health-probe.service.js';
 import { formatVnTime, MonitoringAlertsService } from './monitoring-alerts.service.js';
 import { formatBytes, healthTransition, sanitizeErrorMessage, storagePercent } from './monitoring-rules.js';
@@ -51,7 +52,7 @@ const BLOCK_RULES: { limit: BlockedEntryDto['limit']; name: string; label: strin
 // Xem cần system:read; thao tác hệ thống (chạy lại job, kiểm tra ngay) cần setting:manage; gỡ chặn IP cần user:manage.
 // Quyền luôn kiểm tra TRƯỚC khi đọc input hay dữ liệu.
 @Injectable()
-export class MonitoringService {
+export class MonitoringService implements OnModuleInit {
   private readonly logger = new Logger(MonitoringService.name);
   private readonly lastStatus = new Map<MonitorService, HealthStatus>();
   private storageCache: StorageUsageDto | null = null;
@@ -69,9 +70,21 @@ export class MonitoringService {
     private readonly privateStorage: PrivateStorageService,
     private readonly settings: SettingsService,
     private readonly audit: AuditLogService,
+    private readonly telegram: TelegramBotService,
     config: ConfigService<Env, true>,
   ) {
     this.enabled = config.get('MONITORING_ENABLED', { infer: true });
+  }
+
+  // Bước 38: nút "Kiểm tra ngay" dưới chẩn đoán cảnh báo trên Telegram đi qua đúng checkNow (kiểm `setting:manage`).
+  onModuleInit(): void {
+    this.telegram.setOpsCheckHandler(async (user) => {
+      const results = await this.checkNow(user, undefined, 'telegram');
+      const down = results.filter((r) => r.status === 'DOWN');
+      return down.length
+        ? `Đã kiểm tra lại: ${down.map((r) => r.name).join(', ')} vẫn đang ngừng.`
+        : 'Đã kiểm tra lại: mọi dịch vụ đang hoạt động.';
+    });
   }
 
   // ───────────── Job định kỳ ─────────────
@@ -153,13 +166,13 @@ export class MonitoringService {
   }
 
   // ADMIN bấm "Kiểm tra ngay" (không chờ job mỗi phút).
-  async checkNow(actor: AuthUser, ip?: string): Promise<HealthSnapshotDto[]> {
+  async checkNow(actor: AuthUser, ip?: string, channel: AuditChannel = 'web'): Promise<HealthSnapshotDto[]> {
     assertPermission(actor, 'setting:manage');
     const { count } = await this.limits.increment('monitor-check', actor.id, 60);
     if (count > CHECKS_PER_MINUTE) throw new HttpException('Kiểm tra quá nhiều lần, thử lại sau ít phút', HttpStatus.TOO_MANY_REQUESTS);
     const now = new Date();
     const results = await this.runHealthCheck(now);
-    await this.audit.record({ userId: actor.id, channel: 'web', action: 'monitoring.check_now', params: { down: results.filter((r) => r.status === 'DOWN').length }, ok: true, ip });
+    await this.audit.record({ userId: actor.id, channel, action: 'monitoring.check_now', params: { down: results.filter((r) => r.status === 'DOWN').length }, ok: true, ip });
     return results.map((r) => ({ ...r, name: MONITOR_SERVICE_NAMES[r.service], checkedAt: now.toISOString() }));
   }
 
