@@ -221,7 +221,14 @@ describe('Giám sát AI Agent (bước 27, e2e)', () => {
       expect(stats.days).toHaveLength(7);
       expect(stats.days.at(-1)!.day).toBe(day());
       expect(stats.days.at(-1)!.web).toBeGreaterThanOrEqual(1);
-      expect(stats.switches).toEqual({ 'agent.enabled': expect.any(Boolean), 'agent.sensitive_tools': expect.any(Boolean), 'telegram.bot_enabled': expect.any(Boolean) });
+      expect(stats.switches).toEqual({
+        'agent.enabled': expect.any(Boolean),
+        'agent.sensitive_tools': expect.any(Boolean),
+        'telegram.bot_enabled': expect.any(Boolean),
+        // Bước 41: Trợ lý học tập của học sinh và ô "Hỏi nhà trường".
+        'agent.students_enabled': expect.any(Boolean),
+        'agent.public_enabled': expect.any(Boolean),
+      });
       expect(stats.today.limits).toEqual({ perUser: 100, total: 1000, costUsd: 5, hourlyAlert: 40 });
       expect(stats.byRole.some((r) => r.role === 'TEACHER')).toBe(true);
       expect(JSON.stringify(stats)).not.toContain(MARKER);

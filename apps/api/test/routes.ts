@@ -54,7 +54,9 @@ export const ROUTES: Record<string, Access> = {
   'POST /academic/students/:userId/return': ['academic:manage'],
   'GET /academic/students/:userId/transfers': ['academic:manage'], // hoặc giáo viên chủ nhiệm lớp hiện tại của học sinh
 
-  'POST /agent/chat': 'self',
+  'POST /agent/chat': STAFF, // bước 41: học sinh → 403, dùng /study/ask
+  'GET /study/status': 'student', // bước 41: Trợ lý học tập – bật/tắt, lý do khoá, số câu đã hỏi hôm nay
+  'POST /study/ask': 'student', // bước 41: chỉ học sinh đang học; chỉ tìm trong tài liệu em được đọc; khoá khi đang làm trắc nghiệm dở
   'GET /agent/actions': 'self',
   'POST /agent/actions/:id/confirm': 'self',
   'POST /agent/actions/:id/cancel': 'self',
@@ -123,6 +125,7 @@ export const ROUTES: Record<string, Access> = {
   'GET /public/admission': 'public',
   'GET /public/settings': 'public',
   'GET /public/gallery': 'public',
+  'POST /public/ask': 'public', // bước 41: "Hỏi nhà trường" – chỉ tool đọc dữ liệu công khai; công tắc agent.public_enabled, câu/giờ/IP, trần chi phí riêng
 
   'GET /roster/templates/:kind': ['student:import'],
   'POST /roster/import/:kind/preview': ['student:import'],
@@ -319,6 +322,7 @@ export const ROUTES: Record<string, Access> = {
   'POST /library/items/:id/upload/complete': ['library:submit'],
   'POST /library/items/:id/submit': ['library:submit'],
   'POST /library/items/:id/review': ['library:manage'],
+  'POST /library/items/:id/reindex': ['library:manage'], // bước 41: lập chỉ mục chữ lại (chỉ PDF đã có tệp)
   'GET /library/categories': ['library:manage'],
   'POST /library/categories': ['library:manage'],
   'PATCH /library/categories/:id': ['library:manage'],
@@ -341,6 +345,7 @@ export const ROUTES: Record<string, Access> = {
   'PATCH /quizzes/:id': ['quiz:create|quiz:manage'],
   'PUT /quizzes/:id/questions': ['quiz:create|quiz:manage'], // khoá khi đã có lượt làm
   'POST /quizzes/:id/status': ['quiz:create|quiz:manage'],
+  'POST /quizzes/:id/ai-draft': ['quiz:create|quiz:manage'], // bước 41: AI soạn NHÁP (không lưu); quyền như sửa câu hỏi; 10 lần/giờ/người
   'DELETE /quizzes/:id': ['quiz:create|quiz:manage'],
   'GET /quizzes/:id/stats': ['quiz:create|quiz:manage'],
   'GET /quizzes/:id/not-started': ['quiz:create|quiz:manage'], // bước 37: học sinh trong đối tượng chưa nộp

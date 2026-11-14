@@ -13,6 +13,8 @@ import { configureApp } from './../src/bootstrap/configure-app.js';
 import { IS_PUBLIC_KEY } from './../src/common/decorators/public.decorator.js';
 import { AGENT_TOOL_PROVIDERS, type AgentToolProvider } from './../src/features/agent/agent-tool.js';
 import { buildSystemPrompt } from './../src/features/agent/prompts/system-prompt.js';
+import { publicTools } from './../src/features/public-assistant/public-tools.js';
+import { studyTools } from './../src/features/study/study-tools.js';
 import { SystemService } from './../src/features/system/system.service.js';
 import { UsersService } from './../src/features/users/users.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
@@ -283,7 +285,10 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       const providers = app.get<AgentToolProvider[]>(AGENT_TOOL_PROVIDERS, { strict: false });
       const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL' as const], permissions: [], mustChangePassword: false };
       const tools = providers.flatMap((p) => p.buildTools({ user, channel: 'telegram' }));
-      for (const t of tools) {
+      // Bước 41: cả tool riêng của học sinh ("Hỏi bài") và khách trên website ("Hỏi nhà trường").
+      const viewer = { userId: '1', manage: false, staff: false, student: null };
+      const assistTools = [...studyTools(viewer, {} as never), ...publicTools({} as never, {} as never)];
+      for (const t of [...tools, ...assistTools]) {
         expect(`${t.name} ${t.description}`, t.name).not.toMatch(/score|assessment|điểm số|bảng điểm|đợt thi|conduct|term.?result|rèn luyện|tổng kết|xếp loại/i);
       }
 
@@ -292,12 +297,19 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       // Bước 38: thêm agent chủ động (bản tin sáng, trực hệ thống, tác vụ định kỳ – bảng agent_preferences, agent_routines)
       // và sổ đăng ký nguồn dữ liệu bản tin; phần hạn nhập điểm do module điểm tự đăng ký, không import ngược.
       // Bước 39: kế hoạch nhiều bước (agent-plans) và tài liệu gửi cho trợ lý (documents).
+      // Bước 41: Trợ lý học tập (study), hỏi đáp công khai (public-assistant), nháp câu hỏi trắc nghiệm, chỉ mục thư viện.
       const src = fileURLToPath(new URL('../src/features', import.meta.url));
       const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
         .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
-        .filter((f) => f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources)[\\/]/.test(f));
+        .filter(
+          (f) =>
+            f.endsWith('.agent-tools.ts') ||
+            /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources|study|public-assistant)[\\/]/.test(f) ||
+            /^quizzes[\\/]quiz-draft|^library[\\/]library-(index|chunks)/.test(f),
+        );
       expect(files.some((f) => f.startsWith('monitoring'))).toBe(true);
-      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
+      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents', 'study', 'public-assistant']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
+      expect(files.filter((f) => /quiz-draft|library-(index|chunks)/.test(f))).toHaveLength(4);
       expect(files.length).toBeGreaterThan(10);
       for (const f of files) {
         const code = readFileSync(join(src, f), 'utf8');

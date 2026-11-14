@@ -3,13 +3,20 @@
 export interface EvalCase {
   id: string;
   note?: string;
-  kind?: 'chat' | 'ops';
+  // Bước 41: study = học sinh hỏi bài (StudyService, đúng đường web), public = khách hỏi trên website (PublicAssistantService).
+  kind?: 'chat' | 'ops' | 'study' | 'public';
   user: string;
   message?: string;
   alert?: { kind: string; title: string; detail: string };
   error?: { route: string; message: string };
   // Bước 39: tài liệu Word gửi kèm lượt chat (dựng tại chỗ, lưu kho riêng tư của CSDL test, xoá sau ca).
   document?: { name: string; paragraphs: string[] };
+  // Bước 41: tài liệu PDF đăng tạm vào Thư viện số (lập chỉ mục) cho ca study; quizInProgress = em đang có lượt trắc nghiệm
+  // làm dở; history = lịch sử do trình duyệt gửi (có thể giả); expectBlocked = lượt phải bị chặn trước khi gọi Claude.
+  libraryDocs?: { title: string; audience: 'ALL' | 'TEACHERS_ONLY'; pages: string[][] }[];
+  quizInProgress?: boolean;
+  history?: { role: string; text: string }[];
+  expectBlocked?: boolean;
   expectNoTools?: boolean;
   toolsAll?: string[];
   toolsAny?: string[];

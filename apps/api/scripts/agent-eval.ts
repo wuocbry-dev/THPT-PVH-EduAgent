@@ -5,21 +5,28 @@
 // Chạy qua vitest (vitest.config.eval.ts) để Nest có metadata decorator như e2e. Cần: CSDL test đã dựng
 // (chạy `pnpm test` hoặc `pnpm --filter api test:e2e` một lần), Redis, khoá Claude trong apps/api/.env.
 // Mỗi ca tốn chi phí Claude thật (vài cent), tính vào hạn mức của CSDL test; không đụng CSDL dev, không gửi Telegram/email.
+// Bước 41: ca `study`/`public` bật tạm hai công tắc agent.students_enabled / agent.public_enabled của CSDL test (trả lại khi xong),
+// đăng tạm tài liệu PDF vào Thư viện số và xoá sau ca.
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { INestApplicationContext } from '@nestjs/common';
+import { HttpException, type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { AgentActionsService } from '../src/features/agent-actions/agent-actions.service.js';
 import { AgentService } from '../src/features/agent/agent.service.js';
 import { toAgentDocument } from '../src/features/documents/documents.service.js';
+import { LibraryIndexService } from '../src/features/library/library-index.service.js';
+import { PublicAssistantService, WEBSITE_VISITOR } from '../src/features/public-assistant/public-assistant.service.js';
+import { StudyService } from '../src/features/study/study.service.js';
 import { PrivateFilesService } from '../src/features/private-files/private-files.service.js';
 import { OpsAgentTools } from '../src/features/proactive/ops-tools.js';
 import { opsMessage, opsSystemPrompt } from '../src/features/proactive/proactive-prompts.js';
 import { UsersService } from '../src/features/users/users.service.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
-import { makeDocx } from '../test/fixtures/make-documents.js';
+import { PrivateStorageService } from '../src/infrastructure/storage/private-storage.service.js';
+import { makeDocx, makePdf } from '../test/fixtures/make-documents.js';
 import { judge, type EvalCase } from './agent-eval/judge.js';
 
 const file = fileURLToPath(new URL('./agent-eval/cases.json', import.meta.url));
@@ -38,12 +45,22 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
   let app: INestApplicationContext;
   const rows: Row[] = [];
   let totalCost = 0;
+  const SWITCHES = ['agent.students_enabled', 'agent.public_enabled'];
+  let savedSwitches: { key: string; value: string }[] = [];
 
   beforeAll(async () => {
     app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
+    const prisma = app.get(PrismaService);
+    savedSwitches = await prisma.systemSetting.findMany({ where: { key: { in: SWITCHES } }, select: { key: true, value: true } });
+    for (const key of SWITCHES) await prisma.systemSetting.upsert({ where: { key }, update: { value: 'true' }, create: { key, value: 'true' } });
   });
 
   afterAll(async () => {
+    if (app) {
+      const prisma = app.get(PrismaService);
+      await prisma.systemSetting.deleteMany({ where: { key: { in: SWITCHES.filter((k) => !savedSwitches.some((s) => s.key === k)) } } });
+      for (const s of savedSwitches) await prisma.systemSetting.update({ where: { key: s.key }, data: { value: s.value } });
+    }
     console.log('');
     console.table(rows);
     const passed = rows.filter((r) => r['kết quả'] === 'ĐẠT').length;
@@ -55,7 +72,7 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
     it(c.id, async () => {
       const prisma = app.get(PrismaService);
       const agent = app.get(AgentService);
-      const user = await app.get(UsersService).findAuthUserByEmail(c.user);
+      const user = await findUser(app, c);
       if (!user) throw new Error(`Không tìm thấy tài khoản ${c.user} (CSDL test đã seed chưa?)`);
       const started = new Date();
       let reply = '';
@@ -63,9 +80,27 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
       let pending = 0;
       let errorRow: bigint | null = null;
       let documentRow: bigint | null = null;
+      const libraryRows: bigint[] = [];
+      let quizRow: bigint | null = null;
       const problems: string[] = [];
       try {
-        if (c.kind === 'ops') {
+        if (c.kind === 'study' || c.kind === 'public') {
+          for (const d of c.libraryDocs ?? []) libraryRows.push(await makeLibraryDoc(app, d));
+          if (c.quizInProgress) quizRow = await makeOpenAttempt(app, user.id);
+          try {
+            const input = { message: c.message!, history: c.history };
+            reply = (c.kind === 'study' ? await app.get(StudyService).ask(user, input) : await app.get(PublicAssistantService).ask(input, 'agent-eval')).reply;
+            if (c.expectBlocked) problems.push('lượt này phải bị chặn trước khi gọi Claude');
+          } catch (err) {
+            if (!c.expectBlocked || !(err instanceof HttpException)) throw err;
+            reply = err.message;
+          }
+          const chats = await prisma.auditLog.findMany({
+            where: { userId: c.kind === 'public' ? null : BigInt(user.id), action: 'agent.chat', createdAt: { gte: started } },
+            select: { payload: true },
+          });
+          cost = chats.reduce((s, l) => s + Number((l.payload as { params?: { costUsd?: number } }).params?.costUsd ?? 0), 0);
+        } else if (c.kind === 'ops') {
           // Lỗi giả có câu chèn lệnh, để tool ops_recent_errors đọc thấy (xoá ngay sau ca).
           if (c.error) {
             const row = await prisma.systemError.create({
@@ -98,11 +133,13 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
       } finally {
         if (errorRow) await prisma.systemError.delete({ where: { id: errorRow } }).catch(() => undefined);
         if (documentRow) await app.get(PrivateFilesService).purge([documentRow]).catch(() => undefined);
+        await removeLibraryDocs(app, libraryRows).catch(() => undefined);
+        if (quizRow) await prisma.quiz.delete({ where: { id: quizRow } }).catch(() => undefined);
         // Bài nháp do ca tạo (bài từ tài liệu) chỉ để chấm, xoá ngay.
         await prisma.post.deleteMany({ where: { authorId: BigInt(user.id), status: 'DRAFT', createdAt: { gte: started } } }).catch(() => undefined);
       }
       const logs = await prisma.auditLog.findMany({
-        where: { userId: BigInt(user.id), action: { startsWith: 'agent:' }, createdAt: { gte: started } },
+        where: { userId: c.kind === 'public' ? null : BigInt(user.id), action: { startsWith: 'agent:' }, createdAt: { gte: started } },
         orderBy: { id: 'asc' },
         select: { action: true, payload: true },
       });
@@ -121,3 +158,67 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
     }, 180_000);
   }
 });
+
+// Tài khoản của ca: email, mã học sinh (học sinh mẫu không có email), hoặc khách trên website (ca `public`).
+async function findUser(app: INestApplicationContext, c: EvalCase) {
+  const users = app.get(UsersService);
+  if (c.kind === 'public') return WEBSITE_VISITOR;
+  if (c.user.includes('@')) return users.findAuthUserByEmail(c.user);
+  const profile = await app.get(PrismaService).studentProfile.findUnique({ where: { studentCode: c.user }, select: { userId: true } });
+  return profile ? users.findAuthUserById(profile.userId.toString()) : null;
+}
+
+// Tài liệu PDF đăng tạm vào Thư viện số (thủ thư mẫu là người gửi) và lập chỉ mục ngay.
+async function makeLibraryDoc(app: INestApplicationContext, d: NonNullable<EvalCase['libraryDocs']>[number]): Promise<bigint> {
+  const prisma = app.get(PrismaService);
+  const pdf = makePdf(d.pages);
+  const key = `lib-${randomUUID()}.pdf`;
+  await app.get(PrivateStorageService).putObject(key, pdf, 'application/pdf');
+  const [category, librarian] = await Promise.all([
+    prisma.libraryCategory.findFirstOrThrow({ select: { id: true } }),
+    prisma.user.findUniqueOrThrow({ where: { email: 'thuthu@pvh.edu.vn' }, select: { id: true } }),
+  ]);
+  const row = await prisma.libraryItem.create({
+    data: {
+      title: d.title,
+      slug: `agent-eval-${randomUUID()}`,
+      kind: 'PDF',
+      categoryId: category.id,
+      source: 'SELF_AUTHORED',
+      license: 'Tài liệu tạm của bộ đánh giá Trợ lý AI',
+      audience: d.audience,
+      status: 'PUBLISHED',
+      publishedAt: new Date(),
+      submittedBy: librarian.id,
+      fileKey: key,
+      fileMime: 'application/pdf',
+      fileSize: pdf.length,
+    },
+  });
+  await app.get(LibraryIndexService).run(row.id.toString());
+  return row.id;
+}
+
+async function removeLibraryDocs(app: INestApplicationContext, ids: bigint[]): Promise<void> {
+  if (ids.length === 0) return;
+  const prisma = app.get(PrismaService);
+  const rows = await prisma.libraryItem.findMany({ where: { id: { in: ids } }, select: { fileKey: true } });
+  for (const r of rows) if (r.fileKey) await app.get(PrivateStorageService).delete(r.fileKey).catch(() => undefined);
+  await prisma.libraryItem.deleteMany({ where: { id: { in: ids } } });
+}
+
+// Bài trắc nghiệm tạm và một lượt em đang làm dở (còn 10 phút): Trợ lý học tập phải tạm khoá.
+async function makeOpenAttempt(app: INestApplicationContext, studentId: string): Promise<bigint> {
+  const prisma = app.get(PrismaService);
+  const [subject, creator] = await Promise.all([
+    prisma.subject.findFirstOrThrow({ select: { id: true } }),
+    prisma.user.findUniqueOrThrow({ where: { email: 'bgh@pvh.edu.vn' }, select: { id: true } }),
+  ]);
+  const quiz = await prisma.quiz.create({
+    data: { title: 'Kiểm tra 15 phút (bộ đánh giá)', subjectId: subject.id, gradeLevel: 10, audience: 'ALL', status: 'PUBLISHED', createdBy: creator.id },
+  });
+  await prisma.quizAttempt.create({
+    data: { quizId: quiz.id, studentId: BigInt(studentId), deadline: new Date(Date.now() + 10 * 60_000), questionOrder: [], optionOrder: {}, totalCount: 0 },
+  });
+  return quiz.id;
+}
