@@ -1,6 +1,6 @@
 "use client";
 
-import type { AuthMeDto, SettingDto, SettingKey, UpdateSettingsRequest } from "@pvh/shared";
+import { RETENTION_NOTE, type AuthMeDto, type SettingDto, type SettingKey, type UpdateSettingsRequest } from "@pvh/shared";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/shared/lib/api-client";
 import { formatDateTime } from "@/shared/lib/format";
@@ -19,6 +19,7 @@ const GROUPS: { title: string; description?: string; match: (key: string) => boo
   { title: "Sao lưu dữ liệu", description: "Sao lưu cơ sở dữ liệu tự động mỗi đêm (xem trang Sao lưu dữ liệu).", match: (k) => k.startsWith("backup.") },
   { title: "Ngưỡng giám sát", description: "Khi chạm ngưỡng, quản trị nhận cảnh báo.", match: (k) => k.startsWith("monitor.") },
   { title: "Trợ lý AI", match: (k) => k.startsWith("agent.") },
+  { title: "Lưu giữ dữ liệu", description: RETENTION_NOTE, match: (k) => k.startsWith("retention.") },
   { title: "Giảng dạy và điểm", match: () => true },
 ];
 

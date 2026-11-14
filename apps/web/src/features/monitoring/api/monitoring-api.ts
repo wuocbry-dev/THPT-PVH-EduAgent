@@ -10,6 +10,7 @@ import type {
   SecurityOverviewDto,
   SystemAlertDto,
   SystemErrorDto,
+  TableSizeDto,
   UserListDto,
   UserSessionDto,
 } from "@pvh/shared";
@@ -19,6 +20,8 @@ const post = (body?: unknown): RequestInit => ({ method: "POST", body: body === 
 
 // ── Trung tâm giám sát (bước 26) ──
 export const getOverview = () => api<MonitoringOverviewDto>("/monitoring/overview");
+// Bước 37: dung lượng các bảng lớn nhất.
+export const getTableSizes = () => api<TableSizeDto[]>("/monitoring/tables");
 export const checkNow = () => api<HealthSnapshotDto[]>("/monitoring/check-now", post());
 export const listAlerts = (open: boolean) => api<SystemAlertDto[]>(`/monitoring/alerts?open=${open}`);
 export const resolveAlert = (id: string) => api<SystemAlertDto>(`/monitoring/alerts/${id}/resolve`, post());

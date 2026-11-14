@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
-import { checkNow, getOverview } from "../api/monitoring-api";
+import { checkNow, getOverview, getTableSizes } from "../api/monitoring-api";
 import { HourBars, StatusBadge } from "./charts";
 import { Button, EmptyState, errorClass, ErrorState, Skeleton, Table } from "@/shared/ui";
 
@@ -252,9 +252,48 @@ function Overview({
         )}
       </section>
 
+      <TableSizes />
+
       <p className="text-xs text-muted">
         Máy chủ API chạy {formatUptime(data.system.uptimeSec)} · bộ nhớ {data.system.memoryMb} MB · Node {data.system.node}
       </p>
     </div>
+  );
+}
+
+// Bước 37: các bảng lớn nhất (theo dõi chính sách lưu giữ dữ liệu ở Cấu hình → Lưu giữ dữ liệu).
+function TableSizes() {
+  const { data, error, reload } = useData(getTableSizes, undefined);
+  return (
+    <section aria-labelledby="bang-lon" className="space-y-2">
+      <h2 id="bang-lon" className="text-lg font-semibold">
+        Bảng dữ liệu lớn nhất
+      </h2>
+      {error ? (
+        <ErrorState message={error} onRetry={reload} />
+      ) : !data ? (
+        <Skeleton />
+      ) : (
+        <Table>
+          <thead>
+            <tr className="border-b border-border text-muted">
+              <th className="py-1 pr-3 font-normal">Bảng</th>
+              <th className="py-1 pr-3 text-right font-normal">Số dòng (ước lượng)</th>
+              <th className="py-1 text-right font-normal">Dung lượng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((t) => (
+              <tr key={t.table} className="border-b border-border">
+                <td className="py-1 pr-3 font-mono text-xs">{t.table}</td>
+                <td className="py-1 pr-3 text-right tabular-nums">{t.rows.toLocaleString("vi-VN")}</td>
+                <td className="py-1 text-right tabular-nums">{formatBytes(t.bytes)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      <p className="text-xs text-muted">Nhật ký, thông báo, lượt đọc, lượt làm trắc nghiệm cũ được dọn mỗi đêm theo Cấu hình → Lưu giữ dữ liệu.</p>
+    </section>
   );
 }

@@ -1,5 +1,5 @@
 import type { AuditFiltersDto, AuditLogPageDto } from "@pvh/shared";
-import { api } from "@/shared/lib/api-client";
+import { api, apiFetch, parseResponse } from "@/shared/lib/api-client";
 import { fromDateTimeLocal } from "@/shared/lib/format";
 
 export interface AuditFilters {
@@ -26,4 +26,16 @@ export function listAuditLogs(filters: AuditFilters, cursor?: string) {
 
 export function getAuditFilters() {
   return api<AuditFiltersDto>("/audit-logs/filters");
+}
+
+// Bước 37: xuất nhật ký ra CSV (cần nhập lại mật khẩu); tải tệp về máy.
+export async function exportAuditLogs(from: string, to: string, password: string): Promise<void> {
+  const res = await apiFetch("/audit-logs/export", { method: "POST", body: JSON.stringify({ from, to, password }) });
+  if (!res.ok) await parseResponse<never>(res);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `nhat-ky-${from.slice(0, 10)}-den-${to.slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
