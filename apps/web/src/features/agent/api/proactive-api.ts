@@ -1,4 +1,12 @@
-import type { BriefPreferenceDto, BriefPreviewDto, DeliveryChannel, RoutineDto, RoutineListDto, RoutineRunResultDto } from "@pvh/shared";
+import type {
+  BriefPreferenceDto,
+  BriefPreviewDto,
+  DeliveryChannel,
+  RoutineDto,
+  RoutineListDto,
+  RoutineRunResultDto,
+  TaskDigestPreferenceDto,
+} from "@pvh/shared";
 import { api } from "@/shared/lib/api-client";
 
 // Bước 38: bản tin sáng và tác vụ định kỳ của chính mình.
@@ -28,4 +36,13 @@ export function deleteRoutine(id: string) {
 
 export function runRoutineNow(id: string) {
   return api<RoutineRunResultDto>(`/agent/routines/${id}/run`, { method: "POST" });
+}
+
+// Bước 39: bản tin việc hằng tuần cho người giao việc.
+export function getTaskDigestPreference() {
+  return api<TaskDigestPreferenceDto>("/agent/task-digest");
+}
+
+export function saveTaskDigestPreference(input: { enabled: boolean; channel: DeliveryChannel }) {
+  return api<TaskDigestPreferenceDto>("/agent/task-digest", { method: "PUT", body: JSON.stringify(input) });
 }

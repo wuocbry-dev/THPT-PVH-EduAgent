@@ -3,6 +3,7 @@
 import type { AgentActionDto } from "@pvh/shared";
 import { useEffect, useState } from "react";
 import { cancelAction, confirmAction } from "../api/agent-actions-api";
+import { PlanCard } from "./plan-card";
 import { Button } from "@/shared/ui";
 
 function countdown(ms: number) {
@@ -26,7 +27,13 @@ function resultLine(action: AgentActionDto) {
 }
 
 // A08 – thẻ xác nhận cho một hành động nhạy cảm do agent đề xuất (giống nút Xác nhận/Huỷ trên Telegram).
+// Bước 39: kế hoạch nhiều bước dùng thẻ riêng (từng bước, bỏ chọn được).
 export function ActionCard({ initial }: { initial: AgentActionDto }) {
+  if (initial.steps) return <PlanCard initial={initial} />;
+  return <SingleActionCard initial={initial} />;
+}
+
+function SingleActionCard({ initial }: { initial: AgentActionDto }) {
   const [action, setAction] = useState(initial);
   // Đồng hồ chỉ chạy khi còn chờ; giờ hiện tại đặt trong effect để không đọc giờ lúc prerender.
   const [now, setNow] = useState(0);
@@ -68,7 +75,7 @@ export function ActionCard({ initial }: { initial: AgentActionDto }) {
             Còn hiệu lực <span className="tabular-nums">{now > 0 ? countdown(remaining) : "10:00"}</span>
           </p>
           <div className="flex gap-2">
-            <Button onClick={() => run(confirmAction)} disabled={pending} size="sm">
+            <Button onClick={() => run((id) => confirmAction(id))} disabled={pending} size="sm">
               Xác nhận
             </Button>
             <Button onClick={() => run(cancelAction)} disabled={pending} variant="secondary" size="sm">

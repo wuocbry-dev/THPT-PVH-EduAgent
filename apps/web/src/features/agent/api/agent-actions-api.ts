@@ -6,8 +6,12 @@ export function listPendingActions() {
   return api<AgentActionDto[]>("/agent/actions");
 }
 
-export function confirmAction(id: string) {
-  return api<AgentActionDto>(`/agent/actions/${id}/confirm`, { method: "POST" });
+// Bước 39: kế hoạch nhiều bước gửi kèm các bước được chọn lúc bấm "Thực hiện".
+export function confirmAction(id: string, selected?: number[]) {
+  return api<AgentActionDto>(`/agent/actions/${id}/confirm`, {
+    method: "POST",
+    body: JSON.stringify(selected ? { selected } : {}),
+  });
 }
 
 export function cancelAction(id: string) {
