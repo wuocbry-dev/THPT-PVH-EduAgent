@@ -210,7 +210,7 @@ export function toPrivateFileDto(row: PrivateFile): PrivateFileDto {
 
 // Tên hiển thị khi tải về: bỏ thẻ, ký tự điều khiển, dấu đường dẫn; luôn đúng đuôi theo loại thật.
 function safeFilename(name: string, ext: string): string {
-  const printable = [...stripHtml(name)].filter((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127).join('');
+  const printable = stripHtml(name).replace(/[\s\S]/g, (c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? '' : c));
   const base = printable
     .replace(/[/\\:*?"<>|]/g, '')
     .replace(/\.[^.]*$/, '')
