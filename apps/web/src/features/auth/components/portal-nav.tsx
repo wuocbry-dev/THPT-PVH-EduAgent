@@ -1,4 +1,4 @@
-import { PORTAL_INFO, STUDENT_LEFT_SLUGS, type MyAcademicDto, type Portal } from "@pvh/shared";
+import { PORTAL_INFO, STUDENT_LEFT_SLUGS, type MyAcademicDto, type Portal, type StudyStatusDto } from "@pvh/shared";
 import { serverApi } from "@/shared/lib/server-api";
 import { getCurrentUser } from "../api/get-current-user";
 import { PortalNavLinks } from "./portal-nav-links";
@@ -24,6 +24,15 @@ async function studentLeft(): Promise<boolean> {
   }
 }
 
+// Bước 41: Trợ lý học tập đang bật (agent.students_enabled)? Lỗi thì coi như tắt (ẩn mục; vào thẳng trang vẫn thấy lý do).
+async function studyEnabled(): Promise<boolean> {
+  try {
+    return (await serverApi<StudyStatusDto>("/study/status")).enabled;
+  } catch {
+    return false;
+  }
+}
+
 // Menu của cổng: chỉ hiện mục mà người dùng có quyền (và mục "Lớp chủ nhiệm" chỉ với giáo viên chủ nhiệm).
 // Học sinh đã nghỉ chỉ còn trang chủ, Điểm, Hồ sơ.
 // Đọc phiên đăng nhập nên phải đặt trong <Suspense>.
@@ -33,8 +42,10 @@ export async function PortalNav({ portal }: { portal: Portal }) {
   const allowed = nav.filter((item) => !item.permissions || item.permissions.some((p) => user.permissions.includes(p)));
   const homeroom = allowed.some((item) => item.homeroomOnly) ? await isHomeroomTeacher() : true;
   const left = portal === "hoc-sinh" && (await studentLeft());
+  const study = allowed.some((item) => item.studyOnly) ? await studyEnabled() : true;
   const items = allowed
     .filter((item) => !item.homeroomOnly || homeroom)
+    .filter((item) => !item.studyOnly || study)
     .filter((item) => !left || (STUDENT_LEFT_SLUGS as readonly string[]).includes(item.slug));
 
   return (

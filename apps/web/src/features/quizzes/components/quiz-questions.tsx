@@ -4,6 +4,7 @@ import {
   QUIZ_MAX_OPTIONS,
   QUIZ_MIN_OPTIONS,
   QUIZ_OPTION_LETTERS,
+  type QuizDraftResultDto,
   type QuizEditDto,
   type QuizImportPreviewDto,
   type QuizQuestionInput,
@@ -12,7 +13,8 @@ import { useState } from "react";
 import { mediaSrc } from "@/shared/lib/media-url";
 import { errorText } from "@/shared/lib/use-data";
 import { confirmImport, downloadTemplate, previewImport, saveQuestions, uploadQuestionImage } from "../api/quizzes-api";
-import { Button, buttonStyles, errorClass, FileInput, FormActions, Input, Table, Textarea, useToast } from "@/shared/ui";
+import { AiDraftPanel } from "./quiz-ai-draft";
+import { Badge, Button, buttonStyles, errorClass, FileInput, FormActions, Input, Table, Textarea, useToast } from "@/shared/ui";
 
 const small = buttonStyles({ variant: "secondary", size: "sm" });
 
@@ -22,6 +24,8 @@ interface Draft {
   images: string[];
   explanation: string;
   options: { content: string; correct: boolean }[];
+  // Bước 41: câu do AI soạn nháp (chưa lưu) – nhãn nhắc thầy cô kiểm tra lại.
+  ai?: string;
 }
 
 let seq = 0;
@@ -63,6 +67,22 @@ export function QuizQuestions({ quiz, onSaved }: { quiz: QuizEditDto; onSaved: (
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const locked = quiz.attemptCount > 0;
+
+  // Nháp của AI chèn vào cuối (thay câu trống mặc định nếu chưa soạn gì); chỉ lưu khi thầy cô bấm Lưu.
+  function addAiDrafts(result: QuizDraftResultDto) {
+    const added: Draft[] = result.questions.map((q) => ({
+      key: ++seq,
+      ...fromHtml(q.content),
+      explanation: q.explanation ?? "",
+      options: q.options,
+      ai: q.sourcePage ? `Nháp AI – trang ${q.sourcePage}` : "Nháp AI",
+    }));
+    setDrafts((all) => [...all.filter((d) => d.text.trim() || d.images.length || d.options.some((o) => o.content.trim())), ...added]);
+    setPreview(false);
+    const dropped = result.dropped > 0 ? ` Bỏ ${result.dropped} câu AI trả về sai cấu trúc.` : "";
+    if (added.length > 0) toast.success(`AI đã soạn ${added.length} câu nháp ở cuối danh sách.${dropped} Hãy kiểm tra, sửa rồi bấm Lưu.`);
+    else setError(`AI chưa soạn được câu hợp lệ nào.${dropped} Thử khoảng trang khác hoặc đoạn văn dài hơn.`);
+  }
 
   const update = (key: number, change: (d: Draft) => Draft) => setDrafts((all) => all.map((d) => (d.key === key ? change(d) : d)));
   const move = (i: number, by: number) =>
@@ -124,6 +144,7 @@ export function QuizQuestions({ quiz, onSaved }: { quiz: QuizEditDto; onSaved: (
           {preview ? "← Quay lại soạn" : "Xem trước như học sinh"}
         </Button>
         <ImportPanel quizId={quiz.id} onDone={(q) => { setDrafts(q.questions.map(toDraft)); toast.success(`Đã nhập, bộ câu hỏi có ${q.questions.length} câu.`); onSaved(q); }} />
+        <AiDraftPanel quiz={quiz} onDrafts={addAiDrafts} />
       </div>
       {preview ? (
         <QuestionPreview drafts={drafts} />
@@ -133,6 +154,7 @@ export function QuizQuestions({ quiz, onSaved }: { quiz: QuizEditDto; onSaved: (
             <li key={d.key} className="space-y-2 rounded-2xl bg-surface border border-border p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold">Câu {i + 1}</span>
+                {d.ai && <Badge tone="warning">{d.ai}</Badge>}
                 <span className="ml-auto flex gap-1">
                   <Button variant="secondary" size="sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Lên">↑</Button>
                   <Button variant="secondary" size="sm" disabled={i === drafts.length - 1} onClick={() => move(i, 1)} aria-label="Xuống">↓</Button>

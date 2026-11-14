@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { PUBLIC_CONTAINER, SiteFooter, SiteHeader } from "@/features/site";
+import { PUBLIC_CONTAINER, PublicAskSlot, SiteFooter, SiteHeader } from "@/features/site";
 
 export default function PublicLayout({ children }: LayoutProps<"/">) {
   return (
@@ -16,6 +16,9 @@ export default function PublicLayout({ children }: LayoutProps<"/">) {
       </main>
       <Suspense fallback={<div className="mt-16 h-64 bg-band" aria-hidden />}>
         <SiteFooter />
+      </Suspense>
+      <Suspense fallback={null}>
+        <PublicAskSlot />
       </Suspense>
     </>
   );

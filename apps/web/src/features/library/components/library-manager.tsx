@@ -1,6 +1,14 @@
 "use client";
 
-import { LIBRARY_KIND_NAMES, LIBRARY_SOURCE_NAMES, LIBRARY_STATUS_NAMES, LIBRARY_STATUSES, type LibraryItemDto, type LibraryStatus } from "@pvh/shared";
+import {
+  LIBRARY_INDEX_STATUS_NAMES,
+  LIBRARY_KIND_NAMES,
+  LIBRARY_SOURCE_NAMES,
+  LIBRARY_STATUS_NAMES,
+  LIBRARY_STATUSES,
+  type LibraryItemDto,
+  type LibraryStatus,
+} from "@pvh/shared";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
@@ -12,6 +20,7 @@ import {
   getStats,
   listCategories,
   listSubmissions,
+  reindexItem,
   reviewItem,
   saveCategory,
 } from "../api/library-api";
@@ -176,6 +185,15 @@ function Catalog() {
                 <span className="font-medium">{item.title}</span>{" "}
                 <span className="text-xs text-muted">
                   {LIBRARY_KIND_NAMES[item.kind]} · {item.audienceLabel} · {item.viewCount} lượt · {item.submittedByName}
+                  {item.kind === "PDF" && item.hasFile && item.status === "PUBLISHED" && (
+                    <>
+                      {" · "}
+                      <span className={item.indexStatus === "READY" ? undefined : "text-warning"}>
+                        {LIBRARY_INDEX_STATUS_NAMES[item.indexStatus]}
+                        {item.indexStatus === "READY" && item.indexPages ? ` (${item.indexPages} trang)` : ""}
+                      </span>
+                    </>
+                  )}
                 </span>
               </span>
               <span className="flex flex-wrap gap-2">
@@ -195,6 +213,11 @@ function Catalog() {
                 {item.status === "ARCHIVED" && (
                   <Button variant="secondary" size="sm" onClick={() => run(() => reviewItem(item.id, "restore"))}>
                     Hiện lại
+                  </Button>
+                )}
+                {item.kind === "PDF" && item.hasFile && item.status === "PUBLISHED" && item.indexStatus !== "PENDING" && (
+                  <Button variant="secondary" size="sm" onClick={() => run(() => reindexItem(item.id))}>
+                    Lập chỉ mục lại
                   </Button>
                 )}
                 <Button

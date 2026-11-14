@@ -3,6 +3,7 @@
 import {
   AGENT_RUN_SOURCE_NAMES,
   AGENT_SWITCH_KEYS,
+  AGENT_USER_GROUP_NAMES,
   ALERT_KIND_NAMES,
   ROLE_NAMES,
   SETTING_META,
@@ -132,6 +133,47 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
             rows={data.byRole.map((r) => [ROLE_NAMES[r.role as Role] ?? r.role, r.commands])}
           />
         </div>
+      </section>
+
+      <section aria-labelledby="ai-nhom" className="space-y-2">
+        <h2 id="ai-nhom" className="text-lg font-semibold">
+          Theo nhóm người dùng
+        </h2>
+        <Table>
+          <thead>
+            <tr className="border-b border-border text-muted">
+              <th className={th}>Nhóm</th>
+              <th className={`${th} text-right`}>Lượt gọi Claude</th>
+              <th className={`${th} text-right`}>Lỗi</th>
+              <th className={`${th} text-right`}>Bị chặn</th>
+              <th className={`${th} text-right`}>Tỉ lệ bị chặn</th>
+              <th className={`${th} text-right`}>Chi phí ({days} ngày)</th>
+              <th className={`${th} text-right`}>Hôm nay / trần</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.groups.map((g) => {
+              const asked = g.runs + g.blocked;
+              return (
+                <tr key={g.group} className="border-b border-border">
+                  <td className="py-1 pr-3">{AGENT_USER_GROUP_NAMES[g.group]}</td>
+                  <td className="py-1 pr-3 text-right">{g.runs.toLocaleString("vi-VN")}</td>
+                  <td className="py-1 pr-3 text-right">{g.errors.toLocaleString("vi-VN")}</td>
+                  <td className="py-1 pr-3 text-right">{g.blocked.toLocaleString("vi-VN")}</td>
+                  <td className="py-1 pr-3 text-right">{asked ? `${Math.round((g.blocked / asked) * 100)}%` : "–"}</td>
+                  <td className="py-1 pr-3 text-right">{usd(g.costUsd)}</td>
+                  <td className={`py-1 pr-3 text-right ${g.todayCostUsd >= g.limitUsd ? "font-semibold text-danger" : ""}`}>
+                    {usd(g.todayCostUsd)} / {usd(g.limitUsd)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </Table>
+        <p className="text-xs text-muted">
+          Học sinh (Hỏi bài) và khách trên website (Hỏi nhà trường) có công tắc, hạn mức và trần chi phí riêng, tách khỏi nhân sự. Bị chặn = lượt từ
+          chối trước khi gọi Claude (đang tắt, hết lượt, chạm trần, học sinh đang làm trắc nghiệm dở). Không lưu nội dung câu hỏi.
+        </p>
       </section>
 
       <section aria-labelledby="ai-nguon" className="space-y-2">
@@ -275,7 +317,7 @@ function Switches({ switches, reload }: { switches: Record<AgentSwitchKey, boole
                 onClick={() => toggle(key)}
                 className={`rounded-xl px-3 py-1.5 text-sm disabled:opacity-50 ${on ? "bg-danger text-danger-foreground" : "bg-primary text-primary-foreground"}`}
               >
-                {busy === key ? "Đang đổi…" : on ? "Tắt" : "Bật lại"}
+                {busy === key ? "Đang đổi…" : on ? "Tắt" : "Bật"}
               </button>
             </li>
           );

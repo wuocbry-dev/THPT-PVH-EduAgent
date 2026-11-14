@@ -7,6 +7,8 @@ import {
   type QuizAttemptDto,
   type QuizAudience,
   type QuizAvailableDto,
+  type QuizDraftInput,
+  type QuizDraftResultDto,
   type QuizEditDto,
   type QuizFormOptionsDto,
   type QuizImportPreviewDto,
@@ -56,6 +58,8 @@ export const listManaged = (scope: "mine" | "all") => api<QuizSummaryDto[]>(`/qu
 export const getQuiz = (id: string) => api<QuizEditDto>(`/quizzes/${id}`);
 export const createQuiz = (input: QuizInput) => api<QuizEditDto>("/quizzes", json("POST", input));
 export const updateQuiz = (id: string, input: QuizInput) => api<QuizEditDto>(`/quizzes/${id}`, json("PATCH", input));
+// Bước 41: AI soạn NHÁP câu hỏi (không lưu gì; trả về để thầy cô sửa rồi tự lưu).
+export const draftWithAi = (id: string, input: QuizDraftInput) => api<QuizDraftResultDto>(`/quizzes/${id}/ai-draft`, json("POST", input));
 export const saveQuestions = (id: string, questions: QuizQuestionInput[]) => api<QuizEditDto>(`/quizzes/${id}/questions`, json("PUT", { questions }));
 export const setQuizStatus = (id: string, status: QuizStatus) => api<QuizEditDto>(`/quizzes/${id}/status`, json("POST", { status }));
 export const deleteQuiz = (id: string) => api<void>(`/quizzes/${id}`, { method: "DELETE" });

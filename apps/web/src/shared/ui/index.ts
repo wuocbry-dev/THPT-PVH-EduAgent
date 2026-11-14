@@ -24,6 +24,8 @@ export { PageHeader } from "./page-header";
 export { PasswordInput } from "./password-input";
 export { usePrompt, type PromptOptions } from "./prompt";
 export { AppProviders } from "./providers";
+export { AssistThread, assistHistory, type AssistLine } from "./assist-thread";
+export { SafeMarkdown } from "./safe-markdown";
 export { Section } from "./section";
 export { Skeleton } from "./skeleton";
 export { Table } from "./table";

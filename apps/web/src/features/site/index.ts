@@ -4,6 +4,7 @@ export { HomePage } from "./components/home-page";
 export { ContactInfo } from "./components/contact-info";
 export { Loading, PageShell } from "./components/page-shell";
 export { LogoPlaceholder } from "./components/logo-placeholder";
+export { PublicAskSlot } from "./components/public-ask-slot";
 export { SiteFooter } from "./components/site-footer";
 export { ACCOUNT_LINKS, PUBLIC_CONTAINER } from "./components/public-nav";
 export { PUBLIC_NAV, SiteHeader } from "./components/site-header";

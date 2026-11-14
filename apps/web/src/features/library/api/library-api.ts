@@ -6,6 +6,7 @@ import {
   type LibraryAccessDto,
   type LibraryCategoryDto,
   type LibraryFormOptionsDto,
+  type LibraryIndexStatus,
   type LibraryItemDto,
   type LibraryKind,
   type LibraryMineDto,
@@ -57,6 +58,9 @@ export const createItem = (input: ItemInput) => api<LibraryItemDto>("/library/it
 export const updateItem = (id: string, input: ItemInput) => api<LibraryItemDto>(`/library/items/${id}`, json("PATCH", input));
 export const deleteItem = (id: string) => api<void>(`/library/items/${id}`, { method: "DELETE" });
 export const submitItem = (id: string) => api<LibraryItemDto>(`/library/items/${id}/submit`, { method: "POST" });
+// Bước 41: lập chỉ mục chữ lại cho Trợ lý học tập (library:manage).
+export const reindexItem = (id: string) => api<{ indexStatus: LibraryIndexStatus }>(`/library/items/${id}/reindex`, { method: "POST" });
+
 export const reviewItem = (id: string, action: "approve" | "reject" | "archive" | "restore", reason?: string) =>
   api<LibraryItemDto>(`/library/items/${id}/review`, json("POST", { action, reason }));
 
