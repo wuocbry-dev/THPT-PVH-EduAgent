@@ -261,6 +261,7 @@ export function StudentReportView({ report }: { report: StudentReportDto }) {
                             <strong>{entryText(e)}</strong>
                             <span className="ml-1 font-mono text-xs text-muted">{e.code}</span>
                             {!e.published && <span className="ml-1 text-xs text-warning">(nháp)</span>}
+                            {e.editedAt && <span className="ml-1 text-xs text-muted">· đã sửa lúc {formatDateTime(e.editedAt)}</span>}
                           </li>
                         ))}
                       </ul>
