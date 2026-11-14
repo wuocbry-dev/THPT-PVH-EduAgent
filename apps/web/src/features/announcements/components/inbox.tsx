@@ -6,6 +6,7 @@ import { useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { getInbox, markRead } from "../api/announcements-api";
+import { AnnouncementFiles } from "./announcement-files";
 import { Badge, Button, EmptyState, errorClass, Skeleton, ErrorState } from "@/shared/ui";
 
 const readBody = (item: InboxItemDto) =>
@@ -35,12 +36,17 @@ function InboxEntry({ item, onOpen }: { item: InboxItemDto; onOpen: (item: Inbox
           {item.senderName && ` · ${item.senderName}`}
           {item.audienceLabel && ` · ${item.audienceLabel}`}
           {item.kind === "NOTIFICATION" && " · Thông báo hệ thống"}
+          {item.editedAt && ` · Đã chỉnh sửa lúc ${formatDateTime(item.editedAt)}`}
+          {item.attachments.length > 0 && ` · ${item.attachments.length} tệp/ảnh`}
         </span>
       </button>
       {open &&
         (item.kind === "ANNOUNCEMENT" ? (
           // Nội dung đã được máy chủ làm sạch (sanitizeContent) trước khi lưu.
-          <div className="rich-content mt-2 leading-relaxed" dangerouslySetInnerHTML={{ __html: item.body }} />
+          <>
+            <div className="rich-content mt-2 leading-relaxed" dangerouslySetInnerHTML={{ __html: item.body }} />
+            <AnnouncementFiles announcementId={item.id} files={item.attachments} />
+          </>
         ) : (
           <p className="mt-2 whitespace-pre-line">{item.body}</p>
         ))}
