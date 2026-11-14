@@ -1,6 +1,6 @@
 import { isAnswerCorrect, parseCorrectLetters, QUIZ_SUBMIT_GRACE_SEC, quizScore } from '@pvh/shared';
 import { parseQuestionRow } from './quiz-import.service.js';
-import { acceptsAnswers, canTake, distribution, grade, shuffled, teacherTargetProblem } from './quiz-rules.js';
+import { acceptsAnswers, attemptDeadline, canTake, distribution, grade, quizWindow, shuffled, teacherTargetProblem } from './quiz-rules.js';
 
 describe('trắc nghiệm: chấm điểm', () => {
   it('câu một đáp án: đúng khi chọn đúng đáp án đó', () => {
@@ -95,5 +95,25 @@ describe('trắc nghiệm: đọc dòng Excel', () => {
     expect(err({ question: 'X', A: '1', B: '2', correct: 'C' })).toMatch(/Đáp án đúng/);
     expect(err({ question: 'X', A: '1', B: '2', correct: '' })).toMatch(/Đáp án đúng/);
     expect(err({ question: 'X', A: '1', B: '2', correct: 'A' }, true)).toMatch(/công thức/);
+  });
+});
+
+describe('trắc nghiệm: giờ mở/đóng (bước 37)', () => {
+  const now = new Date('2026-11-14T03:00:00Z');
+  const at = (min: number) => new Date(now.getTime() + min * 60_000);
+
+  it('chưa tới giờ mở, đang mở, đã đóng', () => {
+    expect(quizWindow({ opensAt: null, closesAt: null }, now)).toBe('OPEN');
+    expect(quizWindow({ opensAt: at(1), closesAt: null }, now)).toBe('UPCOMING');
+    expect(quizWindow({ opensAt: at(-1), closesAt: at(1) }, now)).toBe('OPEN');
+    expect(quizWindow({ opensAt: null, closesAt: now }, now)).toBe('CLOSED');
+  });
+
+  it('hạn nộp = sớm hơn giữa hết thời lượng và giờ đóng', () => {
+    expect(attemptDeadline(now, null, null)).toBeNull();
+    expect(attemptDeadline(now, 45, null)).toEqual(at(45));
+    expect(attemptDeadline(now, null, at(30))).toEqual(at(30));
+    expect(attemptDeadline(now, 45, at(30))).toEqual(at(30));
+    expect(attemptDeadline(now, 20, at(30))).toEqual(at(20));
   });
 });

@@ -10,5 +10,7 @@ import { QuizzesService } from './quizzes.service.js';
   imports: [MediaModule],
   controllers: [QuizzesController],
   providers: [QuizzesService, QuizAttemptsService, QuizImportService],
+  // Bước 37: bộ lập lịch gọi QuizzesService.notifyDue (báo học sinh khi bài tới giờ mở).
+  exports: [QuizzesService],
 })
 export class QuizzesModule {}

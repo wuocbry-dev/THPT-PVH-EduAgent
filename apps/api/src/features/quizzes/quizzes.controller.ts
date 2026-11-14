@@ -157,6 +157,21 @@ export class QuizzesController {
     return this.quizzes.stats(user, id);
   }
 
+  // Bước 37: học sinh trong đối tượng chưa nộp lần nào, và bản Excel của danh sách đó.
+  @Get(':id/not-started')
+  notStarted(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.quizzes.notStarted(user, id);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Get(':id/not-started/export')
+  async exportNotStarted(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    return new StreamableFile(await this.quizzes.exportNotStarted(user, id, req.ip), {
+      type: XLSX_MIME,
+      disposition: 'attachment; filename="hoc-sinh-chua-lam.xlsx"',
+    });
+  }
+
   // File .xlsx gửi thẳng làm nội dung request (không multipart), như nhập danh sách/điểm.
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post(':id/import/preview')

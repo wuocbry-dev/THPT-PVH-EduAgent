@@ -15,7 +15,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import type { AnswerInput, AvailableQuery, SubmitInput } from './dto/quizzes.dto.js';
-import { acceptsAnswers, canTake, grade, openQuizWhere, shuffled, type QuizStudent } from './quiz-rules.js';
+import { acceptsAnswers, attemptDeadline, canTake, grade, openQuizWhere, quizWindow, shuffled, type QuizStudent } from './quiz-rules.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 
 const SUMMARY_INCLUDE = {
@@ -42,8 +42,9 @@ export class QuizAttemptsService {
     const student = await this.student(user);
     const uid = BigInt(user.id);
     await this.finalizeExpired({ studentId: uid });
+    const now = new Date();
     const rows = await this.prisma.quiz.findMany({
-      where: { AND: [openQuizWhere(student), query.libraryItemId ? { libraryItemId: BigInt(query.libraryItemId) } : {}] },
+      where: { AND: [openQuizWhere(student, now), query.libraryItemId ? { libraryItemId: BigInt(query.libraryItemId) } : {}] },
       include: { ...SUMMARY_INCLUDE, attempts: { where: { studentId: uid }, orderBy: { startedAt: 'desc' } } },
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       take: 200,
@@ -67,6 +68,9 @@ export class QuizAttemptsService {
         libraryItemTitle: q.libraryItem?.title ?? null,
         createdByName: q.creator.fullName,
         updatedAt: q.updatedAt.toISOString(),
+        opensAt: q.opensAt?.toISOString() ?? null,
+        closesAt: q.closesAt?.toISOString() ?? null,
+        closed: quizWindow(q, now) === 'CLOSED',
         attempts: q.attempts.map((a) => ({
           id: a.id.toString(),
           startedAt: a.startedAt.toISOString(),
@@ -89,10 +93,14 @@ export class QuizAttemptsService {
     });
     if (!quiz || quiz.status !== 'PUBLISHED') throw new NotFoundException('Không tìm thấy bài ôn tập');
     if (!canTake(student, { ...quiz, classIds: quiz.classes.map((c) => c.classId) })) throw new ForbiddenException('Bài ôn tập này không dành cho lớp của em');
+    // Bước 37: trước giờ mở bài không hiện (như không có); sau giờ đóng không bắt đầu lần mới.
+    const window = quizWindow(quiz);
+    if (window === 'UPCOMING') throw new NotFoundException('Không tìm thấy bài ôn tập');
 
     await this.finalizeExpired({ quizId: quiz.id, studentId: uid });
     const open = await this.prisma.quizAttempt.findFirst({ where: { quizId: quiz.id, studentId: uid, submittedAt: null } });
     if (open) return this.view(user, open.id.toString());
+    if (window === 'CLOSED') throw new ConflictException('Bài ôn tập đã đóng, em không bắt đầu lần làm mới được');
 
     const { count, retryAfterSec } = await this.limits.increment('quiz-start', user.id, 600);
     if (count > QUIZ_STARTS_PER_10_MIN) {
@@ -115,7 +123,8 @@ export class QuizAttemptsService {
           quizId: quiz.id,
           studentId: uid,
           startedAt: now,
-          deadline: quiz.durationMinutes ? new Date(now.getTime() + quiz.durationMinutes * 60_000) : null,
+          // Hạn chốt lúc bắt đầu (thời lượng và giờ đóng); sửa giờ đóng về sau không cắt ngang lần này.
+          deadline: attemptDeadline(now, quiz.durationMinutes, quiz.closesAt),
           questionOrder: questions.map((q) => q.id),
           optionOrder,
           totalCount: questions.length,

@@ -47,6 +47,7 @@ import { MonitoringService } from '../monitoring/monitoring.service.js';
 import { SystemErrorsService } from '../monitoring/system-errors.service.js';
 import { PostsService } from '../posts/posts.service.js';
 import { PrivateFilesService } from '../private-files/private-files.service.js';
+import { QuizzesService } from '../quizzes/quizzes.service.js';
 import { RolloverService } from '../rollover/rollover.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
@@ -70,6 +71,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly agentActions: AgentActionsService,
     private readonly media: MediaService,
     private readonly privateFiles: PrivateFilesService,
+    private readonly quizzes: QuizzesService,
     private readonly monitoring: MonitoringService,
     private readonly backups: BackupService,
     private readonly rollover: RolloverService,
@@ -102,7 +104,17 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       }
     }
     if (rescheduled > 0) this.logger.log(`Đã dựng lại ${rescheduled} job đăng bài còn thiếu`);
+    await this.contentSweep();
     return { published, rescheduled };
+  }
+
+  // Bước 37: nội dung hẹn giờ ngoài bài viết; lỗi chỉ ghi log để không chặn lượt quét bài viết.
+  async contentSweep(now = new Date()): Promise<void> {
+    try {
+      await this.quizzes.notifyDue(now);
+    } catch (err) {
+      this.logger.error(`Không báo được bài trắc nghiệm tới giờ mở: ${describeError(err)}`);
+    }
   }
 
   private startWorkers(): void {
@@ -123,7 +135,12 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       return worker;
     };
 
-    start(PUBLISH_QUEUE, (job) => this.publisher.process(job)).on('failed', (job, err) => {
+    start(PUBLISH_QUEUE, async (job) => {
+      const result = await this.publisher.process(job);
+      // Bước 37: lượt quét mỗi phút cũng xử lý nội dung hẹn giờ khác (trắc nghiệm tới giờ mở).
+      if (job.name === JOB_PUBLISH_SWEEP) await this.contentSweep();
+      return result;
+    }).on('failed', (job, err) => {
       if (job) {
         this.publisher
           .onFinalFailure(job, err)

@@ -32,6 +32,12 @@ export const quizSchema = z.object({
   shuffleOptions: z.boolean().default(false),
   showAnswers: z.boolean().default(true),
   libraryItemId: id.nullish(),
+  // Bước 37: giờ mở/đóng (ISO có múi giờ), tuỳ chọn.
+  opensAt: z.iso.datetime({ offset: true, error: 'Giờ mở không hợp lệ' }).nullish(),
+  closesAt: z.iso.datetime({ offset: true, error: 'Giờ đóng không hợp lệ' }).nullish(),
+}).refine((v) => !v.opensAt || !v.closesAt || new Date(v.closesAt) > new Date(v.opensAt), {
+  message: 'Giờ đóng phải sau giờ mở',
+  path: ['closesAt'],
 });
 export type QuizInput = z.infer<typeof quizSchema>;
 

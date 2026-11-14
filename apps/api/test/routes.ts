@@ -304,6 +304,8 @@ export const ROUTES: Record<string, Access> = {
   'POST /quizzes/:id/status': ['quiz:create|quiz:manage'],
   'DELETE /quizzes/:id': ['quiz:create|quiz:manage'],
   'GET /quizzes/:id/stats': ['quiz:create|quiz:manage'],
+  'GET /quizzes/:id/not-started': ['quiz:create|quiz:manage'], // bước 37: học sinh trong đối tượng chưa nộp
+  'GET /quizzes/:id/not-started/export': ['quiz:create|quiz:manage'], // Excel, mọi ô qua safeCell
   'POST /quizzes/:id/import/preview': ['quiz:create|quiz:manage'],
   'POST /quizzes/import/:previewId/confirm': ['quiz:create|quiz:manage'], // chỉ người tải lên, dùng một lần
 

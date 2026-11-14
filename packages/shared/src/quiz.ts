@@ -50,6 +50,9 @@ export interface QuizSummaryDto {
   libraryItemTitle: string | null;
   createdByName: string;
   updatedAt: string;
+  // Bước 37: giờ mở/đóng (tuỳ chọn, ISO). Trước giờ mở học sinh không thấy bài; sau giờ đóng không bắt đầu được.
+  opensAt: string | null;
+  closesAt: string | null;
 }
 
 // Bản đầy đủ cho người soạn (có đáp án đúng).
@@ -75,6 +78,15 @@ export interface QuizAvailableDto extends QuizSummaryDto {
   attempts: { id: string; startedAt: string; submittedAt: string | null; score: number | null }[];
   inProgressId: string | null;
   attemptsLeft: number | null; // null = không giới hạn
+  // Bước 37: đã qua giờ đóng (vẫn hiện để xem lại kết quả, không bắt đầu được).
+  closed: boolean;
+}
+
+// Bước 37 – học sinh trong đối tượng (đang học) chưa có lượt nộp nào.
+export interface QuizNotStartedDto {
+  total: number; // số học sinh trong đối tượng
+  submitted: number; // số học sinh đã nộp ít nhất một lần
+  students: { id: string; code: string | null; fullName: string; className: string; inProgress: boolean }[];
 }
 
 // Đề khi đang làm: KHÔNG có đáp án đúng.

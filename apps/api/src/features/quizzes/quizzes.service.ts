@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import ExcelJS from 'exceljs';
 import {
   libraryAudienceLabel,
   QUIZ_MAX_QUESTIONS,
@@ -8,6 +9,7 @@ import {
   type QuizEditDto,
   type QuizFormOptionsDto,
   type QuizQuestionInput,
+  type QuizNotStartedDto,
   type QuizStatsDto,
   type QuizSummaryDto,
 } from '@pvh/shared';
@@ -21,7 +23,11 @@ import { StorageService } from '../../infrastructure/storage/storage.service.js'
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { MediaService } from '../media/media.service.js';
 import type { ImagePresignInput, ManageQuery, QuestionsInput, QuizInput, StatusInput } from './dto/quizzes.dto.js';
-import { distribution, teacherScope, teacherTargetProblem } from './quiz-rules.js';
+import { distribution, quizWindow, teacherScope, teacherTargetProblem } from './quiz-rules.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { describeError } from '../../common/logging/log-format.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { safeCell } from '../roster/excel.js';
 import { QuizAttemptsService } from './quiz-attempts.service.js';
 
 export const QUIZ_INCLUDE = {
@@ -55,6 +61,8 @@ export function toSummary(q: QuizRow): QuizSummaryDto {
     libraryItemTitle: q.libraryItem?.title ?? null,
     createdByName: q.creator.fullName,
     updatedAt: q.updatedAt.toISOString(),
+    opensAt: q.opensAt?.toISOString() ?? null,
+    closesAt: q.closesAt?.toISOString() ?? null,
   };
 }
 
@@ -69,7 +77,10 @@ export class QuizzesService {
     private readonly storage: StorageService,
     private readonly media: MediaService,
     private readonly attempts: QuizAttemptsService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  private readonly logger = new Logger(QuizzesService.name);
 
   async formOptions(user: AuthUser): Promise<QuizFormOptionsDto> {
     canAuthor(user);
@@ -182,6 +193,7 @@ export class QuizzesService {
     const quiz = await this.editable(user, id);
     if (quiz.status === input.status) return this.toEdit(quiz);
     if (input.status === 'PUBLISHED' && quiz._count.questions === 0) throw new BadRequestException('Chưa có câu hỏi nào để công bố');
+    if (input.status === 'PUBLISHED' && quizWindow(quiz) === 'CLOSED') throw new BadRequestException('Giờ đóng đã qua: hãy sửa giờ đóng trước khi công bố');
     if (input.status === 'DRAFT' && quiz._count.attempts > 0) {
       throw new ConflictException('Đã có học sinh làm bài: hãy ẩn bộ câu hỏi thay vì chuyển về nháp');
     }
@@ -193,6 +205,8 @@ export class QuizzesService {
     const row = await this.prisma.quiz.findUniqueOrThrow({ where: { id: quiz.id }, include: QUIZ_INCLUDE });
     const action = input.status === 'PUBLISHED' ? 'quiz.publish' : input.status === 'ARCHIVED' ? 'quiz.archive' : 'quiz.unpublish';
     await this.record(user, action, row, ip);
+    // Bước 37: công bố bài đã tới giờ mở thì báo học sinh ngay; chưa tới giờ thì bộ lập lịch báo lúc mở (notifyDue).
+    if (input.status === 'PUBLISHED') await this.notifyOpened(row.id);
     return this.toEdit(row);
   }
 
@@ -241,6 +255,127 @@ export class QuizzesService {
         })
         .sort((a, b) => b.wrong - a.wrong || a.position - b.position),
     };
+  }
+
+  // ───────────── Bước 37: báo học sinh có bài mới, danh sách chưa làm ─────────────
+
+  // Bộ lập lịch (mỗi phút, và quét bù khi khởi động): báo các bài đã công bố vừa tới giờ mở mà chưa báo.
+  async notifyDue(now = new Date()): Promise<number> {
+    const due = await this.prisma.quiz.findMany({
+      where: {
+        status: 'PUBLISHED',
+        notifiedAt: null,
+        AND: [{ OR: [{ opensAt: null }, { opensAt: { lte: now } }] }, { OR: [{ closesAt: null }, { closesAt: { gt: now } }] }],
+      },
+      select: { id: true },
+      take: 50,
+    });
+    let sent = 0;
+    for (const q of due) {
+      try {
+        sent += await this.notifyOpened(q.id, now);
+      } catch (err) {
+        this.logger.error(`Không báo được học sinh về bài ôn tập ${q.id}: ${describeError(err)}`);
+      }
+    }
+    return sent;
+  }
+
+  // Báo một lần cho học sinh đang học trong đối tượng (kênh web). Chưa tới giờ mở, đã đóng hoặc đã báo → không gửi.
+  private async notifyOpened(quizId: bigint, now = new Date()): Promise<number> {
+    const quiz = await this.prisma.quiz.findUnique({ where: { id: quizId }, include: QUIZ_INCLUDE });
+    if (!quiz || quiz.status !== 'PUBLISHED' || quiz.notifiedAt || quizWindow(quiz, now) !== 'OPEN') return 0;
+    // Ai đánh dấu trước thì gửi (hai lượt quét chạy chồng nhau không gửi lặp).
+    const { count } = await this.prisma.quiz.updateMany({ where: { id: quiz.id, notifiedAt: null }, data: { notifiedAt: now } });
+    if (count !== 1) return 0;
+    const students = await this.audienceStudents(quiz);
+    const until = quiz.closesAt ? `, làm đến ${quiz.closesAt.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}` : '';
+    await this.notifications.notify(
+      students.map((st) => ({
+        userId: st.studentId,
+        title: `Có bài ôn tập mới: ${quiz.title}`.slice(0, 200),
+        body: `Môn ${quiz.subject.name}${until}. Vào mục Trắc nghiệm để làm bài.`,
+      })),
+      'web',
+    );
+    await this.audit.record({
+      userId: null,
+      channel: 'scheduler',
+      action: 'quiz.notify',
+      targetType: 'quiz',
+      targetId: quiz.id.toString(),
+      params: { students: students.length },
+      ok: true,
+    });
+    return students.length;
+  }
+
+  // Học sinh đang học (năm học hiện hành) trong đối tượng của bài: toàn trường, các khối, các lớp.
+  private async audienceStudents(quiz: QuizRow) {
+    const where: Prisma.ClassEnrollmentWhereInput = activeEnrollmentWhere({
+      schoolYear: { isCurrent: true },
+      student: { status: 'ACTIVE' },
+      ...(quiz.audience === 'GRADE' ? { class: { grade: { level: { in: quiz.gradeLevels } } } } : {}),
+      ...(quiz.audience === 'CLASS' ? { classId: { in: quiz.classes.map((c) => c.classId) } } : {}),
+    });
+    const rows = await this.prisma.classEnrollment.findMany({
+      where,
+      select: {
+        studentId: true,
+        class: { select: { name: true } },
+        student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
+      },
+    });
+    return rows.map((r) => ({
+      studentId: r.studentId,
+      fullName: r.student.fullName,
+      code: r.student.studentProfile?.studentCode ?? null,
+      className: r.class.name,
+    }));
+  }
+
+  // Tab "Chưa làm": học sinh trong đối tượng (đang học) chưa nộp lần nào; người đang làm dở được đánh dấu.
+  async notStarted(user: AuthUser, id: string): Promise<QuizNotStartedDto> {
+    const quiz = await this.editable(user, id);
+    await this.attempts.finalizeExpired({ quizId: quiz.id });
+    const [students, attempts] = await Promise.all([
+      this.audienceStudents(quiz),
+      this.prisma.quizAttempt.findMany({ where: { quizId: quiz.id }, select: { studentId: true, submittedAt: true } }),
+    ]);
+    const submitted = new Set(attempts.filter((a) => a.submittedAt).map((a) => a.studentId.toString()));
+    const doing = new Set(attempts.filter((a) => !a.submittedAt).map((a) => a.studentId.toString()));
+    const missing = students
+      .filter((st) => !submitted.has(st.studentId.toString()))
+      .sort((a, b) => a.className.localeCompare(b.className, 'vi') || a.fullName.localeCompare(b.fullName, 'vi'));
+    return {
+      total: students.length,
+      submitted: students.length - missing.length,
+      students: missing.map((st) => ({
+        id: st.studentId.toString(),
+        code: st.code,
+        fullName: st.fullName,
+        className: st.className,
+        inProgress: doing.has(st.studentId.toString()),
+      })),
+    };
+  }
+
+  // Xuất danh sách chưa làm ra Excel; mọi ô chữ qua safeCell (chống chèn công thức).
+  async exportNotStarted(user: AuthUser, id: string, ip?: string): Promise<Buffer> {
+    const quiz = await this.editable(user, id);
+    const data = await this.notStarted(user, id);
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet('Chưa làm');
+    sheet.addRow([safeCell(`Học sinh chưa làm: ${quiz.title}`)]);
+    sheet.addRow([safeCell(`Đã nộp ${data.submitted}/${data.total} học sinh`)]);
+    sheet.addRow([]);
+    sheet.addRow(['STT', 'Mã học sinh', 'Họ tên', 'Lớp', 'Ghi chú']).font = { bold: true };
+    data.students.forEach((st, i) =>
+      sheet.addRow([i + 1, safeCell(st.code ?? ''), safeCell(st.fullName), safeCell(st.className), st.inProgress ? 'Đang làm dở' : '']),
+    );
+    [6, 16, 30, 10, 16].forEach((w, i) => (sheet.getColumn(i + 1).width = w));
+    await this.record(user, 'quiz.export_not_started', quiz, ip, { rows: data.students.length });
+    return Buffer.from((await wb.xlsx.writeBuffer()) as ArrayBuffer);
   }
 
   // Ảnh trong câu hỏi: luồng media công khai của bước 11 (người soạn quiz có thể không có quyền viết bài).
@@ -312,6 +447,8 @@ export class QuizzesService {
         shuffleOptions: input.shuffleOptions,
         showAnswers: input.showAnswers,
         libraryItemId,
+        opensAt: input.opensAt ? new Date(input.opensAt) : null,
+        closesAt: input.closesAt ? new Date(input.closesAt) : null,
       },
       classIds,
     };

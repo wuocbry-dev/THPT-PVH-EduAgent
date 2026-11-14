@@ -3,13 +3,14 @@
 // không đổi. Cần PostgreSQL đã migrate + seed và Redis. Dữ liệu test mang hậu tố RUN và được dọn khi xong.
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { XLSX_MIME, type QuizAttemptDto, type QuizAvailableDto, type QuizEditDto, type QuizImportPreviewDto, type QuizStatsDto } from '@pvh/shared';
+import { XLSX_MIME, type QuizAttemptDto, type QuizAvailableDto, type QuizEditDto, type QuizImportPreviewDto, type QuizNotStartedDto, type QuizStatsDto } from '@pvh/shared';
 import cookieParser from 'cookie-parser';
 import ExcelJS from 'exceljs';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { hashPassword } from './../src/features/auth/password.js';
+import { QuizzesService } from './../src/features/quizzes/quizzes.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { StorageService } from './../src/infrastructure/storage/storage.service.js';
 
@@ -374,6 +375,101 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
       ).body as QuizEditDto;
       expect(saved.questions[0].content).toContain(storage.keyFromUrl(media.url)!);
       expect(saved.questions[0].content).not.toContain('evil.example');
+    });
+  });
+
+  describe('giờ mở/đóng, báo học sinh, danh sách chưa làm (bước 37)', () => {
+    const inMin = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+    const notes = (userId: bigint, title: string) =>
+      prisma.notification.findMany({ where: { userId, title: { contains: title } }, select: { channel: true, body: true } });
+
+    it('trước giờ mở học sinh không thấy, không bắt đầu được; tới giờ mở thì báo đúng đối tượng một lần', async () => {
+      const quiz = await published(t1, 'Hẹn giờ mở', { opensAt: inMin(60) });
+      expect(quiz.opensAt).not.toBeNull();
+      const before = (await hs10.get('/quizzes/available').expect(200)).body as QuizAvailableDto[];
+      expect(before.some((q) => q.id === quiz.id)).toBe(false);
+      await hs10.post(`/quizzes/${quiz.id}/attempts`).expect(404);
+      expect(await notes(userIds[2], quiz.title)).toHaveLength(0);
+
+      // Giả lập đã tới giờ mở rồi chạy lượt quét của bộ lập lịch (hai lần: không gửi lặp).
+      await prisma.quiz.update({ where: { id: BigInt(quiz.id) }, data: { opensAt: new Date(Date.now() - 60_000) } });
+      const svc = app.get(QuizzesService);
+      await svc.notifyDue();
+      await svc.notifyDue();
+      const got = await notes(userIds[2], quiz.title);
+      expect(got).toHaveLength(1);
+      expect(got[0].channel).toBe('web');
+      expect(await notes(userIds[3], quiz.title)).toHaveLength(0); // học sinh khối 11 ngoài đối tượng
+      const after = (await hs10.get('/quizzes/available').expect(200)).body as QuizAvailableDto[];
+      expect(after.find((q) => q.id === quiz.id)).toMatchObject({ closed: false });
+    });
+
+    it('sau giờ đóng không bắt đầu được; lần đang làm giữ hạn cũ khi sửa giờ đóng và tự nộp khi hết hạn', async () => {
+      const quiz = await published(t1, 'Hẹn giờ đóng', { closesAt: inMin(60) });
+      const attempt = (await hs10.post(`/quizzes/${quiz.id}/attempts`).expect(200)).body as QuizAttemptDto;
+      expect(Math.abs(new Date(attempt.deadline!).getTime() - new Date(quiz.closesAt!).getTime())).toBeLessThan(1000);
+      await hs10.put(`/quizzes/attempts/${attempt.id}/answers`).send({ questionId: qOf(attempt, 'A1'), optionIds: [opt(attempt, 'A1')] }).expect(204);
+
+      // Giáo viên dời giờ đóng: lần đang làm giữ hạn đã chốt.
+      await t1.patch(`/quizzes/${quiz.id}`).send(base('Hẹn giờ đóng', { closesAt: inMin(120) })).expect(200);
+      const kept = await prisma.quizAttempt.findUniqueOrThrow({ where: { id: BigInt(attempt.id) } });
+      expect(kept.deadline!.toISOString()).toBe(new Date(attempt.deadline!).toISOString());
+
+      // Giả lập đã qua giờ đóng (quá thời gian bù mạng): lần dở tự nộp phần đã lưu, không bắt đầu lần mới.
+      const past = new Date(Date.now() - 5 * 60_000);
+      await prisma.quiz.update({ where: { id: BigInt(quiz.id) }, data: { closesAt: past } });
+      await prisma.quizAttempt.update({ where: { id: BigInt(attempt.id) }, data: { deadline: past } });
+      const done = (await hs10.get(`/quizzes/attempts/${attempt.id}`).expect(200)).body as QuizAttemptDto;
+      expect(done).toMatchObject({ autoSubmitted: true });
+      expect(done.submittedAt).not.toBeNull();
+      await hs10.post(`/quizzes/${quiz.id}/attempts`).expect(409);
+      const list = (await hs10.get('/quizzes/available').expect(200)).body as QuizAvailableDto[];
+      expect(list.find((q) => q.id === quiz.id)).toMatchObject({ closed: true });
+
+      // Công bố bài đã qua giờ đóng bị chặn; giờ đóng phải sau giờ mở.
+      const draft = (await t1.post('/quizzes').send(base('Đóng rồi', { closesAt: new Date(Date.now() - 60_000).toISOString() })).expect(201)).body as QuizEditDto;
+      await t1.put(`/quizzes/${draft.id}/questions`).send({ questions: QUESTIONS }).expect(200);
+      await t1.post(`/quizzes/${draft.id}/status`).send({ status: 'PUBLISHED' }).expect(400);
+      await t1.post('/quizzes').send(base('Sai giờ', { opensAt: inMin(60), closesAt: inMin(30) })).expect(400);
+    });
+
+    it('công bố bài đang mở thì báo ngay; tab "Chưa làm" đúng danh sách, xuất Excel', async () => {
+      const quiz = await published(t1, 'Chưa làm', { audience: 'CLASS', gradeLevels: [], classIds: [classes[0].toString()] });
+      expect(await notes(userIds[2], quiz.title)).toHaveLength(1);
+      expect((await notes(userIds[2], quiz.title))[0].body).not.toMatch(/\d+([.,]\d+)?\s*điểm/);
+
+      let missing = (await t1.get(`/quizzes/${quiz.id}/not-started`).expect(200)).body as QuizNotStartedDto;
+      expect(missing).toMatchObject({ total: 1, submitted: 0 });
+      expect(missing.students.map((st) => st.id)).toEqual([userIds[2].toString()]);
+      expect(missing.students[0].inProgress).toBe(false);
+
+      const attempt = (await hs10.post(`/quizzes/${quiz.id}/attempts`).expect(200)).body as QuizAttemptDto;
+      missing = (await t1.get(`/quizzes/${quiz.id}/not-started`).expect(200)).body as QuizNotStartedDto;
+      expect(missing.students[0].inProgress).toBe(true);
+
+      const file = await t1
+        .get(`/quizzes/${quiz.id}/not-started/export`)
+        .buffer(true)
+        .parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(file.headers['content-type']).toContain(XLSX_MIME);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(file.body as ExcelJS.Buffer);
+      const cells = wb.worksheets[0].getSheetValues().flat().map(String);
+      expect(cells).toContain('STUDENT hs10');
+      expect(cells).toContain('Đang làm dở');
+
+      await hs10.post(`/quizzes/attempts/${attempt.id}/submit`).send({ answers: [] }).expect(200);
+      missing = (await t1.get(`/quizzes/${quiz.id}/not-started`).expect(200)).body as QuizNotStartedDto;
+      expect(missing).toMatchObject({ total: 1, submitted: 1, students: [] });
+
+      // Người không soạn bài này không xem được.
+      await t2.get(`/quizzes/${quiz.id}/not-started`).expect(403);
+      await hs10.get(`/quizzes/${quiz.id}/not-started`).expect(403);
     });
   });
 

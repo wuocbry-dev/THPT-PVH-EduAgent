@@ -10,8 +10,9 @@ export interface QuizStudent {
   gradeLevel: number;
 }
 
-// Quiz đang mở mà học sinh này được làm (cùng mô hình đối tượng với thư viện số: toàn trường, khối mình, lớp mình).
-export function openQuizWhere(student: QuizStudent | null): Prisma.QuizWhereInput {
+// Quiz học sinh này thấy (cùng mô hình đối tượng với thư viện số: toàn trường, khối mình, lớp mình). Bước 37: chỉ khi đã
+// tới giờ mở; bài đã đóng vẫn hiện (xem lại kết quả) nhưng không bắt đầu được (`quizWindow`).
+export function openQuizWhere(student: QuizStudent | null, now = new Date()): Prisma.QuizWhereInput {
   const or: Prisma.QuizWhereInput[] = [{ audience: 'ALL' }];
   if (student) {
     or.push(
@@ -19,7 +20,25 @@ export function openQuizWhere(student: QuizStudent | null): Prisma.QuizWhereInpu
       { audience: 'CLASS', classes: { some: { classId: student.classId } } },
     );
   }
-  return { AND: [{ status: 'PUBLISHED' }, { OR: or }] };
+  return { AND: [{ status: 'PUBLISHED' }, { OR: or }, { OR: [{ opensAt: null }, { opensAt: { lte: now } }] }] };
+}
+
+export type QuizWindow = 'UPCOMING' | 'OPEN' | 'CLOSED';
+
+// Bước 37: bài đang trong khung giờ làm không (giờ mở/đóng đều tuỳ chọn).
+export function quizWindow(quiz: { opensAt: Date | null; closesAt: Date | null }, now = new Date()): QuizWindow {
+  if (quiz.opensAt && quiz.opensAt.getTime() > now.getTime()) return 'UPCOMING';
+  if (quiz.closesAt && quiz.closesAt.getTime() <= now.getTime()) return 'CLOSED';
+  return 'OPEN';
+}
+
+// Hạn nộp chốt lúc bắt đầu: sớm hơn giữa (bắt đầu + thời lượng) và giờ đóng. Sửa giờ đóng sau đó không đổi hạn của lần
+// đang làm (lần đó giữ hạn cũ, không bị cắt ngang).
+export function attemptDeadline(startedAt: Date, durationMinutes: number | null, closesAt: Date | null): Date | null {
+  const byDuration = durationMinutes ? startedAt.getTime() + durationMinutes * 60_000 : null;
+  const byClose = closesAt?.getTime() ?? null;
+  if (byDuration === null && byClose === null) return null;
+  return new Date(Math.min(byDuration ?? Infinity, byClose ?? Infinity));
 }
 
 export function canTake(
