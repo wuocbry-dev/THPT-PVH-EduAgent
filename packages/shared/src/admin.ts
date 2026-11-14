@@ -71,6 +71,7 @@ export const SETTING_KEYS = [
   'agent.proactive_daily_cost_usd',
   'agent.routines_per_user',
   'agent.brief_holidays',
+  'agent.plan_max_steps',
   'teaching.default_quota',
   'timetable.frame',
   'scores.formula',
@@ -285,6 +286,13 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     defaultValue: '',
     optional: true,
     input: 'text',
+  },
+  'agent.plan_max_steps': {
+    label: 'Số bước tối đa của một kế hoạch Trợ lý AI',
+    description: 'Kế hoạch nhiều bước (sự kiện, thông báo, giao việc, bài viết…) xác nhận một lần; 1–20, mặc định 8.',
+    defaultValue: '8',
+    optional: false,
+    input: 'number',
   },
   'teaching.default_quota': {
     label: 'Định mức tiết/tuần của giáo viên',

@@ -1,9 +1,14 @@
+import type { AgentPlanStepDto } from './agent-plans.js';
+
 export interface AgentChatRequest {
   message: string;
+  // Bước 39: id tài liệu (kho riêng tư, mục đích AGENT_SOURCE) gửi kèm lượt này, tối đa AGENT_DOCUMENTS_PER_CHAT.
+  documentIds?: string[];
 }
 
 // A08 – hành động nhạy cảm của agent chờ người dùng xác nhận.
-export const AGENT_ACTION_STATUSES = ['PENDING', 'CONFIRMED', 'CANCELLED', 'EXPIRED', 'DONE', 'FAILED'] as const;
+// RUNNING (bước 39): kế hoạch nhiều bước đang chạy.
+export const AGENT_ACTION_STATUSES = ['PENDING', 'CONFIRMED', 'CANCELLED', 'EXPIRED', 'DONE', 'FAILED', 'RUNNING'] as const;
 export type AgentActionStatus = (typeof AGENT_ACTION_STATUSES)[number];
 
 // create_and_publish_post: một yêu cầu duy nhất "tạo bài (kèm ảnh/video) rồi đăng/hẹn giờ"; bài chỉ được tạo khi người dùng xác nhận.
@@ -15,6 +20,8 @@ export const SENSITIVE_TOOLS = [
   'create_and_publish_post',
   // Bước 38: tạo tác vụ định kỳ (chỉ đọc) do người dùng đặt qua Trợ lý AI.
   'create_routine',
+  // Bước 39: kế hoạch nhiều bước (sự kiện, thông báo, giao việc, bài viết…) xác nhận một lần.
+  'propose_plan',
 ] as const;
 export type SensitiveTool = (typeof SENSITIVE_TOOLS)[number];
 
@@ -29,6 +36,8 @@ export interface AgentActionDto {
   resultMessage: string | null;
   // Slug bài viết khi thao tác đã đăng bài (để bot/giao diện ghép liên kết /tin-tuc/<slug>).
   resultSlug: string | null;
+  // Bước 39: các bước của kế hoạch (chỉ với propose_plan).
+  steps?: AgentPlanStepDto[];
 }
 
 // Tệp người dùng gửi kèm (ảnh/video đã được lưu thành media). Agent chỉ biết loại, dung lượng và tên mô tả ngắn,

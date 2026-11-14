@@ -84,6 +84,10 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .trim()
     .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 1 hoặc 0.5 (tối đa 2 chữ số thập phân)')
     .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
+  'agent.plan_max_steps': z
+    .string()
+    .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 1 đến 20')
+    .refine((v) => Number(v) >= 1 && Number(v) <= 20, 'Phải là số nguyên từ 1 đến 20'),
   'agent.routines_per_user': z
     .string()
     .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 0 đến 50')

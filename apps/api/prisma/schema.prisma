@@ -665,6 +665,8 @@ enum AgentActionStatus {
   EXPIRED
   DONE
   FAILED
+  // Bước 39: kế hoạch nhiều bước đang chạy (PENDING → RUNNING bằng cập nhật có điều kiện, chỉ chạy một lần).
+  RUNNING
 }
 
 // Thao tác của agent chờ người dùng bấm Xác nhận/Huỷ trên Telegram (A08).
@@ -679,13 +681,43 @@ model AgentAction {
   result      Json?
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
   user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  steps       AgentActionStep[]
 
   @@index([userId, status])
   @@map("agent_actions")
 }
 
+enum AgentPlanStepStatus {
+  PENDING
+  SKIPPED
+  DONE
+  FAILED
+  NOT_RUN
+}
+
+// Bước 39: từng bước của một kế hoạch (agent_actions.tool_name = 'propose_plan'). Dữ liệu đã chuẩn hoá lúc đề xuất;
+// `selected` đổi được (bỏ chọn) chỉ khi kế hoạch còn PENDING. Bước sau tham chiếu kết quả bước trước bằng {{buocN.…}}.
+model AgentActionStep {
+  id          BigInt              @id @default(autoincrement())
+  actionId    BigInt              @map("action_id")
+  position    Int
+  kind        String              @db.VarChar(40)
+  data        Json
+  description String              @db.VarChar(1500)
+  selected    Boolean             @default(true)
+  status      AgentPlanStepStatus @default(PENDING)
+  result      Json?
+  error       String?             @db.VarChar(500)
+  action      AgentAction         @relation(fields: [actionId], references: [id], onDelete: Cascade)
+
+  @@unique([actionId, position])
+  @@map("agent_action_steps")
+}
+
 enum AgentPreferenceKind {
   BRIEF
+  // Bước 39: bản tin tuần cho người giao việc nhiều người.
+  TASK_DIGEST
 }
 
 // Bước 38: cài đặt agent chủ động của từng người (không dùng system_settings cho dữ liệu từng người).

@@ -1,13 +1,15 @@
 // Agent chủ động (bước 38): bản tin sáng theo vai trò, tác vụ định kỳ do người dùng đặt, trực hệ thống cho ADMIN.
 
 // Nguồn chạy của một lượt agent: người dùng nhắn, bản tin sáng, chẩn đoán cảnh báo, tác vụ định kỳ.
-export const AGENT_RUN_SOURCES = ['chat', 'brief', 'ops', 'routine'] as const;
+// followup (bước 39): lời nhắc việc do Trợ lý AI viết khi người giao bấm "Nhắc" trong bản tin tuần.
+export const AGENT_RUN_SOURCES = ['chat', 'brief', 'ops', 'routine', 'followup'] as const;
 export type AgentRunSource = (typeof AGENT_RUN_SOURCES)[number];
 export const AGENT_RUN_SOURCE_NAMES: Record<AgentRunSource, string> = {
   chat: 'Trò chuyện',
   brief: 'Bản tin sáng',
   ops: 'Trực hệ thống',
   routine: 'Tác vụ định kỳ',
+  followup: 'Đôn đốc việc',
 };
 
 // Kênh gửi: auto = Telegram nếu đã liên kết, không thì hộp thông báo web.
