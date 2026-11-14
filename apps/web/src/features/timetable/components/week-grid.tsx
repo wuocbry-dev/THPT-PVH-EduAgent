@@ -16,15 +16,31 @@ function SlotText({ s, showClass }: { s: ViewSlotDto; showClass: boolean }) {
       </p>
     );
   }
+  // Bước 40: dạy thay theo ngày.
+  const sub = s.substitution;
+  const replaced = sub?.kind === "REPLACED";
+  const label =
+    sub?.kind === "SUBSTITUTE"
+      ? showClass
+        ? `Dạy thay ${sub.otherTeacherName ?? ""}`.trim()
+        : `Dạy thay (thay ${sub.otherTeacherName ?? "giáo viên"})`
+      : sub?.kind === "REPLACED"
+        ? sub.otherTeacherName
+          ? `${sub.otherTeacherName} dạy thay`
+          : "Tiết trống (lớp tự học)"
+        : sub?.kind === "FREE"
+          ? "Tiết trống (lớp tự học)"
+          : null;
   return (
     <div className="leading-tight">
-      <p className="font-medium">{s.subjectName}</p>
-      <p className="text-xs text-muted">
+      <p className={`font-medium ${replaced ? "line-through opacity-60" : ""}`}>{s.subjectName}</p>
+      <p className={`text-xs text-muted ${replaced ? "line-through" : ""}`}>
         {showClass ? `${s.className}` : ""}
         {showClass && s.teacherName ? " · " : ""}
         {s.teacherName ?? ""}
         {s.roomName ? ` · ${s.roomName}` : ""}
       </p>
+      {label && <p className="text-xs font-medium text-warning">{label}</p>}
     </div>
   );
 }

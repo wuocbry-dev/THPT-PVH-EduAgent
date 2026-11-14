@@ -6,12 +6,14 @@ import { getFrame, listClasses, listRooms, listSemesters, listTeachers, listVers
 import type { EditorContext } from "./context";
 import { FrameTab } from "./frame-tab";
 import { GridTab } from "./grid-tab";
+import { SuggestTab } from "./suggest-tab";
 import { VersionsTab } from "./versions-tab";
 import { ViewsTab } from "./views-tab";
 import { Select, Skeleton, Tabs, ErrorState } from "@/shared/ui";
 
 const TABS = [
   { id: "grid", label: "Xếp lịch theo lớp" },
+  { id: "suggest", label: "Gợi ý xếp lịch" },
   { id: "views", label: "Xem theo giáo viên / phòng" },
   { id: "versions", label: "Phiên bản và công bố" },
   { id: "frame", label: "Khung tiết và tiết cố định" },
@@ -57,8 +59,23 @@ export function TimetableManager({ readOnly = false }: { readOnly?: boolean }) {
           </Select>
         </label>
       </div>
-      <Tabs label="Thời khoá biểu" items={TABS.map(({ id, label }) => ({ id, label }))} value={tab} onChange={setTab} className="print:hidden" />
+      <Tabs
+        label="Thời khoá biểu"
+        items={TABS.filter((t) => !readOnly || t.id !== "suggest").map(({ id, label }) => ({ id, label }))}
+        value={tab}
+        onChange={setTab}
+        className="print:hidden"
+      />
       {tab === "grid" && <GridTab key={version?.id} ctx={ctx} />}
+      {tab === "suggest" && (
+        <SuggestTab
+          ctx={ctx}
+          onOpenVersion={(id) => {
+            setVersionId(id);
+            setTab("grid");
+          }}
+        />
+      )}
       {tab === "views" && <ViewsTab ctx={ctx} />}
       {tab === "versions" && <VersionsTab ctx={ctx} />}
       {tab === "frame" && <FrameTab ctx={ctx} />}

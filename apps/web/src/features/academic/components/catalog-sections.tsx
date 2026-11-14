@@ -91,6 +91,9 @@ export function SubjectSection() {
   const promptFor = usePrompt();
   const subjects = useData(listSubjects, undefined);
   const departments = useData(listDepartments, undefined);
+  // Bước 40: loại phòng bộ môn chọn trong các loại phòng đang có (không gõ tự do).
+  const rooms = useData(listRooms, undefined);
+  const roomKinds = [...new Set((rooms.data ?? []).map((r) => r.kind).filter((k): k is string => !!k))].sort((a, b) => a.localeCompare(b, "vi"));
   const { error, run } = useRunner(subjects.reload);
 
   function onAdd(e: FormEvent<HTMLFormElement>) {
@@ -104,6 +107,8 @@ export function SubjectSection() {
         departmentId: String(data.get("departmentId")) || null,
         gradingType: String(data.get("gradingType")) as GradingType,
         isElective: data.get("isElective") === "on",
+        roomKind: String(data.get("roomKind") ?? "") || null,
+        prefersDouble: data.get("prefersDouble") === "on",
       });
       form.reset();
     });
@@ -122,6 +127,12 @@ export function SubjectSection() {
             <th className="py-2 pr-4">Đánh giá</th>
             <th className="py-2 pr-4" title="Môn lựa chọn theo GDPT 2018: dùng khi rà soát tổ hợp lúc chuyển năm học">
               Môn lựa chọn
+            </th>
+            <th className="py-2 pr-4" title="Gợi ý xếp lịch: mọi tiết của môn cần phòng loại này">
+              Phòng bộ môn
+            </th>
+            <th className="py-2 pr-4" title="Gợi ý xếp lịch ưu tiên xếp hai tiết liền nhau">
+              Tiết đôi
             </th>
             <th className="py-2">Thao tác</th>
           </tr>
@@ -166,6 +177,29 @@ export function SubjectSection() {
                   label={s.isElective ? "Có" : "Không"}
                   checked={s.isElective}
                   onChange={(e) => run(() => updateSubject(s.id, { isElective: e.target.checked }))}
+                />
+              </td>
+              <td className="py-2 pr-4">
+                <Select
+                  aria-label={`Phòng bộ môn của môn ${s.name}`}
+                  value={s.roomKind ?? ""}
+                  onChange={(e) => run(() => updateSubject(s.id, { roomKind: e.target.value || null }))}
+                  className="w-40"
+                >
+                  <option value="">Không cần</option>
+                  {roomKinds.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </Select>
+              </td>
+              <td className="py-2 pr-4">
+                <Checkbox
+                  aria-label={`Môn ${s.name} ưu tiên tiết đôi`}
+                  label={s.prefersDouble ? "Có" : "Không"}
+                  checked={s.prefersDouble}
+                  onChange={(e) => run(() => updateSubject(s.id, { prefersDouble: e.target.checked }))}
                 />
               </td>
               <td className="py-2"><div className="flex flex-wrap gap-2">
@@ -218,6 +252,18 @@ export function SubjectSection() {
           </Select>
         </label>
         <Checkbox name="isElective" label="Môn lựa chọn" description="Theo GDPT 2018 (Địa lí, Vật lí, Tin học…)" />
+        <label className="space-y-1 text-sm">
+          <span>Phòng bộ môn</span>
+          <Select name="roomKind" className="w-40">
+            <option value="">Không cần</option>
+            {roomKinds.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <Checkbox name="prefersDouble" label="Ưu tiên tiết đôi" description="Thể dục, thực hành…" />
         <Button type="submit" >
           Thêm môn
         </Button>

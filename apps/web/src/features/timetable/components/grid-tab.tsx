@@ -1,10 +1,11 @@
 "use client";
 
 import { TIMETABLE_DAY_NAMES, type PlacementOptionDto, type TeachingAssignmentDto, type TimetableSlotDto } from "@pvh/shared";
+import { Lock } from "lucide-react";
 import { useState } from "react";
 import { ApiError } from "@/shared/lib/api-client";
 import { useData } from "@/shared/lib/use-data";
-import { deleteSlot, getOptions, getSlots, listClassAssignments, moveSlot, placeSlot } from "../api/timetable-api";
+import { deleteSlot, getOptions, getSlots, listClassAssignments, lockAllSlots, lockSlot, moveSlot, placeSlot } from "../api/timetable-api";
 import { errorText, type EditorContext } from "./context";
 import { Button, EmptyState, errorClass, Select, Table, useConfirm } from "@/shared/ui";
 
@@ -117,6 +118,18 @@ export function GridTab({ ctx }: { ctx: EditorContext }) {
       )}
       {error && <p className={errorClass}>{error}</p>}
 
+      {editable && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted">Ô khoá được giữ nguyên khi chạy «Gợi ý xếp lịch» từ phiên bản này:</span>
+          <Button variant="secondary" size="sm" onClick={() => run(() => lockAllSlots(version.id, true))}>
+            Khoá tất cả ô hiện có
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => run(() => lockAllSlots(version.id, false))}>
+            Bỏ khoá tất cả
+          </Button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span>Lớp</span>
@@ -200,7 +213,10 @@ export function GridTab({ ctx }: { ctx: EditorContext }) {
               <p>
                 Đang chọn <strong>{selectedSlot.subjectName}</strong> ({TIMETABLE_DAY_NAMES[selectedSlot.day]} tiết {selectedSlot.period}). Bấm ô trống để dời.
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" size="sm" onClick={() => run(() => lockSlot(selectedSlot.id, !selectedSlot.locked))}>
+                  {selectedSlot.locked ? "Bỏ khoá ô" : "Khoá ô"}
+                </Button>
                 <Button variant="secondary" size="sm" onClick={() => run(async () => { await deleteSlot(selectedSlot.id); setSlotId(""); })}>
                   Xoá tiết
                 </Button>
@@ -252,12 +268,15 @@ export function GridTab({ ctx }: { ctx: EditorContext }) {
                           onMouseEnter={() => setHover(option ?? null)}
                           onFocus={() => setHover(option ?? null)}
                           title={option && !option.ok ? option.blocking.join("; ") : option?.warnings.join("; ")}
-                          aria-label={`${TIMETABLE_DAY_NAMES[d]} tiết ${p.no}${slot ? `: ${slot.subjectName}` : ""}`}
+                          aria-label={`${TIMETABLE_DAY_NAMES[d]} tiết ${p.no}${slot ? `: ${slot.subjectName}${slot.locked ? " (đã khoá)" : ""}` : ""}`}
                           className={`block h-14 w-full p-1 text-left align-top disabled:cursor-default ${cellClass(d, p.no, slot)}`}
                         >
                           {slot && (
                             <>
-                              <span className="block truncate font-medium">{slot.subjectName}</span>
+                              <span className="flex items-center gap-1 truncate font-medium">
+                                {slot.locked && <Lock className="size-3 shrink-0" aria-hidden />}
+                                {slot.subjectName}
+                              </span>
                               <span className="block truncate text-xs text-muted">
                                 {slot.teacherName}
                                 {slot.roomName ? ` · ${slot.roomName}` : ""}
