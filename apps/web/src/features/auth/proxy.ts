@@ -68,7 +68,7 @@ async function rolesOf(request: NextRequest): Promise<Role[] | null> {
   const claim = token ? decodeRoles(token) : null;
   if (claim) return claim;
   try {
-    const res = await fetch(`${env.apiUrl}/auth/me`, { headers: { cookie: request.cookies.toString() } });
+    const res = await fetch(`${env.serverApiUrl}/auth/me`, { headers: { cookie: request.cookies.toString() } });
     return res.ok ? ((await res.json()) as { roles: Role[] }).roles : null;
   } catch {
     return null;
@@ -90,7 +90,7 @@ function decodeRoles(token: string): Role[] | null {
 function refresh(refreshToken: string): Promise<RefreshResult> {
   let result = pending.get(refreshToken);
   if (!result) {
-    result = fetch(`${env.apiUrl}/auth/refresh`, {
+    result = fetch(`${env.serverApiUrl}/auth/refresh`, {
       method: "POST",
       headers: { cookie: `${REFRESH_COOKIE}=${refreshToken}` },
     })

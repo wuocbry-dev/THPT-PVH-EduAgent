@@ -25,14 +25,21 @@ const envSchema = z
     .default('development'),
   API_PORT: z.coerce.number().int().default(4000),
   WEB_ORIGIN: z.url().default('http://localhost:3000'),
+  // Nguồn web khác được gọi API kèm cookie (CORS + chống CSRF theo Origin), vd. địa chỉ dev tunnel khi mở web ra ngoài
+  // qua một cổng. Danh sách URL phân cách bằng dấu phẩy. Liên kết trong email/Telegram vẫn dùng WEB_ORIGIN.
+  WEB_EXTRA_ORIGINS: z.preprocess(
+    (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : []),
+    z.array(z.url('WEB_EXTRA_ORIGINS phải là các URL phân cách bằng dấu phẩy')),
+  ),
   // Bước 10 – bảo mật HTTP. TRUST_PROXY: số lớp reverse proxy đứng trước API (vd. 1 khi sau nginx) để req.ip
-  // là IP thật của client; false = không tin header X-Forwarded-For.
+  // là IP thật của client; false = không tin header X-Forwarded-For; loopback = chỉ tin các proxy chạy trong máy
+  // (vd. web Next chuyển tiếp /api, cổng chuyển tiếp của dev tunnel).
   TRUST_PROXY: z.preprocess(
     (v) => (v === '' || v === undefined ? 'false' : v),
     z
       .string()
-      .regex(/^(true|false|\d+)$/, 'Phải là true, false hoặc số lớp proxy')
-      .transform((v) => (v === 'true' ? true : v === 'false' ? false : Number(v))),
+      .regex(/^(true|false|loopback|\d+)$/, 'Phải là true, false, loopback hoặc số lớp proxy')
+      .transform((v) => (v === 'true' ? true : v === 'false' ? false : v === 'loopback' ? v : Number(v))),
   ),
   // Kích thước tối đa của body JSON/form (ảnh tải lên có giới hạn riêng 5 MB).
   BODY_LIMIT: z.string().trim().regex(/^\d+(kb|mb)$/i, 'Dạng 1mb hoặc 512kb').default('1mb'),

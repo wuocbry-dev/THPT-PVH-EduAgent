@@ -1,4 +1,4 @@
-import { env } from "@/shared/config/env";
+import { apiBase } from "@/shared/config/env";
 import { PASSWORD_CHANGE_REQUIRED } from "@pvh/shared";
 
 export class ApiError extends Error {
@@ -14,7 +14,7 @@ export class ApiError extends Error {
 
 // Gửi request tới API kèm cookie đăng nhập (pvh_access, pvh_refresh).
 export function apiFetch(path: string, { headers, ...init }: RequestInit = {}): Promise<Response> {
-  return fetch(`${env.apiUrl}${path}`, {
+  return fetch(`${apiBase()}${path}`, {
     ...init,
     credentials: "include",
     // FormData (tải ảnh) để trình duyệt tự đặt Content-Type kèm boundary.

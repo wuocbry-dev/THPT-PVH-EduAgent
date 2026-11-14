@@ -29,9 +29,28 @@ const logging: NextConfig["logging"] = {
   browserToTerminal: browserLog === "error" || browserLog === "warn" ? browserLog : browserLog === "all" ? true : false,
 };
 
+// Chạy qua một cổng duy nhất (dev tunnel, máy khác trong mạng): NEXT_PUBLIC_API_URL là đường dẫn tương đối (vd. "/api")
+// thì Next chuyển tiếp mọi request "/api/*" của trình duyệt sang API trong máy (API_INTERNAL_URL). Web và API cùng một
+// nguồn nên cookie đăng nhập là cookie của chính trang. Rewrite kiểu afterFiles: route của chính web (/api/revalidate)
+// vẫn được ưu tiên (docs/01-app/03-api-reference/05-config/01-next-config-js/rewrites.md).
+const publicApi = process.env.NEXT_PUBLIC_API_URL ?? "";
+const internalApi = (process.env.API_INTERNAL_URL ?? "http://localhost:4000/api").replace(/\/+$/, "");
+const apiPrefix = publicApi.startsWith("/") ? publicApi.replace(/\/+$/, "") : null;
+
+// `next dev` chặn request tài nguyên dev từ tên miền lạ (allowedDevOrigins.md): cho phép tunnel của VS Code
+// (*.devtunnels.ms) và các tên miền thêm ở DEV_ALLOWED_ORIGINS (phân cách bằng dấu phẩy, chỉ hostname).
+const allowedDevOrigins = [
+  "**.devtunnels.ms",
+  ...(process.env.DEV_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((h) => h.trim())
+    .filter(Boolean),
+];
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  allowedDevOrigins,
   logging,
   partialPrefetching: true,
   poweredByHeader: false,
@@ -45,6 +64,9 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
+  },
+  async rewrites() {
+    return apiPrefix ? [{ source: `${apiPrefix}/:path*`, destination: `${internalApi}/:path*` }] : [];
   },
 };
 

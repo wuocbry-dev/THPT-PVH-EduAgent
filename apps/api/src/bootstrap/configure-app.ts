@@ -14,12 +14,13 @@ const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // - helmet: header bảo mật (API chỉ trả JSON/ảnh nên CSP chặn mọi nguồn, cấm nhúng iframe)
 // - trust proxy: req.ip là IP thật của client khi sau reverse proxy (TRUST_PROXY)
 // - giới hạn kích thước body JSON/form (BODY_LIMIT)
-// - CORS chỉ cho WEB_ORIGIN, kèm cookie
+// - CORS chỉ cho WEB_ORIGIN (và WEB_EXTRA_ORIGINS), kèm cookie
 // - chống CSRF cho cookie đăng nhập: request ghi có header Origin lạ bị từ chối (SameSite=Lax là lớp thứ nhất)
 // - nhật ký truy cập dạng một dòng cho mỗi request (không ghi query string, cookie hay body)
 export function configureApp(app: NestExpressApplication, { accessLog = true } = {}): void {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
-  const webOrigin = new URL(config.get('WEB_ORIGIN', { infer: true })).origin;
+  // WEB_ORIGIN và các nguồn thêm (WEB_EXTRA_ORIGINS, vd. dev tunnel) được gọi API kèm cookie.
+  const webOrigins = [config.get('WEB_ORIGIN', { infer: true }), ...config.get('WEB_EXTRA_ORIGINS', { infer: true })].map((u) => new URL(u).origin);
   const devAuth =
     config.get('NODE_ENV', { infer: true }) === 'development' && config.get('DEV_AUTH', { infer: true });
 
@@ -39,7 +40,7 @@ export function configureApp(app: NestExpressApplication, { accessLog = true } =
   app.use(cookieParser());
 
   app.enableCors({
-    origin: webOrigin,
+    origin: webOrigins,
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization', ...(devAuth ? [DEV_USER_HEADER] : [])],
@@ -48,7 +49,7 @@ export function configureApp(app: NestExpressApplication, { accessLog = true } =
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const origin = req.get('origin');
-    if (UNSAFE_METHODS.has(req.method) && origin && origin !== webOrigin) {
+    if (UNSAFE_METHODS.has(req.method) && origin && !webOrigins.includes(origin)) {
       res.status(403).json({ statusCode: 403, message: 'Nguồn yêu cầu không hợp lệ' });
       return;
     }

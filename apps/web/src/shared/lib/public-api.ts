@@ -3,7 +3,7 @@ import { ApiError, parseResponse } from "./api-client";
 
 // Gọi API công khai từ server (không cookie). Dùng trong các hàm `use cache`.
 export async function publicFetch<T>(path: string): Promise<T> {
-  return parseResponse<T>(await fetch(`${env.apiUrl}${path}`));
+  return parseResponse<T>(await fetch(`${env.serverApiUrl}${path}`));
 }
 
 // Kết quả của một hàm đọc dữ liệu công khai: `data` null khi API không trả được (tắt, lỗi mạng...).
