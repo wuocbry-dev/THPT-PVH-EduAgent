@@ -267,7 +267,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       const names = providers.flatMap((p) => p.buildTools({ user, channel: 'telegram' })).map((t) => t.name).sort();
       expect(names).toEqual(
         [
-          'approve_post', 'check_deadlines', 'create_and_publish_post', 'create_announcement', 'create_post_draft',
+          'approve_post', 'check_deadlines', 'create_and_publish_post', 'create_announcement', 'create_post_draft', 'create_routine',
           'create_post_with_media', 'create_task', 'get_post_draft', 'get_system_status', 'get_timetable', 'list_assignee_groups', 'list_assignees', 'list_categories',
           'list_posts', 'reschedule_post', 'schedule_post', 'search_library', 'submit_post_for_review', 'summarize_day',
           'unpublish_post', 'update_post_draft', 'update_task_status',
@@ -285,15 +285,18 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
 
       // Quét mã nguồn: mọi file tool của agent, thư mục agent, telegram và trung tâm giám sát (bước 26: cảnh báo cho ADMIN)
       // không được nhắc tới bảng/dịch vụ điểm, rèn luyện, tổng kết (bước 34).
+      // Bước 38: thêm agent chủ động (bản tin sáng, trực hệ thống, tác vụ định kỳ – bảng agent_preferences, agent_routines)
+      // và sổ đăng ký nguồn dữ liệu bản tin; phần hạn nhập điểm do module điểm tự đăng ký, không import ngược.
       const src = fileURLToPath(new URL('../src/features', import.meta.url));
       const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
         .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
-        .filter((f) => f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|telegram|monitoring)[\\/]/.test(f));
+        .filter((f) => f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|telegram|monitoring|proactive|routines|brief-sources)[\\/]/.test(f));
       expect(files.some((f) => f.startsWith('monitoring'))).toBe(true);
+      for (const dir of ['proactive', 'routines', 'brief-sources']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
       expect(files.length).toBeGreaterThan(10);
       for (const f of files) {
         const code = readFileSync(join(src, f), 'utf8');
-        expect(code, f).not.toMatch(/\.scores?\b|scoreHistory|\.assessments?\b|assessmentClass|ScoresService|features\/scores|['"]\.\.\/scores\//);
+        expect(code, f).not.toMatch(/\.scores?\b|scoreHistory|scoreAdjustments?\b|\.assessments?\b|assessmentClass|ScoresService|features\/scores|['"]\.\.\/scores\//);
         expect(code, f).not.toMatch(
           /conductRatings?\b|conductHistory|conductReopens?\b|termResults?\b|termResultHistory|ConductService|TermResultsService|term-results\/|yearRollovers?\b|RolloverService|adjustmentReopens?\b/,
         );

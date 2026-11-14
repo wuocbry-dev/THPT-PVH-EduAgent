@@ -7,6 +7,9 @@ export type Access = 'public' | 'self' | 'student' | string[];
 //   self    = cần đăng nhập, chỉ thao tác trên dữ liệu của chính mình (hoặc từng thao tác tự kiểm quyền trong tool)
 //   student = cần đăng nhập và là học sinh (vai trò khác 403)
 //   [..]    = cần ít nhất các quyền này (service gọi assertPermission/can; một số còn kiểm tra quyền sở hữu)
+// Bước 38: mọi vai trò nhân sự (học sinh không có quyền nào).
+const STAFF = ['role:ADMIN|role:PRINCIPAL|role:EDITOR|role:LIBRARIAN|role:TEACHER'];
+
 export const ROUTES: Record<string, Access> = {
   'POST /auth/login': 'public',
   'POST /auth/activate': 'public', // mã kích hoạt dùng một lần; giới hạn theo IP và mã đăng nhập
@@ -55,6 +58,14 @@ export const ROUTES: Record<string, Access> = {
   'GET /agent/actions': 'self',
   'POST /agent/actions/:id/confirm': 'self',
   'POST /agent/actions/:id/cancel': 'self',
+  // Bước 38: bản tin sáng và tác vụ định kỳ của chính mình; chỉ nhân sự (học sinh 403). Tạo tác vụ chỉ qua Trợ lý AI + xác nhận.
+  'GET /agent/brief': STAFF,
+  'PUT /agent/brief': STAFF,
+  'GET /agent/brief/preview': STAFF,
+  'GET /agent/routines': STAFF,
+  'PATCH /agent/routines/:id': STAFF, // chỉ tác vụ của mình (người khác 404)
+  'DELETE /agent/routines/:id': STAFF,
+  'POST /agent/routines/:id/run': STAFF, // chạy thử ngay, 5 lần/giờ
 
   'GET /audit-logs': ['system:read'],
   'GET /audit-logs/filters': ['system:read'],
