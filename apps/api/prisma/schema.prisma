@@ -70,6 +70,11 @@ model User {
   reviewedPosts  Post[]          @relation("PostReviewer")
   createdTasks   Task[]          @relation("TaskCreator")
   assignedTasks  Task[]          @relation("TaskAssignee")
+  // Bước 37: người nhận của việc giao nhiều người, bình luận, tệp trong kho riêng tư.
+  taskAssignments      TaskAssignee[] @relation("TaskAssigneeUser")
+  removedTaskAssignees TaskAssignee[] @relation("TaskAssigneeRemover")
+  taskComments         TaskComment[]
+  privateFiles         PrivateFile[]
   events         Event[]
   media          Media[]
   notifications  Notification[]
@@ -365,17 +370,22 @@ enum TaskStatus {
 model Task {
   id          BigInt       @id @default(autoincrement())
   createdBy   BigInt       @map("created_by")
+  // Bước 37: người nhận đầu tiên (giữ để API cũ tương thích); danh sách đầy đủ ở task_assignees.
   assigneeId  BigInt       @map("assignee_id")
   title       String       @db.VarChar(255)
   description String?
   priority    TaskPriority @default(MEDIUM)
+  // Trạng thái chung: DONE khi mọi người nhận còn tính (chưa gỡ, tài khoản chưa khoá) đã xong.
   status      TaskStatus   @default(TODO)
   dueAt       DateTime     @map("due_at") @db.Timestamptz
   completedAt DateTime?    @map("completed_at") @db.Timestamptz
 
-  creator   User           @relation("TaskCreator", fields: [createdBy], references: [id])
-  assignee  User           @relation("TaskAssignee", fields: [assigneeId], references: [id])
-  reminders TaskReminder[]
+  creator     User             @relation("TaskCreator", fields: [createdBy], references: [id])
+  assignee    User             @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  reminders   TaskReminder[]
+  assignees   TaskAssignee[]
+  submissions TaskSubmission[]
+  comments    TaskComment[]
 
   @@index([assigneeId, dueAt])
   @@index([status, dueAt])
@@ -385,13 +395,119 @@ model Task {
 model TaskReminder {
   id         BigInt   @id @default(autoincrement())
   taskId     BigInt   @map("task_id")
+  // Bước 37: nhắc theo từng người nhận.
+  userId     BigInt   @map("user_id")
   remindType String   @map("remind_type") @db.VarChar(20)
   sentAt     DateTime @default(now()) @map("sent_at") @db.Timestamptz
   task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
-  // Mỗi mốc nhắc (BEFORE_DUE, OVERDUE) chỉ gửi một lần cho mỗi công việc (A06).
-  @@unique([taskId, remindType])
+  // Mỗi mốc nhắc (BEFORE_DUE, OVERDUE) chỉ gửi một lần cho mỗi người nhận của mỗi công việc (A06).
+  @@unique([taskId, userId, remindType])
   @@map("task_reminders")
+}
+
+// ───────────── Bước 37 – giao việc nhiều người, nộp kết quả, bình luận ─────────────
+
+enum TaskAssigneeStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+// Người nhận của một việc, chốt lúc giao. Gỡ khỏi việc chỉ đánh dấu (removed_at), không xoá, để còn lịch sử và bài nộp.
+model TaskAssignee {
+  id          BigInt             @id @default(autoincrement())
+  taskId      BigInt             @map("task_id")
+  userId      BigInt             @map("user_id")
+  status      TaskAssigneeStatus @default(TODO)
+  completedAt DateTime?          @map("completed_at") @db.Timestamptz
+  note        String?            @db.VarChar(500)
+  removedAt   DateTime?          @map("removed_at") @db.Timestamptz
+  removedBy   BigInt?            @map("removed_by")
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  task        Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user        User             @relation("TaskAssigneeUser", fields: [userId], references: [id], onDelete: Cascade)
+  remover     User?            @relation("TaskAssigneeRemover", fields: [removedBy], references: [id], onDelete: SetNull)
+  submissions TaskSubmission[]
+  comments    TaskComment[]
+
+  @@unique([taskId, userId])
+  @@index([userId, status])
+  @@map("task_assignees")
+}
+
+// Một lần nộp kết quả: nội dung ngắn + tối đa 5 tệp ở kho riêng tư.
+model TaskSubmission {
+  id         BigInt   @id @default(autoincrement())
+  taskId     BigInt   @map("task_id")
+  assigneeId BigInt   @map("assignee_id") // task_assignees.id
+  content    String?  @db.VarChar(2000)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  task     Task                 @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee TaskAssignee         @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
+  files    TaskSubmissionFile[]
+
+  @@index([taskId])
+  @@index([assigneeId, createdAt])
+  @@map("task_submissions")
+}
+
+model TaskSubmissionFile {
+  submissionId BigInt @map("submission_id")
+  fileId       BigInt @map("file_id")
+  position     Int    @default(0)
+
+  submission TaskSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  file       PrivateFile    @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@id([submissionId, fileId])
+  @@unique([fileId])
+  @@map("task_submission_files")
+}
+
+// Bình luận: assignee_id = luồng riêng giữa người giao và một người nhận; rỗng = tin chung của người giao gửi mọi người nhận.
+model TaskComment {
+  id         BigInt   @id @default(autoincrement())
+  taskId     BigInt   @map("task_id")
+  assigneeId BigInt?  @map("assignee_id")
+  authorId   BigInt   @map("author_id")
+  body       String   @db.VarChar(2000)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  task     Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee TaskAssignee? @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
+  author   User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, assigneeId, createdAt])
+  @@map("task_comments")
+}
+
+// Tệp người dùng tải lên kho riêng tư cho nghiệp vụ (bài nộp của việc, tệp thông báo). Không có URL công khai: chỉ cấp
+// URL đọc ký sẵn 5 phút sau khi feature sở hữu đã kiểm tra người xem. PENDING = đã cấp URL tải lên, chưa kiểm tra.
+enum PrivateFileStatus {
+  PENDING
+  READY
+}
+
+model PrivateFile {
+  id        BigInt            @id @default(autoincrement())
+  key       String            @unique @db.VarChar(80)
+  purpose   String            @db.VarChar(30) // TASK_SUBMISSION | ANNOUNCEMENT
+  ownerId   BigInt            @map("owner_id")
+  filename  String            @db.VarChar(200)
+  mimeType  String            @map("mime_type") @db.VarChar(120)
+  size      Int
+  status    PrivateFileStatus @default(PENDING)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  owner           User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  submissionFiles TaskSubmissionFile[]
+
+  @@index([ownerId, status])
+  @@index([status, createdAt])
+  @@map("private_files")
 }
 
 // ───────────────────────────── Hệ thống, AI Agent, nhật ký ─────────────────────────────
