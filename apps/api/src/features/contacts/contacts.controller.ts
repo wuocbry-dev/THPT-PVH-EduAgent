@@ -17,9 +17,11 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { ContactsService } from './contacts.service.js';
 import {
+  contactReplySchema,
   createContactSchema,
   listContactsQuerySchema,
   updateContactStatusSchema,
+  type ContactReplyInput,
   type CreateContactInput,
   type ListContactsQuery,
   type UpdateContactStatusInput,
@@ -28,6 +30,14 @@ import {
 @Controller('contacts')
 export class ContactsController {
   constructor(private readonly contacts: ContactsService) {}
+
+  // Bước 37: token ký kèm thời điểm mở form (chống gửi tự động quá nhanh). Không lưu gì ở máy chủ.
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Get('form-token')
+  formToken() {
+    return this.contacts.formToken();
+  }
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -48,6 +58,17 @@ export class ContactsController {
     query: ListContactsQuery,
   ) {
     return this.contacts.list(user, query);
+  }
+
+  // Bước 37: trả lời qua email hoặc ghi chú cuộc gọi lại.
+  @Post(':id/replies')
+  reply(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(contactReplySchema)) body: ContactReplyInput,
+    @Req() req: Request,
+  ) {
+    return this.contacts.reply(user, id, body, req.ip);
   }
 
   @Patch(':id/status')

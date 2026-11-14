@@ -64,9 +64,11 @@ export const ROUTES: Record<string, Access> = {
   'PATCH /categories/:id': ['post:approve'],
   'DELETE /categories/:id': ['post:approve'],
 
+  'GET /contacts/form-token': 'public', // bước 37: token ký kèm thời điểm mở form, không lưu gì
   'POST /contacts': 'public',
   'GET /contacts': ['post:approve'],
   'PATCH /contacts/:id/status': ['post:approve'],
+  'POST /contacts/:id/replies': ['post:approve'], // bước 37: email qua MailService hoặc ghi chú cuộc gọi
 
   'GET /events': 'public',
   'GET /events/mine': 'self', // sự kiện toàn trường + đúng đối tượng (bước 20)

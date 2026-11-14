@@ -16,7 +16,6 @@ import { resetLimits } from './reset-limits.js';
 const PASSWORD = 'Pvh@2026';
 const EDITOR = 'bientap@pvh.edu.vn';
 const ADMIN = 'admin@pvh.edu.vn';
-const TEACHER = 'gv.toan@pvh.edu.vn';
 const SECRET = 'bi-mat-revalidate-test-0123456789';
 
 const TAG = `F01-${Date.now()}`;
@@ -300,82 +299,5 @@ describe('Website công khai & liên hệ (F01–F07, e2e)', () => {
     });
   });
 
-  describe('liên hệ (F07)', () => {
-    const valid = (name: string) => ({
-      fullName: 'Nguyễn Văn A',
-      email: 'phu.huynh@example.com',
-      phone: '0901234567',
-      subject: `${TAG} ${name}`,
-      message: 'Tôi muốn hỏi về thủ tục nhập học lớp 10.',
-    });
-
-    it('gửi form hợp lệ → 201 và có bản ghi trong contacts (nội dung được làm sạch)', async () => {
-      const res = await http()
-        .post('/contacts')
-        .send({ ...valid('hợp lệ'), message: 'Xin chào <script>alert(1)</script><b>nhà trường</b> ạ' })
-        .expect(201);
-      expect(res.body.message).toMatch(/xin cảm ơn/);
-      const row = await prisma.contact.findFirstOrThrow({ where: { subject: `${TAG} hợp lệ` } });
-      expect(row).toMatchObject({ status: 'NEW', email: 'phu.huynh@example.com' });
-      expect(row.message).not.toMatch(/<|alert/);
-      expect(row.message).toContain('nhà trường');
-    });
-
-    it('dữ liệu sai bị từ chối (400)', async () => {
-      await http().post('/contacts').send({ ...valid('thiếu'), fullName: '' }).expect(400);
-      await http().post('/contacts').send({ ...valid('email sai'), email: 'khong-phai-email' }).expect(400);
-      await http().post('/contacts').send({ ...valid('sdt sai'), phone: 'abc' }).expect(400);
-      await http().post('/contacts').send({ ...valid('ngắn'), message: 'ngắn' }).expect(400);
-      const noContact = await http()
-        .post('/contacts')
-        .send({ ...valid('không liên lạc'), email: '', phone: '' })
-        .expect(400);
-      expect(JSON.stringify(noContact.body)).toMatch(/email hoặc số điện thoại/);
-    });
-
-    it('ô ẩn chống bot được điền → bỏ qua, không lưu', async () => {
-      await http()
-        .post('/contacts')
-        .send({ ...valid('bot'), website: 'http://spam.example' })
-        .expect(201);
-      expect(await prisma.contact.count({ where: { subject: `${TAG} bot` } })).toBe(0);
-    });
-
-    it('gửi dồn dập bị chặn (429) sau 3 lần/10 phút theo IP', async () => {
-      for (let i = 1; i <= 3; i++) {
-        await http().post('/contacts').send(valid(`dồn dập ${i}`)).expect(201);
-      }
-      const blocked = await http().post('/contacts').send(valid('dồn dập 4')).expect(429);
-      expect(blocked.body.message).toMatch(/quá nhiều liên hệ/);
-      expect(await prisma.contact.count({ where: { subject: `${TAG} dồn dập 4` } })).toBe(0);
-      expect(await prisma.contact.count({ where: { subject: { startsWith: `${TAG} dồn dập` } } })).toBe(3);
-    });
-
-    it('quản trị: xem và đổi trạng thái cần quyền biên tập, có audit log', async () => {
-      await http().post('/contacts').send(valid('quản trị')).expect(201);
-      const row = await prisma.contact.findFirstOrThrow({ where: { subject: `${TAG} quản trị` } });
-
-      await http().get('/contacts').expect(401);
-      const teacher = await loginAs(TEACHER);
-      await teacher.get('/contacts').expect(403);
-      await teacher.patch(`/contacts/${row.id}/status`).send({ status: 'DONE' }).expect(403);
-
-      const editor = await loginAs(EDITOR);
-      const list = await editor.get('/contacts').query({ status: 'NEW', pageSize: 100 }).expect(200);
-      const found = list.body.items.find((c: { id: string }) => c.id === row.id.toString());
-      expect(found).toMatchObject({ email: 'phu.huynh@example.com', phone: '0901234567', status: 'NEW' });
-
-      const updated = await editor
-        .patch(`/contacts/${row.id}/status`)
-        .send({ status: 'READ' })
-        .expect(200);
-      expect(updated.body.status).toBe('READ');
-      expect(
-        await prisma.auditLog.count({ where: { action: 'contact.update_status', targetId: row.id } }),
-      ).toBe(1);
-
-      await editor.patch(`/contacts/${row.id}/status`).send({ status: 'XONG' }).expect(400);
-      await editor.patch('/contacts/999999999/status').send({ status: 'DONE' }).expect(404);
-    });
-  });
+  // Liên hệ (F07): xem test/contacts.e2e-spec.ts (bước 37: token form, giới hạn, trả lời qua email).
 });

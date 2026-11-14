@@ -75,14 +75,40 @@ export interface GalleryItemDto {
 
 // ───────────────────────────── Liên hệ (F07) ─────────────────────────────
 
-export const CONTACT_STATUSES = ['NEW', 'READ', 'DONE'] as const;
+// Bước 37: khớp enum ContactStatus. SPAM: lọc tự động (quá nhiều liên kết) hoặc người xử lý đánh dấu.
+export const CONTACT_STATUSES = ['NEW', 'IN_PROGRESS', 'REPLIED', 'CLOSED', 'SPAM'] as const;
 export type ContactStatus = (typeof CONTACT_STATUSES)[number];
 
 export const CONTACT_STATUS_NAMES: Record<ContactStatus, string> = {
   NEW: 'Mới',
-  READ: 'Đã xem',
-  DONE: 'Đã xử lý',
+  IN_PROGRESS: 'Đang xử lý',
+  REPLIED: 'Đã trả lời',
+  CLOSED: 'Đã đóng',
+  SPAM: 'Thư rác',
 };
+
+// Chống spam (không dùng CAPTCHA bên thứ ba): ô ẩn, thời gian điền form tối thiểu (token có ký), giới hạn theo IP và
+// theo email, nội dung quá nhiều liên kết thì lưu là SPAM.
+export const CONTACT_MIN_FILL_SEC = 3;
+export const CONTACT_TOKEN_TTL_SEC = 2 * 60 * 60;
+export const CONTACTS_PER_HOUR = 5;
+export const CONTACT_MAX_LINKS = 3;
+export const CONTACT_REPLY_MAX = 5000;
+
+// GET /api/contacts/form-token (công khai): token ký kèm thời điểm mở form.
+export interface ContactFormTokenDto {
+  token: string;
+}
+
+export interface ContactReplyDto {
+  id: string;
+  channel: 'EMAIL' | 'PHONE';
+  body: string;
+  authorName: string;
+  sentOk: boolean | null; // EMAIL: gửi được không; PHONE: null
+  error: string | null;
+  createdAt: string;
+}
 
 // POST /api/contacts (công khai)
 export interface CreateContactRequest {
@@ -93,6 +119,8 @@ export interface CreateContactRequest {
   message: string;
   // Ô ẩn chống bot: người thật không điền.
   website?: string;
+  // Token lấy từ GET /contacts/form-token lúc mở form (thiếu, sai hoặc gửi quá nhanh: coi như bot).
+  formToken?: string;
 }
 
 // GET /api/contacts (quản trị)
@@ -105,4 +133,5 @@ export interface ContactDto {
   message: string;
   status: ContactStatus;
   createdAt: string;
+  replies: ContactReplyDto[];
 }

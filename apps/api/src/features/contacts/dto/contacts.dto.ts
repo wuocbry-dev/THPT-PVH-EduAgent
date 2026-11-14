@@ -1,4 +1,4 @@
-import { CONTACT_STATUSES } from '@pvh/shared';
+import { CONTACT_REPLY_MAX, CONTACT_STATUSES } from '@pvh/shared';
 import { z } from 'zod';
 
 const optionalText = (max: number) =>
@@ -27,6 +27,8 @@ export const createContactSchema = z
       .max(5000),
     // Ô ẩn chống bot: người thật để trống.
     website: z.string().max(200).optional(),
+    // Bước 37: token ký kèm thời điểm mở form (GET /contacts/form-token).
+    formToken: z.string().max(200).optional(),
   })
   .refine((v) => v.email || v.phone, {
     message: 'Cần nhập email hoặc số điện thoại để nhà trường phản hồi',
@@ -47,3 +49,10 @@ export const updateContactStatusSchema = z.object({
 export type UpdateContactStatusInput = z.infer<
   typeof updateContactStatusSchema
 >;
+
+// Bước 37: trả lời qua email, hoặc ghi chú cuộc gọi lại khi người gửi chỉ để số điện thoại.
+export const contactReplySchema = z.object({
+  channel: z.enum(['EMAIL', 'PHONE']),
+  body: z.string().trim().min(1, 'Chưa nhập nội dung').max(CONTACT_REPLY_MAX),
+});
+export type ContactReplyInput = z.infer<typeof contactReplySchema>;
