@@ -2,7 +2,8 @@
 
 // Nguồn chạy của một lượt agent: người dùng nhắn, bản tin sáng, chẩn đoán cảnh báo, tác vụ định kỳ.
 // followup (bước 39): lời nhắc việc do Trợ lý AI viết khi người giao bấm "Nhắc" trong bản tin tuần.
-export const AGENT_RUN_SOURCES = ['chat', 'brief', 'ops', 'routine', 'followup'] as const;
+// Bước 41: quiz_draft (giáo viên nhờ tạo nháp câu hỏi), study (học sinh hỏi bài), public (khách hỏi trên website).
+export const AGENT_RUN_SOURCES = ['chat', 'brief', 'ops', 'routine', 'followup', 'quiz_draft', 'study', 'public'] as const;
 export type AgentRunSource = (typeof AGENT_RUN_SOURCES)[number];
 export const AGENT_RUN_SOURCE_NAMES: Record<AgentRunSource, string> = {
   chat: 'Trò chuyện',
@@ -10,7 +11,23 @@ export const AGENT_RUN_SOURCE_NAMES: Record<AgentRunSource, string> = {
   ops: 'Trực hệ thống',
   routine: 'Tác vụ định kỳ',
   followup: 'Đôn đốc việc',
+  quiz_draft: 'Nháp câu hỏi trắc nghiệm',
+  study: 'Học sinh hỏi bài',
+  public: 'Hỏi đáp trên website',
 };
+// Lượt chạy tự động (không do người dùng gõ): tính vào trần chi phí riêng `agent.proactive_daily_cost_usd`.
+export const PROACTIVE_RUN_SOURCES: readonly AgentRunSource[] = ['brief', 'ops', 'routine', 'followup'];
+
+// Bước 41: nhóm người dùng của Trợ lý AI. Học sinh và khách có công tắc, hạn mức và trần chi phí riêng, tách khỏi nhân sự.
+export const AGENT_USER_GROUPS = ['staff', 'student', 'public'] as const;
+export type AgentUserGroup = (typeof AGENT_USER_GROUPS)[number];
+export const AGENT_USER_GROUP_NAMES: Record<AgentUserGroup, string> = {
+  staff: 'Nhân sự',
+  student: 'Học sinh',
+  public: 'Khách trên website',
+};
+export const agentSourceGroup = (source: AgentRunSource): AgentUserGroup =>
+  source === 'study' ? 'student' : source === 'public' ? 'public' : 'staff';
 
 // Kênh gửi: auto = Telegram nếu đã liên kết, không thì hộp thông báo web.
 export const DELIVERY_CHANNELS = ['auto', 'telegram', 'web'] as const;

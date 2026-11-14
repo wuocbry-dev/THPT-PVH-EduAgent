@@ -1,5 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { AGENT_RUN_SOURCES, AGENT_STATS_MAX_DAYS, AGENT_SWITCH_KEYS, type AgentSourceStatDto, type AgentStatsDto, type AgentSwitchKey } from '@pvh/shared';
+import {
+  AGENT_RUN_SOURCES,
+  AGENT_STATS_MAX_DAYS,
+  AGENT_SWITCH_KEYS,
+  AGENT_USER_GROUPS,
+  agentSourceGroup,
+  type AgentGroupStatDto,
+  type AgentSourceStatDto,
+  type AgentStatsDto,
+  type AgentSwitchKey,
+} from '@pvh/shared';
 import { assertPermission } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
@@ -99,6 +109,22 @@ export class AgentStatsService {
 
     // Đủ mọi ngày trong khoảng (ngày không có lệnh = 0), cũ trước mới sau.
     const dayList = Array.from({ length: span }, (_, i) => vnDay(new Date(Date.now() - (span - 1 - i) * DAY_MS)));
+
+    // Bước 41: nhân sự / học sinh / khách trên website – số lượt, lỗi, chi phí (từ nhật ký), lượt bị chặn (bộ đếm theo ngày),
+    // chi phí hôm nay và trần riêng của từng nhóm.
+    const [blocked, groupsToday] = await Promise.all([this.guard.blockedCounts(dayList), this.guard.groupsToday()]);
+    const groups: AgentGroupStatDto[] = AGENT_USER_GROUPS.map((group) => {
+      const rows = bySource.filter((s) => agentSourceGroup(s.source as (typeof AGENT_RUN_SOURCES)[number]) === group);
+      return {
+        group,
+        runs: rows.reduce((s, r) => s + r.runs, 0),
+        errors: rows.reduce((s, r) => s + r.errors, 0),
+        blocked: blocked[group],
+        costUsd: Math.round(rows.reduce((s, r) => s + r.costUsd, 0) * 10_000) / 10_000,
+        todayCostUsd: Math.round(groupsToday[group].costUsd * 10_000) / 10_000,
+        limitUsd: groupsToday[group].limitUsd,
+      };
+    });
     return {
       days: dayList.map((day) => {
         const rows = perDay.filter((r) => r.day === day);
@@ -121,6 +147,7 @@ export class AgentStatsService {
       sources: bySource,
       proactive,
       routines: routines[0] ?? { total: 0, enabled: 0, owners: 0 },
+      groups,
     };
   }
 }

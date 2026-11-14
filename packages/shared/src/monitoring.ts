@@ -196,7 +196,7 @@ export interface BulkUserActionResultDto {
 // ───────────── Giám sát AI Agent (bước 27) ─────────────
 // Chỉ số lượng và tên tool: không bao giờ có nội dung lệnh, câu trả lời hay kết quả tool.
 
-export const AGENT_SWITCH_KEYS = ['agent.enabled', 'agent.sensitive_tools', 'telegram.bot_enabled'] as const;
+export const AGENT_SWITCH_KEYS = ['agent.enabled', 'agent.sensitive_tools', 'telegram.bot_enabled', 'agent.students_enabled', 'agent.public_enabled'] as const;
 export type AgentSwitchKey = (typeof AGENT_SWITCH_KEYS)[number];
 // Đủ ngần này lần bị từ chối vì thiếu quyền trong 1 giờ / tin nghi tiêm lệnh trong 1 ngày thì báo ADMIN.
 export const AGENT_DENIED_ALERT = 5;
@@ -230,6 +230,18 @@ export interface AgentSourceStatDto {
   costUsd: number;
 }
 
+// Bước 41: số liệu theo nhóm người dùng (nhân sự / học sinh / khách trên website). `blocked` = lượt bị chặn trước khi gọi
+// Claude (công tắc tắt, hết hạn mức, chạm trần chi phí, học sinh đang làm trắc nghiệm).
+export interface AgentGroupStatDto {
+  group: 'staff' | 'student' | 'public';
+  runs: number;
+  errors: number;
+  blocked: number;
+  costUsd: number;
+  todayCostUsd: number;
+  limitUsd: number;
+}
+
 export interface AgentStatsDto {
   days: AgentDayStatDto[];
   byRole: { role: string; commands: number }[];
@@ -247,6 +259,7 @@ export interface AgentStatsDto {
   proactive: { costUsd: number; limitUsd: number };
   // Chỉ số lượng: BGH/ADMIN không xem được câu lệnh tác vụ của người khác.
   routines: { total: number; enabled: number; owners: number };
+  groups: AgentGroupStatDto[];
 }
 
 // ───────────── Sao lưu CSDL (bước 32) ─────────────

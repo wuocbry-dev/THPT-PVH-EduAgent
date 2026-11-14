@@ -88,6 +88,20 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .string()
     .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 1 đến 20')
     .refine((v) => Number(v) >= 1 && Number(v) <= 20, 'Phải là số nguyên từ 1 đến 20'),
+  'agent.students_enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'agent.student_daily_per_user': intIn(1, 1000),
+  'agent.student_daily_cost_usd': z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 2 hoặc 1.5 (tối đa 2 chữ số thập phân)')
+    .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
+  'agent.public_enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'agent.public_hourly_per_ip': intIn(1, 1000),
+  'agent.public_daily_cost_usd': z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 1 hoặc 0.5 (tối đa 2 chữ số thập phân)')
+    .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
   'agent.routines_per_user': z
     .string()
     .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 0 đến 50')

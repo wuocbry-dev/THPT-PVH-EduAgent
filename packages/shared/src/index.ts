@@ -22,3 +22,4 @@ export * from './quiz.js';
 export * from './monitoring.js';
 export * from './proactive.js';
 export * from './agent-plans.js';
+export * from './study.js';

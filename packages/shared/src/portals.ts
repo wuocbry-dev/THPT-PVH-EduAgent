@@ -16,6 +16,8 @@ export interface PortalNavItem {
   // Chỉ hiện với giáo viên đang chủ nhiệm ít nhất một lớp (giáo viên chủ nhiệm không phải vai trò). Chỉ là ẩn giao
   // diện: vào thẳng đường dẫn vẫn mở được trang (hiện trạng thái rỗng), API vẫn kiểm tra quyền như cũ.
   homeroomOnly?: boolean;
+  // Bước 41: chỉ hiện khi Trợ lý học tập đang bật (agent.students_enabled). Chỉ là ẩn giao diện; API vẫn chặn (423).
+  studyOnly?: boolean;
 }
 
 export interface PortalInfo {
@@ -141,6 +143,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'lich', label: 'Lịch' },
       { slug: 'tu-sach', label: 'Tủ sách của em' },
       { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập' },
+      { slug: 'hoi-bai', label: 'Hỏi bài', studyOnly: true },
       { slug: 'ho-so', label: 'Hồ sơ' },
     ],
   },

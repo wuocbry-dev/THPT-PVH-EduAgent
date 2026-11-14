@@ -5,5 +5,6 @@ import { PublicSiteService } from './public-site.service.js';
 @Module({
   controllers: [PublicSiteController],
   providers: [PublicSiteService],
+  exports: [PublicSiteService],
 })
 export class PublicSiteModule {}

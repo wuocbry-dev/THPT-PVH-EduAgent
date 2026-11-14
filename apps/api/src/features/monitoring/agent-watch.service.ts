@@ -9,6 +9,8 @@ const SCOPE_TEXT = {
   user: 'một người dùng chạm hạn mức lệnh/ngày',
   total: 'toàn hệ thống chạm hạn mức lệnh/ngày',
   cost: 'chi phí Claude chạm trần của ngày',
+  student_cost: 'chi phí Trợ lý học tập (học sinh) chạm trần của ngày',
+  public_cost: 'chi phí hỏi đáp trên website chạm trần của ngày',
 } as const;
 const REASON_TEXT = {
   burst: 'ra lệnh dồn dập',
@@ -40,6 +42,8 @@ export class AgentWatchService implements OnModuleInit {
       const detail =
         event.scope === 'cost'
           ? `Đã dùng ${event.value} USD / trần ${event.limit} USD của ngày ${event.day}. Trợ lý AI dừng đến hết ngày; nâng trần ở trang Cấu hình nếu cần.`
+          : event.scope === 'student_cost' || event.scope === 'public_cost'
+            ? `Đã dùng ${event.value} USD / trần ${event.limit} USD của ngày ${event.day}. ${event.scope === 'student_cost' ? 'Học sinh tạm không hỏi bài được' : 'Ô "Hỏi nhà trường" báo tạm ngưng'} đến hết ngày; nhân sự vẫn dùng Trợ lý AI bình thường. Chỉnh trần ở trang Cấu hình nếu cần.`
           : event.scope === 'total'
             ? `${event.value} / ${event.limit} lệnh của ngày ${event.day}. Trợ lý AI từ chối lệnh mới đến hết ngày.`
             : `${name}: ${event.value} / ${event.limit} lệnh của ngày ${event.day}.`;
@@ -75,6 +79,7 @@ export class AgentWatchService implements OnModuleInit {
   }
 
   private async fullName(userId: string): Promise<string | null> {
+    if (!/^\d+$/.test(userId)) return null;
     const user = await this.prisma.user.findUnique({ where: { id: BigInt(userId) }, select: { fullName: true } });
     return user?.fullName ?? null;
   }

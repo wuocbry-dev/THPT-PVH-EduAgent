@@ -19,7 +19,8 @@ import type { Update } from 'grammy/types';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Env } from '../../config/env.validation.js';
 import { AgentActionsService } from '../agent-actions/agent-actions.service.js';
-import { AgentService } from '../agent/agent.service.js';
+import { isStudentOnly } from '../../common/guards/permission.js';
+import { AgentService, STUDENT_AGENT_TEXT } from '../agent/agent.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
 import { MediaService } from '../media/media.service.js';
@@ -659,6 +660,11 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async chatWithAgent(ctx: Context, user: AuthUser, text: string): Promise<void> {
+    // Bước 41: học sinh không trò chuyện với Trợ lý AI qua Telegram, chỉ nhận hướng dẫn (không gọi Claude).
+    if (isStudentOnly(user)) {
+      await this.reply(ctx, STUDENT_AGENT_TEXT).catch(() => undefined);
+      return;
+    }
     await ctx.replyWithChatAction('typing').catch(() => undefined);
     const chatId = this.chatId(ctx);
     let error: string | undefined;

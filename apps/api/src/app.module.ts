@@ -29,6 +29,8 @@ import { SystemModule } from './features/system/system.module.js';
 import { TasksModule } from './features/tasks/tasks.module.js';
 import { PrivateFilesModule } from './features/private-files/private-files.module.js';
 import { TimetableModule } from './features/timetable/timetable.module.js';
+import { StudyModule } from './features/study/study.module.js';
+import { PublicAssistantModule } from './features/public-assistant/public-assistant.module.js';
 import { TeachingModule } from './features/teaching/teaching.module.js';
 import { TelegramModule } from './features/telegram/telegram.module.js';
 import { UsersModule } from './features/users/users.module.js';
@@ -62,6 +64,8 @@ import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.
     RosterModule,
     TeachingModule,
     TimetableModule,
+    StudyModule,
+    PublicAssistantModule,
     ScoresModule,
     TermResultsModule,
     RolloverModule,

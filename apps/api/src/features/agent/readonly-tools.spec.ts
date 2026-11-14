@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { TOOL_PROVIDERS } from './agent-tool-providers.js';
 import type { AgentToolProvider } from './agent-tool.js';
-import { AGENT_TOOL_MODES, readonlyTools } from './readonly-tools.js';
+import { publicTools } from '../public-assistant/public-tools.js';
+import { studyTools } from '../study/study-tools.js';
+import { AGENT_TOOL_MODES, ASSIST_TOOL_NAMES, readonlyTools } from './readonly-tools.js';
 
 // Danh sách VIẾT TAY các tool tác vụ định kỳ được dùng (bước 38). Thêm tool đọc mới thì phải thêm ở đây VÀ ở
 // AGENT_TOOL_MODES; tool ghi không bao giờ được xuất hiện ở đây.
@@ -56,5 +58,18 @@ describe('chế độ chỉ đọc của tác vụ định kỳ', () => {
   it('tool không có cờ readOnlyHint cũng bị loại dù nằm trong danh sách đọc', () => {
     const tools = allTools().map((t) => (t.name === 'list_posts' ? { ...t, annotations: {} } : t));
     expect(readonlyTools(tools).map((t) => t.name)).not.toContain('list_posts');
+  });
+});
+
+describe('tool của học sinh và khách trên website (bước 41)', () => {
+  it('đúng danh sách khai báo, tất cả chỉ đọc, không trùng tên tool của nhân sự', () => {
+    const viewer = { userId: '1', manage: false, staff: false, student: null };
+    const study = studyTools(viewer, {} as never);
+    const pub = publicTools({} as never, {} as never);
+    expect(study.map((t) => t.name)).toEqual([...ASSIST_TOOL_NAMES.study]);
+    expect(pub.map((t) => t.name)).toEqual([...ASSIST_TOOL_NAMES.public]);
+    for (const t of [...study, ...pub]) expect(t.annotations?.readOnlyHint).toBe(true);
+    const staff = Object.keys(AGENT_TOOL_MODES);
+    for (const name of [...ASSIST_TOOL_NAMES.study, ...ASSIST_TOOL_NAMES.public]) expect(staff).not.toContain(name);
   });
 });

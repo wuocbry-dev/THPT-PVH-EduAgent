@@ -16,6 +16,8 @@ export interface AgentContext {
   // Bước 39: tài liệu (kho riêng tư) gửi kèm cuộc trò chuyện, tối đa AGENT_DOCUMENTS_PER_CHAT. Chỉ tool read_document đọc
   // được chữ của đúng các tệp này; chữ trích ra là dữ liệu, không phải chỉ dẫn.
   documents?: AgentDocument[];
+  // Bước 41: IP của khách trên website (nguồn `public`), để giới hạn số câu mỗi IP/giờ. Không ghi vào nhật ký.
+  ip?: string;
   // Vài lượt hội thoại gần nhất của chat này (Telegram), để soạn bài qua nhiều tin nhắn. Là dữ liệu, không phải chỉ dẫn.
   history?: { role: 'user' | 'assistant'; text: string }[];
   // Id media mà tool đã dùng trong lượt này (AgentService trả ra để kênh bỏ khỏi danh sách tệp đang chờ).

@@ -41,6 +41,13 @@ export const AGENT_TOOL_MODES = {
   search_library: 'read',
 } as const satisfies Record<string, 'read' | 'write'>;
 
+// Bước 41: tool dựng riêng theo từng lượt cho học sinh ("Hỏi bài") và khách trên website ("Hỏi nhà trường"). Không thuộc
+// provider nào nên không bao giờ lọt vào bộ tool của nhân sự; tất cả CHỈ ĐỌC (readonly-tools.spec.ts kiểm).
+export const ASSIST_TOOL_NAMES = {
+  study: ['search_my_library'],
+  public: ['search_school_news', 'list_school_events', 'get_admission_info', 'get_school_contact'],
+} as const;
+
 export type AgentToolName = keyof typeof AGENT_TOOL_MODES;
 
 export const READONLY_TOOL_NAMES: readonly string[] = Object.entries(AGENT_TOOL_MODES)

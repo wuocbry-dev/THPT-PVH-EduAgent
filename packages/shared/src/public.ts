@@ -61,7 +61,9 @@ export const PUBLIC_SETTING_KEYS = [
 export type PublicSettingKey = (typeof PUBLIC_SETTING_KEYS)[number];
 // `site.hero_image_url`: URL ảnh banner trang chủ, API dựng từ khoá site.hero_media_id (không lộ mã media) và chỉ trả khi
 // ảnh còn nằm trong một bài đã đăng.
-export type PublicSettingsDto = Partial<Record<PublicSettingKey | 'site.hero_image_url', string>>;
+// Bước 41: `site.assistant_enabled` = "true" khi ô "Hỏi nhà trường" đang bật (agent.enabled và agent.public_enabled); website ẩn
+// ô hỏi đáp khi tắt. Chỉ là cờ hiển thị, API /public/ask vẫn tự chặn.
+export type PublicSettingsDto = Partial<Record<PublicSettingKey | 'site.hero_image_url' | 'site.assistant_enabled', string>>;
 
 export interface GalleryItemDto {
   // Mã media (string): trang Cấu hình dùng để chọn ảnh banner trang chủ.

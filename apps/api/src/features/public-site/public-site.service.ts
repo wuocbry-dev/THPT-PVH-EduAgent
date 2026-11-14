@@ -3,6 +3,7 @@ import {
   MEDIA_DOCUMENT_EXTENSIONS,
   MEDIA_DOCUMENT_MIME_TYPES,
   PUBLIC_SETTING_KEYS,
+  SETTING_META,
   type AdmissionStatDto,
   type GalleryItemDto,
   type PublicPostDto,
@@ -174,6 +175,10 @@ export class PublicSiteService {
     const hero = rows.find((r) => r.key === 'site.hero_media_id')?.value;
     const image = hero ? await findPublishedImage(this.prisma, hero) : null;
     if (image) out['site.hero_image_url'] = image.url;
+    // Bước 41: cờ hiển thị ô "Hỏi nhà trường" (đổi cấu hình nào cũng làm mới cache "settings" của web).
+    const switches = await this.prisma.systemSetting.findMany({ where: { key: { in: ['agent.enabled', 'agent.public_enabled'] } } });
+    const on = (key: 'agent.enabled' | 'agent.public_enabled') => (switches.find((s) => s.key === key)?.value ?? SETTING_META[key].defaultValue) === 'true';
+    out['site.assistant_enabled'] = String(on('agent.enabled') && on('agent.public_enabled'));
     return out;
   }
 

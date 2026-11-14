@@ -18,11 +18,14 @@ export function withAudit(
   return {
     ...t,
     handler: async (args, extra) => {
+      // Bước 41: học sinh hỏi bài và khách trên website – không lưu nội dung câu hỏi (từ khoá tìm là một phần câu hỏi),
+      // chỉ ghi độ dài tham số. Khách không có tài khoản (id rỗng) → userId null.
+      const anonymous = ctx.source === 'study' || ctx.source === 'public';
       const entry = {
-        userId: ctx.user.id,
+        userId: ctx.user.id || null,
         channel: ctx.channel,
         action: `agent:${t.name}`,
-        params: args,
+        params: anonymous ? { chars: JSON.stringify(args ?? {}).length } : args,
       };
       const started = Date.now();
       const meta = () => ({ source: ctx.source ?? 'chat', ms: Date.now() - started });

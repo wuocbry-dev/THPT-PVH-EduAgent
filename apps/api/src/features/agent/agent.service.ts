@@ -1,5 +1,6 @@
 import { createSdkMcpServer, query } from '@anthropic-ai/claude-agent-sdk';
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -9,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { AGENT_DOCUMENTS_PER_CHAT, type AgentChatResponse } from '@pvh/shared';
 import type { Env } from '../../config/env.validation.js';
+import { isStudentOnly } from '../../common/guards/permission.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { SENSITIVE_PROVIDERS } from './agent-tool-providers.js';
 import { AgentGuardService } from './agent-guard.service.js';
@@ -23,6 +25,7 @@ import { readonlyTools } from './readonly-tools.js';
 import { withAudit } from './with-audit.js';
 
 const MCP_SERVER_NAME = 'eduagent';
+export const STUDENT_AGENT_TEXT = 'Học sinh dùng mục “Hỏi bài” trong cổng học sinh trên web để hỏi Trợ lý học tập.';
 
 // Bước 38: tuỳ chọn cho lượt chạy tự động (bản tin, chẩn đoán, tác vụ định kỳ). Mặc định giống người dùng nhắn.
 export interface AgentRunOptions {
@@ -47,6 +50,9 @@ export class AgentService {
   ) {}
 
   async chat(base: AgentContext, message: string, options: AgentRunOptions = {}): Promise<AgentChatResponse> {
+    // Bước 41: học sinh không dùng Trợ lý AI của nhân sự (web, Telegram); em hỏi bài ở mục "Hỏi bài" (nguồn `study`,
+    // chỉ tool tìm trong tài liệu em được đọc).
+    if ((base.source ?? 'chat') === 'chat' && isStudentOnly(base.user)) throw new ForbiddenException(STUDENT_AGENT_TEXT);
     // Mỗi lượt chat có bộ gom riêng cho hành động chờ xác nhận mà tool nhạy cảm đề xuất.
     // Bước 39: mỗi lượt đọc tối đa AGENT_DOCUMENTS_PER_CHAT tài liệu (các tệp gửi gần nhất).
     const documents = base.documents?.slice(-AGENT_DOCUMENTS_PER_CHAT);

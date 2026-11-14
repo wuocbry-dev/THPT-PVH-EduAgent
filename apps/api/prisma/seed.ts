@@ -378,9 +378,13 @@ async function seedContent(users: Map<Role, bigint>) {
     },
   });
 
+  // Bước 41: Trợ lý học tập của học sinh và ô "Hỏi nhà trường" mặc định TẮT (ADMIN bật khi nhà trường đồng ý). CSDL dev bật
+  // sẵn để thử; CSDL test (e2e, cờ E2E_ALLOW_DB_RESET) giữ mặc định tắt, test tự bật khi cần.
+  const devSwitches = process.env.E2E_ALLOW_DB_RESET === '1' ? [] : [['agent.students_enabled', 'true'], ['agent.public_enabled', 'true']];
   for (const [key, value] of [
     ['school.name', 'Trường THPT Phan Văn Hớn'],
     ['school.address', 'Khu tái định cư 38ha, phường Đông Hưng Thuận, TP.HCM'],
+    ...devSwitches,
   ]) {
     await prisma.systemSetting.upsert({
       where: { key },
