@@ -275,9 +275,18 @@ export class AcademicService {
   async createSubject(actor: AuthUser, input: SubjectInput, ip?: string): Promise<SubjectDto> {
     assertPermission(actor, 'academic:manage');
     const departmentId = await this.departmentIdOrNull(input.departmentId);
+    const roomKind = await this.roomKindOrNull(input.roomKind);
     try {
       const row = await this.prisma.subject.create({
-        data: { code: input.code, name: input.name, departmentId, gradingType: input.gradingType, isElective: input.isElective },
+        data: {
+          code: input.code,
+          name: input.name,
+          departmentId,
+          gradingType: input.gradingType,
+          isElective: input.isElective,
+          roomKind,
+          prefersDouble: input.prefersDouble,
+        },
         include: { department: true },
       });
       await this.record(actor, 'academic.subject.create', 'subject', row.id, ip, { code: row.code });
@@ -296,13 +305,22 @@ export class AcademicService {
       throw new ConflictException(`Môn ${current.name} đã có đợt kiểm tra, không đổi được cách đánh giá`);
     }
     const departmentId = input.departmentId === undefined ? undefined : await this.departmentIdOrNull(input.departmentId);
+    const roomKind = input.roomKind === undefined ? undefined : await this.roomKindOrNull(input.roomKind);
     const row = await this.prisma.subject.update({
       where: { id: current.id },
-      data: { name: input.name, departmentId, gradingType: input.gradingType, isElective: input.isElective },
+      data: { name: input.name, departmentId, gradingType: input.gradingType, isElective: input.isElective, roomKind, prefersDouble: input.prefersDouble },
       include: { department: true },
     });
     await this.record(actor, 'academic.subject.update', 'subject', row.id, ip, input);
     return toSubjectDto(row);
+  }
+
+  // Bước 40: loại phòng của môn phải là một loại phòng đang có (không gõ tự do để "Tin học" và "Tin hoc" không thành hai loại).
+  private async roomKindOrNull(kind: string | null | undefined): Promise<string | null> {
+    if (!kind) return null;
+    const room = await this.prisma.room.findFirst({ where: { kind } });
+    if (!room) throw new BadRequestException(`Chưa có phòng nào thuộc loại "${kind}"; hãy chọn trong danh sách loại phòng`);
+    return kind;
   }
 
   // Các bước sau (phân công giảng dạy, đợt thi, điểm) phải dùng khoá ngoại không xoá dây chuyền,
@@ -887,6 +905,8 @@ function toSubjectDto(s: {
   departmentId: bigint | null;
   gradingType: 'SCORE' | 'COMMENT';
   isElective: boolean;
+  roomKind: string | null;
+  prefersDouble: boolean;
   department: { name: string } | null;
 }): SubjectDto {
   return {
@@ -897,6 +917,8 @@ function toSubjectDto(s: {
     departmentName: s.department?.name ?? null,
     gradingType: s.gradingType,
     isElective: s.isElective,
+    roomKind: s.roomKind,
+    prefersDouble: s.prefersDouble,
   };
 }
 

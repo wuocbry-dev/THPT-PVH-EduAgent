@@ -63,6 +63,9 @@ export const subjectSchema = z.object({
   departmentId: id.nullable().optional(),
   gradingType: z.enum(GRADING_TYPES).default('SCORE'),
   isElective: z.boolean().default(false),
+  // Bước 40: loại phòng bộ môn (chọn trong các loại phòng đang có, server kiểm), ưu tiên tiết đôi.
+  roomKind: z.string().trim().min(1).max(50).nullish(),
+  prefersDouble: z.boolean().default(false),
 });
 export type SubjectInput = z.infer<typeof subjectSchema>;
 
@@ -71,6 +74,8 @@ export const updateSubjectSchema = z.object({
   departmentId: id.nullable().optional(),
   gradingType: z.enum(GRADING_TYPES).optional(),
   isElective: z.boolean().optional(),
+  roomKind: z.string().trim().min(1).max(50).nullish(),
+  prefersDouble: z.boolean().optional(),
 });
 export type UpdateSubjectInput = z.infer<typeof updateSubjectSchema>;
 

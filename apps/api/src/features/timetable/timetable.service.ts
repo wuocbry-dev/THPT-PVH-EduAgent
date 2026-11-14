@@ -33,7 +33,7 @@ import type {
   VersionsQuery,
 } from './dto/timetable.dto.js';
 import { frameSchema, parseFrame, type FrameInput } from './frame.js';
-import { supersededIds, vnToday } from './timetable-dates.js';
+import { isoDay, pickEffective, supersededIds, vnToday } from './timetable-dates.js';
 import { countGaps, evaluatePlacement, type PlacementContext, type PlacementResult } from './timetable-rules.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
@@ -51,7 +51,7 @@ const SLOT_INCLUDE = {
   teacher: { select: { fullName: true } },
   room: true,
 } satisfies Prisma.TimetableSlotInclude;
-type SlotRow = Prisma.TimetableSlotGetPayload<{ include: typeof SLOT_INCLUDE }>;
+export type SlotRow = Prisma.TimetableSlotGetPayload<{ include: typeof SLOT_INCLUDE }>;
 
 const dayText = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const vnDate = (iso: string) => iso.split('-').reverse().join('/');
@@ -60,8 +60,21 @@ const CONCURRENT = 'Vừa có người khác xếp trùng tiết này, hãy tả
 // Thời khoá biểu (bước 17): khung tiết, phiên bản, xếp tiết trên lưới, tiết cố định, tiết bận, công bố.
 // Xem: `timetable:read` (chỉ BGH, bước 28); xếp/công bố: `timetable:manage` (chỉ BGH). Trùng giáo viên/lớp/phòng bị CSDL chặn
 // bằng ràng buộc duy nhất; service kiểm tra trước để báo lý do dễ hiểu, và bắt lỗi ràng buộc khi hai người sửa cùng lúc.
+// Bước 40: bản đang hiệu lực của một ngày (bản đã công bố/lưu trữ có ngày hiệu lực lớn nhất ≤ ngày, trong học kỳ chứa ngày).
+export interface EffectiveVersion {
+  id: bigint;
+  name: string;
+  semesterId: bigint;
+  schoolYearId: bigint;
+  semesterStart: string;
+  semesterEnd: string;
+}
+
 @Injectable()
 export class TimetableService {
+  // Bước 40: việc cần làm sau khi công bố (dạy thay bị ảnh hưởng…), đăng ký từ service khác để tránh phụ thuộc vòng.
+  private readonly publishListeners: ((actor: AuthUser, versionId: bigint, effectiveDate: string) => Promise<void>)[] = [];
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
@@ -400,7 +413,76 @@ export class TimetableService {
         body: `Thời khoá biểu "${defang(version.name)}" đã được công bố, áp dụng từ ${vnDate(input.effectiveDate)}. Xem lịch dạy của bạn ở mục Thời khoá biểu.`,
       })),
     );
+    for (const listener of this.publishListeners) await listener(actor, version.id, input.effectiveDate);
     return toVersionDto(await this.versionOrThrow(versionId));
+  }
+
+  onPublished(listener: (actor: AuthUser, versionId: bigint, effectiveDate: string) => Promise<void>): void {
+    this.publishListeners.push(listener);
+  }
+
+  // Bước 40: bản đang hiệu lực của ngày `date` (YYYY-MM-DD); null nếu ngày không thuộc học kỳ nào hoặc chưa có bản công bố.
+  async effectiveOn(date: string): Promise<EffectiveVersion | null> {
+    const semester = await this.prisma.semester.findFirst({
+      where: { startDate: { lte: new Date(`${date}T00:00:00Z`) }, endDate: { gte: new Date(`${date}T00:00:00Z`) } },
+      orderBy: { schoolYearId: 'desc' },
+    });
+    if (!semester) return null;
+    const versions = await this.prisma.timetable.findMany({
+      where: { semesterId: semester.id, status: { in: ['PUBLISHED', 'ARCHIVED'] } },
+      select: { id: true, name: true, semesterId: true, status: true, effectiveDate: true },
+    });
+    const picked = pickEffective(
+      versions.map((v) => ({ id: v.id.toString(), semesterId: v.semesterId.toString(), status: v.status, effectiveDate: dayText(v.effectiveDate), name: v.name })),
+      date,
+    );
+    if (!picked) return null;
+    return {
+      id: BigInt(picked.id),
+      name: picked.name,
+      semesterId: semester.id,
+      schoolYearId: semester.schoolYearId,
+      semesterStart: dayText(semester.startDate)!,
+      semesterEnd: dayText(semester.endDate)!,
+    };
+  }
+
+  // Các tiết của bản đang hiệu lực ngày `date` (đúng thứ trong tuần), lọc theo lớp/giáo viên nếu có.
+  async slotsOn(date: string, where: { classId?: bigint; teacherId?: bigint; period?: number } = {}) {
+    const version = await this.effectiveOn(date);
+    if (!version) return { version: null, slots: [] as SlotRow[] };
+    const slots = await this.prisma.timetableSlot.findMany({
+      where: { timetableId: version.id, day: isoDay(date), ...where },
+      include: SLOT_INCLUDE,
+      orderBy: [{ period: 'asc' }],
+    });
+    return { version, slots };
+  }
+
+  // ───────────── Bước 40: khoá ô ─────────────
+
+  // Khoá/bỏ khoá một ô của bản nháp: gợi ý xếp lịch từ bản này giữ nguyên các ô khoá.
+  async setLocked(actor: AuthUser, slotId: string, locked: boolean, ip?: string): Promise<TimetableSlotDto> {
+    assertPermission(actor, 'timetable:manage');
+    const slot = await this.slotOrThrow(slotId);
+    const version = await this.draftOrThrow(slot.timetableId.toString());
+    const row = await this.prisma.timetableSlot.update({ where: { id: slot.id }, data: { locked }, include: SLOT_INCLUDE });
+    await this.record(actor, locked ? 'timetable.lock' : 'timetable.unlock', 'timetable', version.id, ip, {
+      class: slot.class.name,
+      subject: slot.assignment.subject.code,
+      day: slot.day,
+      period: slot.period,
+    });
+    return toSlotDto(row);
+  }
+
+  // "Khoá tất cả ô hiện có" / "Bỏ khoá tất cả" của một bản nháp.
+  async lockAll(actor: AuthUser, versionId: string, locked: boolean, ip?: string): Promise<{ count: number }> {
+    assertPermission(actor, 'timetable:manage');
+    const version = await this.draftOrThrow(versionId);
+    const { count } = await this.prisma.timetableSlot.updateMany({ where: { timetableId: version.id }, data: { locked } });
+    await this.record(actor, locked ? 'timetable.lock_all' : 'timetable.unlock_all', 'timetable', version.id, ip, { count });
+    return { count };
   }
 
   // Chuyển ARCHIVED các bản đã công bố bị bản mới hơn thay thế khi bản mới đã bắt đầu có hiệu lực. Chạy lúc truy vấn/công bố (idempotent).
@@ -511,7 +593,7 @@ export class TimetableService {
     return v;
   }
 
-  private async draftOrThrow(id: string): Promise<VersionRow> {
+  async draftOrThrow(id: string): Promise<VersionRow> {
     const v = await this.versionOrThrow(id);
     if (v.status !== 'DRAFT') throw new ConflictException('Chỉ sửa được bản nháp: hãy tạo bản nháp mới từ bản đã công bố rồi công bố lại');
     await assertYearOpen(this.prisma, v.semester.schoolYearId);
@@ -540,7 +622,7 @@ export class TimetableService {
     return room.id;
   }
 
-  private applicableAssignments(db: Db, version: VersionRow) {
+  applicableAssignments(db: Db, version: { semesterId: bigint; semester: { schoolYearId: bigint } }) {
     return db.teachingAssignment.findMany({
       where: {
         schoolYearId: version.semester.schoolYearId,
@@ -677,6 +759,7 @@ export function toSlotDto(s: SlotRow): TimetableSlotDto {
     teacherName: s.teacher.fullName,
     roomId: s.roomId?.toString() ?? null,
     roomName: s.room?.name ?? null,
+    locked: s.locked,
   };
 }
 
