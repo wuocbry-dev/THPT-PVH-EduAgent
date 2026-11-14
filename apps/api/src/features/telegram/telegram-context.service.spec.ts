@@ -37,7 +37,7 @@ describe('TelegramContextService', () => {
     await s.addAttachments('a', [att('1')]);
     await s.recordTurn('b', 'hi', 'chào');
     await s.clear('a');
-    expect(await s.get('a')).toEqual({ history: [], attachments: [] });
+    expect(await s.get('a')).toEqual({ history: [], attachments: [], documents: [] });
     expect((await s.get('b')).history).toHaveLength(2);
   });
 

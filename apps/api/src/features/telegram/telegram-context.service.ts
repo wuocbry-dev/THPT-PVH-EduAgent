@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { AgentAttachment } from '@pvh/shared';
+import { AGENT_DOCUMENTS_PER_CHAT, type AgentAttachment, type AgentDocument } from '@pvh/shared';
 import { RedisService } from '../../infrastructure/queue/redis.service.js';
 
 // Ngữ cảnh ngắn của một cuộc soạn bài trong một chat riêng: vài lượt hội thoại gần nhất và các tệp đã gửi mà chưa gắn
@@ -18,9 +18,11 @@ export interface ChatTurn {
 export interface ChatContext {
   history: ChatTurn[];
   attachments: AgentAttachment[];
+  // Bước 39: tài liệu gửi cho trợ lý (kho riêng tư), giữ các tệp gần nhất, tối đa AGENT_DOCUMENTS_PER_CHAT.
+  documents: AgentDocument[];
 }
 
-const empty = (): ChatContext => ({ history: [], attachments: [] });
+const empty = (): ChatContext => ({ history: [], attachments: [], documents: [] });
 
 @Injectable()
 export class TelegramContextService {
@@ -71,6 +73,12 @@ export class TelegramContextService {
   addAttachments(chatId: string, items: AgentAttachment[]): Promise<ChatContext> {
     return this.update(chatId, (ctx) => {
       ctx.attachments = [...ctx.attachments, ...items].slice(-ATTACHMENTS_MAX);
+    });
+  }
+
+  addDocuments(chatId: string, items: AgentDocument[]): Promise<ChatContext> {
+    return this.update(chatId, (ctx) => {
+      ctx.documents = [...ctx.documents, ...items].slice(-AGENT_DOCUMENTS_PER_CHAT);
     });
   }
 

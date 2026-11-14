@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AgentActionsModule } from '../agent-actions/agent-actions.module.js';
 import { AgentModule } from '../agent/agent.module.js';
+import { DocumentsModule } from '../documents/documents.module.js';
 import { SystemModule } from '../system/system.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { PostsModule } from '../posts/posts.module.js';
@@ -25,7 +26,7 @@ import { TelegramController } from './telegram.controller.js';
 // - telegram-notifier.service.ts  gửi bảng notifications cho người đã liên kết rồi đặt sent_at
 // - telegram.controller.ts        webhook @Public() (header secret) và API liên kết cho CMS
 @Module({
-  imports: [UsersModule, SystemModule, TasksModule, AgentModule, AgentActionsModule, MediaModule, PostsModule, SettingsModule],
+  imports: [UsersModule, SystemModule, TasksModule, AgentModule, AgentActionsModule, MediaModule, PostsModule, SettingsModule, DocumentsModule],
   controllers: [TelegramController],
   providers: [
     TelegramBotService,

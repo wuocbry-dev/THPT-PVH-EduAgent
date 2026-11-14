@@ -11,6 +11,7 @@ import {
   TELEGRAM_MAX_FILE_BYTES,
   type AgentActionDto,
   type AgentAttachment,
+  type AgentDocument,
   type MediaDto,
 } from '@pvh/shared';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
@@ -20,7 +21,9 @@ import type { Env } from '../../config/env.validation.js';
 import { AgentActionsService } from '../agent-actions/agent-actions.service.js';
 import { AgentService } from '../agent/agent.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { DocumentsService } from '../documents/documents.service.js';
 import { MediaService } from '../media/media.service.js';
+import { detectMediaType } from '../../infrastructure/storage/media-types.js';
 import { SystemService } from '../system/system.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { splitMessage } from './split-message.js';
@@ -34,6 +37,7 @@ import { SettingsService } from '../settings/settings.service.js';
 const PASSWORD_CHANGE_TELEGRAM =
   'Tài khoản của bạn vừa được quản trị đặt lại mật khẩu. Hãy đăng nhập website và đổi mật khẩu trước, sau đó quay lại dùng bot.';
 import { TelegramReviewService } from './telegram-review.service.js';
+import { planCardText, planKeyboard, planResultText } from './telegram-plan.js';
 
 // Mỗi chat tối đa 20 tin / phút; tin vượt hạn mức bị bỏ qua (chỉ cảnh báo một lần).
 const MESSAGE_LIMIT = 20;
@@ -57,8 +61,9 @@ const HELP = [
   '/help – xem lại hướng dẫn',
   '',
   'Hoặc nhắn tự do cho trợ lý AI, ví dụ: "Có bài nào chờ duyệt không?"',
-  `Soạn bài: gửi ảnh/video (chú thích ảnh sẽ thành chú thích trong bài), tệp PDF/Word/Excel/PowerPoint để đính kèm (tối đa ${TELEGRAM_MAX_FILE_BYTES / 1024 / 1024} MB mỗi file), link YouTube, kèm nội dung, ví dụ "Viết bài về lễ khai giảng, kèm các ảnh này". Sửa bằng lời: "thêm bảng điểm vào bài vừa rồi", "đổi ảnh đại diện". Muốn đăng thì nhắn "đăng bài này"; trợ lý sẽ hỏi xác nhận trước khi đăng.`,
-  'Tài liệu nội bộ không đính vào tin tức (tệp đính kèm là công khai): hãy dùng Thư viện số trên web.',
+  `Soạn bài: gửi ảnh/video (chú thích ảnh sẽ thành chú thích trong bài), link YouTube, kèm nội dung, ví dụ "Viết bài về lễ khai giảng, kèm các ảnh này". Sửa bằng lời: "thêm bảng điểm vào bài vừa rồi", "đổi ảnh đại diện". Muốn đăng thì nhắn "đăng bài này"; trợ lý sẽ hỏi xác nhận trước khi đăng.`,
+  `Tài liệu PDF/Word/Excel/PowerPoint (tối đa ${TELEGRAM_MAX_FILE_BYTES / 1024 / 1024} MB) được lưu RIÊNG TƯ: nhắn "viết bài tin từ tài liệu này" để trợ lý đọc và soạn bài nháp; muốn đính tệp vào bài thì nói "đính kèm vào bài" (tệp đính kèm là công khai).`,
+  'Việc gồm nhiều bước (ví dụ "tuần sau họp phụ huynh khối 10, lo giúp tôi"): trợ lý lập kế hoạch để bạn xác nhận một lần.',
 ].join('\n');
 
 const LINK_GUIDE = [
@@ -104,6 +109,8 @@ function actionResultText(action: AgentActionDto, what: 'confirm' | 'cancel', we
       return `❌ Đã huỷ: ${action.description}`;
     case 'EXPIRED':
       return `⌛ Yêu cầu đã hết hạn, chưa thực hiện: ${action.description}`;
+    case 'RUNNING':
+      return `⏳ Kế hoạch đang chạy, không thực hiện lại: ${action.description}`;
     default:
       return what === 'confirm'
         ? `Yêu cầu này đã được xử lý trước đó (${action.status}), không thực hiện lại.`
@@ -121,11 +128,14 @@ const errorText = (err: unknown) =>
       ? 'Trợ lý AI chưa sẵn sàng (chưa cấu hình khóa API). Vui lòng báo quản trị viên.'
       : 'Có lỗi khi xử lý yêu cầu, vui lòng thử lại sau.';
 
-// Kết quả lưu một tệp: tệp mô tả cho agent và chú thích đi kèm (nếu có).
+// Kết quả lưu một tệp: ảnh/video thành media (attachment) hoặc tài liệu vào kho riêng tư (document), và chú thích đi kèm.
 interface SavedFile {
   caption: string;
-  attachment: AgentAttachment;
+  attachment?: AgentAttachment;
+  document?: AgentDocument;
 }
+
+const DOCUMENT_SAVED = 'Tệp đã lưu riêng tư. Muốn đính kèm vào bài thì nói ‘đính kèm vào bài’.';
 
 // A01–A04 – bot Telegram (grammY). Chỉ chat riêng đã liên kết mới được ra lệnh; người lạ chỉ nhận hướng dẫn.
 // Chế độ theo TELEGRAM_MODE: polling (dev), webhook (production, nhận qua TelegramController), off.
@@ -140,6 +150,7 @@ export interface TelegramButton {
 export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(TelegramBotService.name);
   private opsCheckHandler?: (user: AuthUser, alertId: string) => Promise<string>;
+  private taskRemindHandler?: (user: AuthUser, taskId: string) => Promise<string>;
   readonly bot?: Bot;
   readonly mode: Env['TELEGRAM_MODE'];
   private initPromise?: Promise<void>;
@@ -164,6 +175,7 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
     private readonly files: TelegramFileService,
     private readonly review: TelegramReviewService,
     private readonly settings: SettingsService,
+    private readonly documents: DocumentsService,
   ) {
     this.mode = config.get('TELEGRAM_MODE', { infer: true });
     const token = config.get('TELEGRAM_BOT_TOKEN', { infer: true });
@@ -265,6 +277,12 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
     this.opsCheckHandler = handler;
   }
 
+  // Bước 39: nút "Nhắc người chưa xong" trong bản tin việc hằng tuần (td:r:<taskId>). Bản tin đăng ký cách xử lý;
+  // handler đi qua TasksService.remind (kiểm task:assign, tối đa 1 lần/ngày/việc).
+  setTaskRemindHandler(handler: (user: AuthUser, taskId: string) => Promise<string>): void {
+    this.taskRemindHandler = handler;
+  }
+
   // Gửi tin văn bản thuần, tự chia nếu dài quá 4096 ký tự.
   async sendText(chatId: string | number, text: string): Promise<void> {
     if (!this.bot) return;
@@ -343,6 +361,9 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
     );
     // Bước 38: nút dưới chẩn đoán cảnh báo cho quản trị. callback_data: op:h:<alertId>.
     bot.callbackQuery(/^op:h:(\d{1,18})$/, (ctx) => this.onOpsCheck(ctx, ctx.match[1]));
+    // Bước 39: bỏ chọn/chọn lại một bước của kế hoạch (pl:t:<id>:<bước>), nhắc việc từ bản tin tuần (td:r:<taskId>).
+    bot.callbackQuery(/^pl:t:(\d{1,18}):(\d{1,2})$/, (ctx) => this.onPlanToggle(ctx, ctx.match[1], Number(ctx.match[2])));
+    bot.callbackQuery(/^td:r:(\d{1,18})$/, (ctx) => this.onTaskRemind(ctx, ctx.match[1]));
     bot.on('callback_query:data', (ctx) => ctx.answerCallbackQuery().catch(() => undefined));
 
     bot.command('start', async (ctx) => {
@@ -538,22 +559,27 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
       : await processOne().then((item) => (item ? [item] : []));
     if (items === null || items.length === 0) return; // tin khác trong album sẽ lo, hoặc không có file nào hợp lệ
 
-    const attachments = items.map((i) => i.attachment);
-    await this.context.addAttachments(chatId, attachments);
+    const attachments = items.flatMap((i) => (i.attachment ? [i.attachment] : []));
+    const documents = items.flatMap((i) => (i.document ? [i.document] : []));
+    if (attachments.length) await this.context.addAttachments(chatId, attachments);
+    if (documents.length) await this.context.addDocuments(chatId, documents);
     const text = items.map((i) => i.caption).find(Boolean);
     if (text) return this.chatWithAgent(ctx, user, text);
+    if (documents.length && !attachments.length) {
+      return this.reply(ctx, `${DOCUMENT_SAVED}\nMuốn trợ lý soạn bài nháp từ tài liệu thì nhắn "viết bài tin từ tài liệu này".`);
+    }
 
     const count = (kind: AgentAttachment['kind']) => attachments.filter((a) => a.kind === kind).length;
     const what = [
       count('IMAGE') ? `${count('IMAGE')} ảnh` : '',
       count('VIDEO') ? `${count('VIDEO')} video` : '',
-      count('DOCUMENT') ? `${count('DOCUMENT')} tệp đính kèm` : '',
+      documents.length ? `${documents.length} tài liệu` : '',
     ]
       .filter(Boolean)
       .join(', ');
     await this.reply(
       ctx,
-      `Đã nhận ${what}. Hãy nhắn nội dung bạn muốn, ví dụ: "Viết bài về ... kèm các ảnh này" (gửi /huy để bỏ).`,
+      `Đã nhận ${what}. Hãy nhắn nội dung bạn muốn, ví dụ: "Viết bài về ... kèm các ảnh này" (gửi /huy để bỏ).${documents.length ? `\n${DOCUMENT_SAVED}` : ''}`,
     );
   }
 
@@ -595,12 +621,24 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
       return refuse('Bạn đã gửi quá nhiều tệp trong hôm nay (tối đa 500 MB), vui lòng thử lại vào ngày mai.', 'quota_day', { size });
     }
 
-    let saved: MediaDto;
+    let saved: MediaDto | AgentDocument;
     try {
       const buffer = await this.files.download(ctx.api, file.fileId);
-      saved = await this.media.createFromBuffer(user, buffer, { channel: 'telegram' });
+      // Bước 39: tài liệu (PDF/DOCX/XLSX/PPTX, nhận dạng theo nội dung) vào KHO RIÊNG TƯ; ảnh/video vẫn thành media.
+      saved = detectMediaType(buffer)?.kind === 'DOCUMENT'
+        ? await this.documents.saveFromChat(user, buffer, file.name, caption || undefined)
+        : await this.media.createFromBuffer(user, buffer, { channel: 'telegram' });
     } catch (err) {
       return refuse(errorText(err), 'save_failed');
+    }
+    if ('fileId' in saved) {
+      const doc = saved;
+      await Promise.all([
+        this.limiter.increment('bytes-hour', user.id, 3600, doc.size),
+        this.limiter.increment('bytes-day', user.id, 86400, doc.size),
+      ]);
+      await this.fileAudit(user, true, { privateFileId: doc.fileId, kind: 'SOURCE', size: doc.size, chatId });
+      return { caption, document: doc };
     }
     await Promise.all([
       this.limiter.increment('bytes-hour', user.id, 3600, saved.size),
@@ -627,7 +665,7 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
     try {
       const chat = await this.context.get(chatId);
       const res = await this.agent.chat(
-        { user, channel: 'telegram', attachments: chat.attachments, history: chat.history },
+        { user, channel: 'telegram', attachments: chat.attachments, documents: chat.documents, history: chat.history },
         text || NO_CAPTION_TEXT,
       );
       await this.context.recordTurn(chatId, text, res.reply, res.usedMediaIds);
@@ -649,6 +687,10 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
 
   // Tin hỏi xác nhận kèm hai nút inline cho một hành động nhạy cảm đang chờ.
   private async sendActionPrompt(chatId: string | number, action: AgentActionDto): Promise<void> {
+    if (action.steps) {
+      await this.bot!.api.sendMessage(chatId, planCardText(action), { reply_markup: planKeyboard(action), link_preview_options: { is_disabled: true } });
+      return;
+    }
     const keyboard = new InlineKeyboard()
       .text('✅ Xác nhận', `aa:c:${action.id}`)
       .text('❌ Huỷ', `aa:x:${action.id}`);
@@ -657,6 +699,39 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
       `⚠️ Cần xác nhận:\n${action.description}\n\nYêu cầu hết hạn sau 10 phút.`,
       { reply_markup: keyboard },
     );
+  }
+
+  private async onPlanToggle(ctx: Context, id: string, position: number): Promise<void> {
+    const chatId = String(ctx.callbackQuery!.from.id);
+    const user = await this.links.findUserByChat(chatId);
+    if (!user) {
+      await ctx.answerCallbackQuery({ text: 'Chat này chưa liên kết tài khoản.', show_alert: true }).catch(() => undefined);
+      return;
+    }
+    try {
+      const action = await this.actions.toggleStep(user, id, position, 'telegram');
+      await ctx.answerCallbackQuery().catch(() => undefined);
+      await ctx.editMessageText(planCardText(action), { reply_markup: planKeyboard(action), link_preview_options: { is_disabled: true } }).catch(() => undefined);
+    } catch (err) {
+      await ctx.answerCallbackQuery({ text: errorText(err), show_alert: true }).catch(() => undefined);
+    }
+  }
+
+  private async onTaskRemind(ctx: Context, taskId: string): Promise<void> {
+    const chatId = String(ctx.callbackQuery!.from.id);
+    const user = await this.links.findUserByChat(chatId);
+    if (!user || !this.taskRemindHandler) {
+      await ctx.answerCallbackQuery({ text: 'Chat này chưa liên kết tài khoản.', show_alert: true }).catch(() => undefined);
+      return;
+    }
+    await ctx.answerCallbackQuery().catch(() => undefined);
+    let line: string;
+    try {
+      line = await this.taskRemindHandler(user, taskId);
+    } catch (err) {
+      line = errorText(err);
+    }
+    await this.sendText(chatId, line);
   }
 
   private async onOpsCheck(ctx: Context, alertId: string): Promise<void> {
@@ -690,7 +765,10 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
     let line: string;
     try {
       const action = what === 'confirm' ? await this.actions.confirm(user, id, 'telegram') : await this.actions.cancel(user, id, 'telegram');
-      line = actionResultText(action, what, this.config.get('WEB_ORIGIN', { infer: true }).replace(/\/+$/, ''));
+      line =
+        action.steps && (action.status === 'DONE' || action.status === 'FAILED' || action.status === 'RUNNING')
+          ? planResultText(action)
+          : actionResultText(action, what, this.config.get('WEB_ORIGIN', { infer: true }).replace(/\/+$/, ''));
     } catch (err) {
       line = errorText(err);
     }
