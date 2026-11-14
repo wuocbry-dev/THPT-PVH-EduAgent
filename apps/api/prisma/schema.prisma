@@ -1578,6 +1578,11 @@ model Quiz {
   libraryItemId    BigInt?         @map("library_item_id")
   createdBy        BigInt          @map("created_by")
   publishedAt      DateTime?       @map("published_at") @db.Timestamptz
+  // Bước 37: giờ mở/đóng (tuỳ chọn). Trước giờ mở học sinh không thấy bài; sau giờ đóng không bắt đầu được, lần làm dở
+  // tự nộp theo hạn đã chốt lúc bắt đầu. notified_at: đã báo học sinh có bài mới (không gửi lặp).
+  opensAt          DateTime?       @map("opens_at") @db.Timestamptz
+  closesAt         DateTime?       @map("closes_at") @db.Timestamptz
+  notifiedAt       DateTime?       @map("notified_at") @db.Timestamptz
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz
 
