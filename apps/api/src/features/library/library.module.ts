@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MediaModule } from '../media/media.module.js';
+import { LibraryIndexService } from './library-index.service.js';
 import { LibraryItemsService } from './library-items.service.js';
 import { LibraryAgentTools } from './library.agent-tools.js';
 import { LibraryController, PublicLibraryController } from './library.controller.js';
@@ -9,7 +10,7 @@ import { LibraryService } from './library.service.js';
 @Module({
   imports: [MediaModule],
   controllers: [PublicLibraryController, LibraryController],
-  providers: [LibraryService, LibraryItemsService, LibraryAgentTools],
-  exports: [LibraryService, LibraryAgentTools],
+  providers: [LibraryService, LibraryItemsService, LibraryIndexService, LibraryAgentTools],
+  exports: [LibraryService, LibraryIndexService, LibraryAgentTools],
 })
 export class LibraryModule {}

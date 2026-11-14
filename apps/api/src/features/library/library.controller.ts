@@ -27,6 +27,7 @@ import {
   type UpdateItemInput,
   type UploadInput,
 } from './dto/library.dto.js';
+import { LibraryIndexService } from './library-index.service.js';
 import { LibraryItemsService } from './library-items.service.js';
 import { LibraryService } from './library.service.js';
 
@@ -58,6 +59,7 @@ export class LibraryController {
   constructor(
     private readonly library: LibraryService,
     private readonly items: LibraryItemsService,
+    private readonly index: LibraryIndexService,
   ) {}
 
   // ── Người đọc (đã đăng nhập, theo đối tượng xem) ──
@@ -174,6 +176,13 @@ export class LibraryController {
   @HttpCode(200)
   submit(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
     return this.items.submit(user, id, req.ip);
+  }
+
+  // Bước 41: lập chỉ mục chữ lại cho Trợ lý học tập (library:manage).
+  @Post('items/:id/reindex')
+  @HttpCode(200)
+  reindex(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    return this.index.reindex(user, id, req.ip);
   }
 
   @Post('items/:id/review')

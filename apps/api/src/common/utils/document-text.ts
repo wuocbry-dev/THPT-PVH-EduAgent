@@ -61,6 +61,18 @@ export async function readDocumentText(buffer: Buffer, mimeType: string, options
 
 export const canReadText = (mimeType: string): boolean => mimeType === PDF || mimeType === DOCX;
 
+// Bước 41: chữ của TỪNG TRANG một tệp PDF (lập chỉ mục Thư viện số cho Trợ lý học tập). Cùng worker có hạn thời gian và giới
+// hạn bộ nhớ như readDocumentText, giới hạn lớn hơn vì sách giáo khoa dài; chạy trong hàng đợi, không trên luồng xử lý request.
+export async function readPdfPages(
+  buffer: Buffer,
+  options: { timeoutMs: number; maxPages: number; maxChars: number; memoryMb?: number },
+): Promise<{ total: number; pages: string[] }> {
+  const pdf = await pdfText(buffer, options.timeoutMs, options.maxPages, options.maxChars, options.memoryMb);
+  const pages = pdf.pages.map(cleanText);
+  if (pages.join('').replace(/\s/g, '').length < MIN_TEXT_CHARS) throw new DocumentTextError('scanned');
+  return { total: pdf.total, pages };
+}
+
 function finish(raw: string, pages: number | null, pagesRead: number | null, maxChars: number, pageCut = false): DocumentText {
   const clean = cleanText(raw);
   if (clean.replace(/\s/g, '').length < MIN_TEXT_CHARS) throw new DocumentTextError('scanned');
@@ -150,7 +162,7 @@ const { parentPort, workerData } = require('node:worker_threads');
 let unpdfUrl: string | undefined;
 const unpdfLocation = () => (unpdfUrl ??= pathToFileURL(createRequire(import.meta.url).resolve('unpdf')).href);
 
-function pdfText(buffer: Buffer, timeoutMs: number, maxPages: number, maxChars: number): Promise<{ total: number; pages: string[] }> {
+function pdfText(buffer: Buffer, timeoutMs: number, maxPages: number, maxChars: number, memoryMb = 256): Promise<{ total: number; pages: string[] }> {
   return new Promise((resolve, reject) => {
     const data = new Uint8Array(buffer).buffer;
     const worker = new Worker(PDF_WORKER, {
@@ -158,7 +170,7 @@ function pdfText(buffer: Buffer, timeoutMs: number, maxPages: number, maxChars: 
       workerData: { lib: unpdfLocation(), data, maxPages, maxChars },
       transferList: [data],
       // Tệp PDF độc (ảnh khổng lồ, vòng lặp) không được ăn hết bộ nhớ của API.
-      resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 64 },
+      resourceLimits: { maxOldGenerationSizeMb: memoryMb, maxYoungGenerationSizeMb: 64 },
       stdout: true,
       stderr: true,
     });

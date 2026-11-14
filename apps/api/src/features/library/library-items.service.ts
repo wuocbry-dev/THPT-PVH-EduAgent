@@ -46,6 +46,7 @@ import type {
   UpdateItemInput,
   UploadInput,
 } from './dto/library.dto.js';
+import { LibraryIndexService } from './library-index.service.js';
 import { ITEM_INCLUDE, toItem, type ItemRow } from './library-mappers.js';
 
 // Trạng thái mà người gửi còn tự sửa/xoá/tải file được (đang chờ duyệt hay đã đăng thì chỉ người quản lý sửa).
@@ -66,6 +67,7 @@ export class LibraryItemsService {
     private readonly revalidate: RevalidateService,
     private readonly files: PrivateStorageService,
     private readonly media: MediaService,
+    private readonly index: LibraryIndexService,
   ) {}
 
   async formOptions(user: AuthUser): Promise<LibraryFormOptionsDto> {
@@ -235,6 +237,8 @@ export class LibraryItemsService {
       data: { fileKey: key, fileMime: detected.mime, fileSize: head.size, pendingKey: null, pendingMime: null, pendingSize: null },
     });
     if (count === 1 && row.fileKey) await this.files.delete(row.fileKey).catch(() => undefined);
+    // Bước 41: thay tệp của tài liệu đang đăng → lập chỉ mục lại (đoạn cũ giữ tới khi bản mới xong).
+    if (count === 1 && row.status === 'PUBLISHED') await this.index.schedule(row.id);
     const updated = await this.prisma.libraryItem.findUniqueOrThrow({ where: { id: row.id }, include: ITEM_INCLUDE });
     if (count === 1) await this.record(user, 'library.file_upload', updated, ip, { mimeType: detected.mime, size: head.size });
     return toItem(updated);
@@ -274,6 +278,12 @@ export class LibraryItemsService {
     }
     await this.record(user, `library.${input.action}`, updated, ip, input.reason ? { reason: input.reason } : {});
     if (input.action !== 'reject') await this.revalidate.revalidate('library');
+    // Bước 41: đăng (hoặc hiện lại tài liệu chưa có chỉ mục) → lập chỉ mục chữ cho Trợ lý học tập. Ngừng đăng thì không cần:
+    // tìm kiếm luôn lọc theo trạng thái/đối tượng trước.
+    if (input.action === 'approve' || (input.action === 'restore' && updated.indexStatus !== 'READY')) {
+      await this.index.schedule(updated.id);
+      updated = await this.prisma.libraryItem.findUniqueOrThrow({ where: { id: updated.id }, include: ITEM_INCLUDE });
+    }
     if ((input.action === 'approve' || input.action === 'reject') && row.submittedBy.toString() !== user.id) {
       await this.prisma.notification.create({
         data: {

@@ -84,6 +84,17 @@ export interface LibraryCardDto {
   publishedAt: string | null;
 }
 
+// Bước 41: chỉ mục chữ cho Trợ lý học tập (chỉ PDF).
+export const LIBRARY_INDEX_STATUSES = ['NONE', 'PENDING', 'READY', 'SCANNED', 'FAILED'] as const;
+export type LibraryIndexStatus = (typeof LIBRARY_INDEX_STATUSES)[number];
+export const LIBRARY_INDEX_STATUS_NAMES: Record<LibraryIndexStatus, string> = {
+  NONE: 'Chưa lập chỉ mục',
+  PENDING: 'Đang lập chỉ mục',
+  READY: 'Trợ lý đọc được',
+  SCANNED: 'Bản scan – trợ lý không đọc được chữ',
+  FAILED: 'Lỗi khi đọc tệp',
+};
+
 export interface LibraryItemDto extends LibraryCardDto {
   categoryId: string;
   categorySlug: string;
@@ -102,6 +113,8 @@ export interface LibraryItemDto extends LibraryCardDto {
   fileMime: string | null;
   fileSize: number | null;
   rejectReason: string | null;
+  indexStatus: LibraryIndexStatus;
+  indexPages: number | null;
   submittedById: string;
   submittedByName: string;
   reviewedByName: string | null;

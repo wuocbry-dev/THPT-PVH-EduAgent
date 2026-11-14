@@ -52,6 +52,8 @@ export function toItem(row: ItemRow): LibraryItemDto {
     fileMime: row.fileMime,
     fileSize: row.fileSize,
     rejectReason: row.rejectReason,
+    indexStatus: row.indexStatus,
+    indexPages: row.indexPages,
     submittedById: row.submittedBy.toString(),
     submittedByName: row.submitter.fullName,
     reviewedByName: row.reviewer?.fullName ?? null,

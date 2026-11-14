@@ -1706,6 +1706,33 @@ enum LibraryAudience {
   TEACHERS_ONLY
 }
 
+enum LibraryIndexStatus {
+  NONE
+  PENDING
+  READY
+  SCANNED
+  FAILED
+}
+
+// Bước 41 – đoạn chữ của tài liệu PDF (chia theo trang, gối đầu `overlap_chars` ký tự lặp từ đoạn trước) cho Trợ lý học tập
+// và nháp câu hỏi trắc nghiệm. Tìm không dấu bằng `search_text` (normalizeSearch) + index pg_trgm; không dùng embedding.
+model LibraryItemChunk {
+  id            BigInt  @id @default(autoincrement())
+  libraryItemId BigInt  @map("library_item_id")
+  seq           Int
+  page          Int?
+  overlapChars  Int     @default(0) @map("overlap_chars")
+  text          String
+  searchText    String  @map("search_text")
+
+  item LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+
+  @@unique([libraryItemId, seq])
+  @@index([libraryItemId, page])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "library_item_chunks_search_text_trgm_idx")
+  @@map("library_item_chunks")
+}
+
 enum LibrarySource {
   SELF_AUTHORED
   TEACHER_CONTRIBUTED
@@ -1764,10 +1791,16 @@ model LibraryItem {
   // Chuỗi bỏ dấu (tiêu đề, tác giả, NXB, mô tả) để tìm không dấu; index pg_trgm trong migration.
   searchText    String          @default("") @map("search_text")
   viewCount     Int             @default(0) @map("view_count")
+  // Bước 41: chỉ mục chữ cho Trợ lý học tập (chỉ PDF). Tìm kiếm luôn lọc đối tượng/trạng thái bằng publishedWhere trước,
+  // nên ngừng đăng hay đổi đối tượng không cần lập chỉ mục lại.
+  indexStatus   LibraryIndexStatus @default(NONE) @map("index_status")
+  indexedAt     DateTime?       @map("indexed_at") @db.Timestamptz
+  indexPages    Int?            @map("index_pages")
   createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz
 
   category  LibraryCategory          @relation(fields: [categoryId], references: [id])
+  chunks    LibraryItemChunk[]
   subject   Subject?                 @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   submitter User                     @relation("LibraryItemSubmitter", fields: [submittedBy], references: [id])
   reviewer  User?                    @relation("LibraryItemReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
