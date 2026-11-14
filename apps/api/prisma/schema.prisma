@@ -111,6 +111,7 @@ model User {
 
   announcements     Announcement[]     @relation("AnnouncementCreator")
   announcementReads AnnouncementRead[]
+  announcementEdits AnnouncementRevision[]
 
   submittedLibraryItems LibraryItem[]            @relation("LibraryItemSubmitter")
   reviewedLibraryItems  LibraryItem[]            @relation("LibraryItemReviewer")
@@ -502,8 +503,9 @@ model PrivateFile {
   status    PrivateFileStatus @default(PENDING)
   createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
 
-  owner           User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  submissionFiles TaskSubmissionFile[]
+  owner             User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  submissionFiles   TaskSubmissionFile[]
+  announcementFiles AnnouncementAttachment[]
 
   @@index([ownerId, status])
   @@index([status, createdAt])
@@ -560,11 +562,20 @@ model Announcement {
   expiresAt  DateTime? @map("expires_at") @db.Timestamptz
   createdBy  BigInt    @map("created_by")
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  // Bước 37: hẹn giờ gửi. Người nhận chỉ thấy khi publish_at <= hiện tại và chưa huỷ hẹn (tính lúc truy vấn nên luôn đúng giờ);
+  // published_at do bộ lập lịch ghi khi "kích hoạt" (hoặc ngay lúc gửi nếu không hẹn). edited_at: lần sửa gần nhất sau khi gửi.
+  publishAt   DateTime  @default(now()) @map("publish_at") @db.Timestamptz
+  publishedAt DateTime? @map("published_at") @db.Timestamptz
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz
+  editedAt    DateTime? @map("edited_at") @db.Timestamptz
 
-  class   SchoolClass?       @relation(fields: [classId], references: [id], onDelete: Cascade)
-  creator User               @relation("AnnouncementCreator", fields: [createdBy], references: [id])
-  reads   AnnouncementRead[]
+  class       SchoolClass?             @relation(fields: [classId], references: [id], onDelete: Cascade)
+  creator     User                     @relation("AnnouncementCreator", fields: [createdBy], references: [id])
+  reads       AnnouncementRead[]
+  revisions   AnnouncementRevision[]
+  attachments AnnouncementAttachment[]
 
+  @@index([publishAt])
   @@index([audience, createdAt])
   @@index([classId])
   @@map("announcements")
@@ -581,6 +592,36 @@ model AnnouncementRead {
   @@id([announcementId, userId])
   @@index([userId])
   @@map("announcement_reads")
+}
+
+// Bước 37: lịch sử sửa thông báo, CHỈ THÊM (trigger chặn UPDATE). Mỗi dòng là nội dung TRƯỚC lần sửa đó.
+model AnnouncementRevision {
+  id             BigInt   @id @default(autoincrement())
+  announcementId BigInt   @map("announcement_id")
+  title          String   @db.VarChar(200)
+  content        String
+  editedBy       BigInt   @map("edited_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  editor       User         @relation(fields: [editedBy], references: [id])
+
+  @@index([announcementId, createdAt])
+  @@map("announcement_revisions")
+}
+
+// Bước 37: tệp/ảnh của thông báo, ở kho riêng tư (thông báo là nội bộ). Đọc qua URL ký sẵn sau khi kiểm người xem.
+model AnnouncementAttachment {
+  announcementId BigInt @map("announcement_id")
+  fileId         BigInt @map("file_id")
+  position       Int    @default(0)
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  file         PrivateFile  @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@id([announcementId, fileId])
+  @@unique([fileId])
+  @@map("announcement_attachments")
 }
 
 enum AgentActionStatus {
