@@ -12,6 +12,8 @@ import { SchedulerService } from './../src/features/scheduler/scheduler.service.
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import {
   AGENT_ACTION_QUEUE,
+  AGENT_QUEUE,
+  QUEUE_NAMES,
   MEDIA_QUEUE,
   MONITOR_QUEUE,
   SCHEDULER_MEDIA_CLEANUP,
@@ -393,6 +395,14 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
         },
       });
 
+      // Bước 38: báo cáo ngày gộp vào bản tin sáng; BGH/ADMIN tắt bản tin thì vẫn nhận báo cáo cũ.
+      for (const userId of [adminId, principalId]) {
+        await prisma.agentPreference.upsert({
+          where: { userId_kind: { userId, kind: 'BRIEF' } },
+          create: { userId, kind: 'BRIEF', enabled: false },
+          update: { enabled: false },
+        });
+      }
       const result = await reports.run(now);
       expect(result.title).toBe(title);
       expect(result.sent).toBe(result.recipients);
@@ -430,6 +440,13 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       const next = await reports.run(new Date('2031-03-07T00:00:00Z'));
       expect(next.title).toBe('Báo cáo ngày 07/03/2031');
       expect(next.sent).toBe(next.recipients);
+
+      // Bật lại bản tin sáng (theo mặc định của vai trò): không nhận báo cáo cũ nữa.
+      await prisma.agentPreference.deleteMany({ where: { userId: { in: [adminId, principalId] }, kind: 'BRIEF' } });
+      await reports.run(new Date('2031-03-08T00:00:00Z'));
+      for (const id of [adminId, principalId]) {
+        expect(await prisma.notification.count({ where: { userId: id, title: 'Báo cáo ngày 08/03/2031' } })).toBe(0);
+      }
 
       const log = await prisma.auditLog.findFirst({ where: { action: 'report.daily', channel: 'scheduler' }, orderBy: { id: 'desc' } });
       expect(log?.payload).toMatchObject({ ok: true });
@@ -469,14 +486,14 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       const principal = await loginAs(PRINCIPAL);
       const status = (await principal.get('/system/status').expect(200)).body;
       expect(status.queue.enabled).toBe(true);
-      expect(status.queue.queues.map((q: { name: string }) => q.name).sort()).toEqual([AGENT_ACTION_QUEUE, DEADLINE_QUEUE, MEDIA_QUEUE, MONITOR_QUEUE, PUBLISH_QUEUE, REPORT_QUEUE].sort());
+      expect(status.queue.queues.map((q: { name: string }) => q.name).sort()).toEqual([AGENT_ACTION_QUEUE, AGENT_QUEUE, DEADLINE_QUEUE, MEDIA_QUEUE, MONITOR_QUEUE, PUBLISH_QUEUE, REPORT_QUEUE].sort());
       const publish = status.queue.queues.find((q: { name: string }) => q.name === PUBLISH_QUEUE);
       expect(publish).toMatchObject({ waiting: expect.any(Number), delayed: expect.any(Number), active: expect.any(Number), failed: expect.any(Number) });
       expect(publish.delayed).toBeGreaterThanOrEqual(1); // job lặp quét bù luôn ở trạng thái chờ
 
       const dashboard = (await principal.get('/system/dashboard').expect(200)).body;
       expect(dashboard.system.queue.enabled).toBe(true);
-      expect(dashboard.system.queue.queues).toHaveLength(6);
+      expect(dashboard.system.queue.queues).toHaveLength(QUEUE_NAMES.length);
     });
   });
 });

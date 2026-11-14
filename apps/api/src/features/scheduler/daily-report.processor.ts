@@ -3,6 +3,8 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { briefProfile, resolveBriefPref } from '../proactive/brief-rules.js';
+import type { Role } from '@pvh/shared';
 
 const TZ = 'Asia/Ho_Chi_Minh';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,6 +24,8 @@ export interface DailyReportResult {
 // A09 – báo cáo hằng ngày (giờ gửi theo cấu hình report.daily_time, mặc định 07:00 giờ Việt Nam):
 // việc đến hạn trong ngày, bài sẽ đăng, cảnh báo hệ thống. Gửi cho người có system:read (ADMIN, BGH).
 // Chạy lại cùng một ngày không gửi trùng (kiểm tra thông báo cùng tiêu đề).
+// Bước 38: gộp vào bản tin sáng – người đã bật bản tin sáng (mặc định BGH và ADMIN) không nhận thêm báo cáo này;
+// ai tắt bản tin vẫn nhận báo cáo cũ theo report.daily_time.
 @Injectable()
 export class DailyReportProcessor {
   constructor(
@@ -91,10 +95,13 @@ export class DailyReportProcessor {
         status: 'ACTIVE',
         roles: { some: { role: { permissions: { some: { permission: { code: 'system:read' } } } } } },
       },
-      select: { id: true },
+      select: { id: true, roles: { select: { role: { select: { code: true } } } }, agentPreferences: { where: { kind: 'BRIEF' } } },
     });
+    const withoutBrief = recipients.filter(
+      (r) => !resolveBriefPref(briefProfile(r.roles.map((x) => x.role.code as Role)), r.agentPreferences[0] ?? null).enabled,
+    );
     let sent = 0;
-    for (const r of recipients) {
+    for (const r of withoutBrief) {
       if (await this.notifications.notifyOnce({ userId: r.id, title, body })) sent++;
     }
     if (sent > 0) {
@@ -106,6 +113,6 @@ export class DailyReportProcessor {
         ok: true,
       });
     }
-    return { title, body, recipients: recipients.length, sent };
+    return { title, body, recipients: withoutBrief.length, sent };
   }
 }
