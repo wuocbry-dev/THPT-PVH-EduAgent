@@ -38,6 +38,9 @@ export abstract class PrivateStorageService {
 
   abstract delete(key: string): Promise<void>;
 
+  // Bước 39: máy chủ đưa một tệp đã có trong bộ nhớ lên kho (tài liệu bot Telegram tải về, đã kiểm loại thật).
+  abstract putObject(key: string, body: Buffer, mimeType: string): Promise<void>;
+
   // Bước 32: máy chủ tự đưa một tệp lên kho (bản sao lưu), đọc theo luồng nên không nạp cả tệp vào RAM.
   abstract putFile(key: string, filePath: string, size: number, mimeType: string): Promise<void>;
 

@@ -69,6 +69,10 @@ export class R2PrivateStorageService extends PrivateStorageService {
     }
   }
 
+  async putObject(key: string, body: Buffer, mimeType: string): Promise<void> {
+    await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentLength: body.length, ContentType: mimeType }));
+  }
+
   async putFile(key: string, filePath: string, size: number, mimeType: string): Promise<void> {
     await this.s3.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: createReadStream(filePath), ContentLength: size, ContentType: mimeType }),

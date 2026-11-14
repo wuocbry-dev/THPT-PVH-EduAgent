@@ -65,20 +65,31 @@ function readEntries(buf: Buffer): ZipEntry[] | null {
   return entries;
 }
 
-function readEntry(buf: Buffer, entry: ZipEntry): Buffer | null {
+function readEntry(buf: Buffer, entry: ZipEntry, maxBytes = MAX_CONTENT_TYPES_BYTES): Buffer | null {
   const p = entry.localOffset;
   if (p + 30 > buf.length || buf.readUInt32LE(p) !== LFH_SIG) return null;
   const start = p + 30 + buf.readUInt16LE(p + 26) + buf.readUInt16LE(p + 28);
   const end = start + entry.compressedSize;
-  if (end > buf.length || entry.size > MAX_CONTENT_TYPES_BYTES) return null;
+  if (end > buf.length || entry.size > maxBytes) return null;
   const data = buf.subarray(start, end);
   try {
     if (entry.method === 0) return data;
-    if (entry.method === 8) return inflateRawSync(data, { maxOutputLength: MAX_CONTENT_TYPES_BYTES });
+    // Giới hạn dung lượng giải nén theo số thực tế (không tin kích thước ghi trong mục lục): chống ZIP bomb.
+    if (entry.method === 8) return inflateRawSync(data, { maxOutputLength: maxBytes });
   } catch {
     return null;
   }
   return null;
+}
+
+// Bước 39: đọc đúng một phần (vd. word/document.xml) của tệp Office đã nhận dạng, giới hạn dung lượng giải nén.
+// `too_large` khi phần đó vượt `maxBytes`, `missing` khi không có hoặc ZIP hỏng.
+export function readZipPart(buf: Buffer, name: string, maxBytes: number): Buffer | 'too_large' | 'missing' {
+  const entries = readEntries(buf);
+  const entry = entries?.find((e) => e.name === name);
+  if (!entry) return 'missing';
+  if (entry.size > maxBytes) return 'too_large';
+  return readEntry(buf, entry, maxBytes) ?? 'too_large';
 }
 
 // Loại tệp Office nếu `buf` (toàn bộ tệp) là DOCX/XLSX/PPTX hợp lệ, không có macro; ngược lại null.

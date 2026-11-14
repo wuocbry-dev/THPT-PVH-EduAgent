@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AGENT_SOURCE_RETENTION_DAYS,
   PRIVATE_FILE_MAX_BYTES,
   PRIVATE_UPLOADS_PER_HOUR,
   TASK_SUBMISSION_MIME_TYPES,
@@ -38,15 +39,22 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const PURPOSE_MIME: Record<PrivateFilePurpose, readonly string[]> = {
   TASK_SUBMISSION: TASK_SUBMISSION_MIME_TYPES,
   ANNOUNCEMENT: ATTACHMENT_TYPES.map((t) => t.mime),
+  // Bước 39: tài liệu gửi cho Trợ lý AI (chỉ tài liệu, không ảnh: ảnh vẫn đi luồng media của bài viết).
+  AGENT_SOURCE: ATTACHMENT_TYPES.filter((t) => t.kind === 'DOCUMENT').map((t) => t.mime),
 };
 const PURPOSE_HINT: Record<PrivateFilePurpose, string> = {
   TASK_SUBMISSION: 'PDF, DOCX, XLSX hoặc ảnh JPEG, PNG, WebP',
   ANNOUNCEMENT: 'PDF, DOCX, XLSX, PPTX hoặc ảnh JPEG, PNG, WebP, GIF',
+  AGENT_SOURCE: 'PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx)',
 };
+
+const SOURCE_RETENTION_MS = AGENT_SOURCE_RETENTION_DAYS * DAY_MS;
 
 // Ai được tải tệp cho mục đích nào (kiểm trước khi đọc input khác).
 function mayUpload(user: AuthUser, purpose: PrivateFilePurpose): boolean {
   if (purpose === 'TASK_SUBMISSION') return can(user, 'task:read:own') || can(user, 'task:read:all') || can(user, 'task:assign');
+  // Tài liệu cho Trợ lý AI dùng để soạn bài: cùng quyền với tải ảnh của bài viết.
+  if (purpose === 'AGENT_SOURCE') return can(user, 'post:create');
   return can(user, 'announcement:send');
 }
 
@@ -146,6 +154,63 @@ export class PrivateFilesService {
     return wanted.map((w) => rows.find((r) => r.id === w)!);
   }
 
+  // Bước 39: lưu tệp đã có trong bộ nhớ (bot Telegram tải về) vào kho riêng tư, cùng kiểm tra loại thật như luồng tải lên.
+  // Dùng cho tài liệu gửi Trợ lý AI; tệp tự xoá sau AGENT_SOURCE_RETENTION_DAYS ngày (cleanupStale).
+  async createFromBuffer(user: AuthUser, buffer: Buffer, filename: string, purpose: PrivateFilePurpose): Promise<PrivateFile> {
+    if (!mayUpload(user, purpose)) throw new ForbiddenException('Bạn không được tải tệp lên cho mục này');
+    if (buffer.length === 0 || buffer.length > PRIVATE_FILE_MAX_BYTES) {
+      throw new BadRequestException(`Tệp phải nhỏ hơn ${PRIVATE_FILE_MAX_BYTES / 1024 / 1024} MB`);
+    }
+    const type = ATTACHMENT_TYPES.find((t) => t.matches(buffer));
+    if (!type || !PURPOSE_MIME[purpose].includes(type.mime)) throw new BadRequestException(`Chỉ nhận ${PURPOSE_HINT[purpose]}`);
+    const { count, retryAfterSec } = await this.limits.increment('private-upload', user.id, 3600);
+    if (count > PRIVATE_UPLOADS_PER_HOUR) {
+      throw new HttpException(`Bạn tải lên quá nhiều tệp, thử lại sau ${Math.ceil(retryAfterSec / 60)} phút`, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const key = newAttachmentKey(type);
+    await this.files.putObject(key, buffer, type.mime);
+    try {
+      return await this.prisma.privateFile.create({
+        data: {
+          key,
+          purpose,
+          ownerId: BigInt(user.id),
+          filename: safeFilename(filename, type.ext),
+          mimeType: type.mime,
+          size: buffer.length,
+          status: 'READY',
+        },
+      });
+    } catch (err) {
+      await this.files.delete(key).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  // Bước 39: tài liệu (AGENT_SOURCE) READY của chính người này, còn trong hạn giữ. Id lạ hoặc của người khác → 404 chung.
+  async ownedSources(user: AuthUser, ids: string[], now = new Date()): Promise<PrivateFile[]> {
+    if (ids.length === 0) return [];
+    const wanted = [...new Set(ids)].map((i) => parseId(i));
+    const rows = await this.prisma.privateFile.findMany({
+      where: {
+        id: { in: wanted },
+        ownerId: BigInt(user.id),
+        purpose: 'AGENT_SOURCE',
+        status: 'READY',
+        createdAt: { gt: new Date(now.getTime() - SOURCE_RETENTION_MS) },
+      },
+    });
+    if (rows.length !== wanted.length) throw new NotFoundException('Không tìm thấy tài liệu (có thể đã quá hạn giữ 7 ngày)');
+    return wanted.map((w) => rows.find((r) => r.id === w)!);
+  }
+
+  // Đọc toàn bộ tệp (đã kiểm người đọc ở nơi gọi). Dùng để đọc chữ tài liệu hoặc chép sang kho công khai khi được yêu cầu.
+  async readBuffer(file: PrivateFile): Promise<Buffer> {
+    const bytes = await this.files.readHead(file.key, file.size);
+    if (!bytes || bytes.length !== file.size) throw new NotFoundException('Không đọc được tệp trong kho');
+    return bytes;
+  }
+
   // Gọi SAU KHI feature đã kiểm tra người xem được đọc tệp này.
   async readUrl(file: PrivateFile, download = true): Promise<PrivateFileUrlDto> {
     const read = await this.files.presignGet({
@@ -183,12 +248,22 @@ export class PrivateFilesService {
   }
 
   // Dọn tệp mồ côi (job dọn media): PENDING quá 1 ngày, hoặc READY quá 1 ngày mà không gắn vào bài nộp/thông báo nào.
+  // Bước 39: tài liệu gửi Trợ lý AI (AGENT_SOURCE) không bao giờ được gắn, giữ 7 ngày rồi xoá.
   async cleanupStale(now = new Date()): Promise<number> {
     const before = new Date(now.getTime() - DAY_MS);
     const stale = await this.prisma.privateFile.findMany({
       where: {
-        createdAt: { lt: before },
-        OR: [{ status: 'PENDING' }, { status: 'READY', submissionFiles: { none: {} }, announcementFiles: { none: {} } }],
+        OR: [
+          { createdAt: { lt: before }, status: 'PENDING' },
+          {
+            createdAt: { lt: before },
+            status: 'READY',
+            purpose: { not: 'AGENT_SOURCE' },
+            submissionFiles: { none: {} },
+            announcementFiles: { none: {} },
+          },
+          { createdAt: { lt: new Date(now.getTime() - SOURCE_RETENTION_MS) }, purpose: 'AGENT_SOURCE' },
+        ],
       },
       select: { id: true, key: true },
       take: 500,
