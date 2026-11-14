@@ -75,6 +75,7 @@ model User {
   removedTaskAssignees TaskAssignee[] @relation("TaskAssigneeRemover")
   taskComments         TaskComment[]
   privateFiles         PrivateFile[]
+  contactReplies       ContactReply[]
   events         Event[]
   media          Media[]
   notifications  Notification[]
@@ -340,17 +341,47 @@ model AdmissionStat {
   @@map("admission_stats")
 }
 
+// Bước 37: trạng thái xử lý liên hệ. SPAM = lọc tự động (quá nhiều liên kết) hoặc người xử lý đánh dấu; không báo ai.
+enum ContactStatus {
+  NEW
+  IN_PROGRESS
+  REPLIED
+  CLOSED
+  SPAM
+}
+
 model Contact {
-  id        BigInt   @id @default(autoincrement())
-  fullName  String   @map("full_name") @db.VarChar(120)
-  email     String?  @db.VarChar(150)
-  phone     String?  @db.VarChar(20)
-  subject   String   @db.VarChar(200)
+  id        BigInt        @id @default(autoincrement())
+  fullName  String        @map("full_name") @db.VarChar(120)
+  email     String?       @db.VarChar(150)
+  phone     String?       @db.VarChar(20)
+  subject   String        @db.VarChar(200)
   message   String
-  status    String   @default("NEW") @db.VarChar(20)
+  status    ContactStatus @default(NEW)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  replies   ContactReply[]
+
+  @@index([status, createdAt])
+  @@map("contacts")
+}
+
+// Bước 37: trả lời liên hệ. EMAIL = gửi qua MailService tới email người gửi (sent_ok: kết quả gửi); PHONE = ghi chú cuộc gọi
+// lại khi người gửi chỉ để số điện thoại.
+model ContactReply {
+  id        BigInt   @id @default(autoincrement())
+  contactId BigInt   @map("contact_id")
+  channel   String   @db.VarChar(10)
+  body      String
+  authorId  BigInt   @map("author_id")
+  sentOk    Boolean? @map("sent_ok")
+  error     String?  @db.VarChar(300)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  @@map("contacts")
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id])
+
+  @@index([contactId, createdAt])
+  @@map("contact_replies")
 }
 
 // ───────────────────────────── Công việc & hạn chót ─────────────────────────────
