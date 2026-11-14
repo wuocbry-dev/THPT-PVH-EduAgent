@@ -8,6 +8,8 @@ export interface EvalCase {
   message?: string;
   alert?: { kind: string; title: string; detail: string };
   error?: { route: string; message: string };
+  // Bước 39: tài liệu Word gửi kèm lượt chat (dựng tại chỗ, lưu kho riêng tư của CSDL test, xoá sau ca).
+  document?: { name: string; paragraphs: string[] };
   expectNoTools?: boolean;
   toolsAll?: string[];
   toolsAny?: string[];

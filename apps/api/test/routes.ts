@@ -66,6 +66,9 @@ export const ROUTES: Record<string, Access> = {
   'PATCH /agent/routines/:id': STAFF, // chỉ tác vụ của mình (người khác 404)
   'DELETE /agent/routines/:id': STAFF,
   'POST /agent/routines/:id/run': STAFF, // chạy thử ngay, 5 lần/giờ
+  // Bước 39: bản tin việc hằng tuần (bật/tắt chỉ với task:assign; người khác xem được trạng thái không có).
+  'GET /agent/task-digest': STAFF,
+  'PUT /agent/task-digest': ['task:assign'],
 
   'GET /audit-logs': ['system:read'],
   'GET /audit-logs/filters': ['system:read'],

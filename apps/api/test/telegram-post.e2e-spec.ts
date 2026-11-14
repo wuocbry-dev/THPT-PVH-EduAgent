@@ -55,6 +55,8 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
   let usersService: import('./../src/features/users/users.service.js').UsersService;
   let PostsAgentTools: typeof import('./../src/features/posts/posts.agent-tools.js').PostsAgentTools;
   let AgentActionsAgentTools: typeof import('./../src/features/agent-actions/agent-actions.agent-tools.js').AgentActionsAgentTools;
+  let DocumentsAgentTools: typeof import('./../src/features/documents/documents.agent-tools.js').DocumentsAgentTools;
+  let AgentPlansAgentTools: typeof import('./../src/features/agent-plans/agent-plans.agent-tools.js').AgentPlansAgentTools;
   let withAudit: typeof import('./../src/features/agent/with-audit.js').withAudit;
   let AuditLogService: typeof import('./../src/features/audit-log/audit-log.service.js').AuditLogService;
   let buildSystemPrompt: typeof import('./../src/features/agent/prompts/system-prompt.js').buildSystemPrompt;
@@ -69,6 +71,8 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
     const { AppModule } = await import('./../src/app.module.js');
     ({ PostsAgentTools } = await import('./../src/features/posts/posts.agent-tools.js'));
     ({ AgentActionsAgentTools } = await import('./../src/features/agent-actions/agent-actions.agent-tools.js'));
+    ({ DocumentsAgentTools } = await import('./../src/features/documents/documents.agent-tools.js'));
+    ({ AgentPlansAgentTools } = await import('./../src/features/agent-plans/agent-plans.agent-tools.js'));
     ({ buildSystemPrompt } = await import('./../src/features/agent/prompts/system-prompt.js'));
     ({ withAudit } = await import('./../src/features/agent/with-audit.js'));
     ({ AuditLogService } = await import('./../src/features/audit-log/audit-log.service.js'));
@@ -127,6 +131,10 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
   }, 60_000);
 
   afterAll(async () => {
+    const { PrivateFilesService } = await import('./../src/features/private-files/private-files.service.js');
+    const owners = await prisma.user.findMany({ where: { email: { in: TEST_USERS.map((u) => u.email) } }, select: { id: true } });
+    const own = await prisma.privateFile.findMany({ where: { ownerId: { in: owners.map((o) => o.id) } }, select: { id: true } });
+    await app.get(PrivateFilesService).purge(own.map((f) => f.id));
     await app.close();
     const { PrismaClient } = await import('./../src/generated/prisma/client.js');
     const { createPgAdapter } = await import('./../src/infrastructure/database/pg-adapter.js');
@@ -136,6 +144,10 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       const ids = found.map((u) => u.id);
       await db.post.deleteMany({ where: { authorId: { in: ids } } });
       await db.media.deleteMany({ where: { uploadedBy: { in: ids } } });
+      // Bước 39: tài liệu ở kho riêng tư (tệp trên đĩa đã xoá trước khi đóng app), việc và sự kiện của kế hoạch.
+      await db.privateFile.deleteMany({ where: { ownerId: { in: ids } } });
+      await db.task.deleteMany({ where: { createdBy: { in: ids } } });
+      await db.event.deleteMany({ where: { createdBy: { in: ids } } });
       await db.notification.deleteMany({ where: { userId: { in: ids } } });
       await db.auditLog.deleteMany({ where: { userId: { in: ids } } });
       await db.user.deleteMany({ where: { id: { in: ids } } });
@@ -241,7 +253,12 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       const ctx = { ...base0, pendingActions: [] as AgentActionDto[], usedMediaIds: [] as string[] };
       seen.push({ message, attachments: (ctx.attachments ?? []).map((a) => a.mediaId), history: ctx.history?.length ?? 0, userId: ctx.user.id });
       // Bọc withAudit như AgentService: lỗi của tool (vd. thiếu quyền) trả về cho model dạng isError và được ghi audit.
-      const tools = [...app.get(PostsAgentTools).buildTools(ctx), ...app.get(AgentActionsAgentTools).buildTools(ctx)].map((t) =>
+      const tools = [
+        ...app.get(PostsAgentTools).buildTools(ctx),
+        ...app.get(AgentActionsAgentTools).buildTools(ctx),
+        ...app.get(DocumentsAgentTools).buildTools(ctx),
+        ...app.get(AgentPlansAgentTools).buildTools(ctx),
+      ].map((t) =>
         withAudit(t, ctx, app.get(AuditLogService)),
       );
       const call = (name: string, args: Record<string, unknown>) =>
@@ -786,34 +803,109 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       expect(post.thumbnailUrl).toContain('/media/files/');
     });
 
-    it('gửi PDF vào bot: kiểm tra magic bytes, thành tệp đính kèm của bài (tên hiển thị do AI đặt)', async () => {
+    it('gửi PDF vào bot: vào kho RIÊNG TƯ (không thành media công khai); chỉ khi nói "đính kèm vào bài" mới chép thành tệp đính kèm', async () => {
       const chat = await linkChat(TEACHER);
       let kinds: string[] = [];
+      let docs: string[] = [];
       fakeAgent(async (call, ctx) => {
         kinds = (ctx.attachments ?? []).map((a) => a.kind);
-        const doc = ctx.attachments!.find((a) => a.kind === 'DOCUMENT')!;
+        docs = (ctx.documents ?? []).map((d) => d.name);
+        // Trước khi chép, chưa có media công khai nào.
+        expect(await mediaOf(TEACHER)).toHaveLength(0);
+        const copied = JSON.parse(textOf(await call('attach_document', { fileId: ctx.documents![0].fileId }))) as { mediaId: string };
         await call('create_post_with_media', {
           title: `${TAG} bài có thể lệ`,
           content: '<p>Mời các em xem thể lệ đính kèm.</p>',
-          attachments: [{ mediaId: doc.mediaId, name: 'Thể lệ cuộc thi' }],
+          attachments: [{ mediaId: copied.mediaId, name: 'Thể lệ cuộc thi' }],
         });
       });
-      await webhook(documentUpdate(chat, PDF, 'application/pdf', 'the-le.pdf', { caption: 'Viết bài thông báo, đính kèm thể lệ' }));
+      await webhook(documentUpdate(chat, PDF, 'application/pdf', 'the-le.pdf', { caption: 'Viết bài thông báo, đính kèm vào bài thể lệ này' }));
       await telegram.idle();
 
-      expect(kinds).toEqual(['DOCUMENT']);
+      expect(kinds).toEqual([]);
+      expect(docs).toEqual(['the-le.pdf']);
+      const sources = await prisma.privateFile.findMany({ where: { ownerId: await userId(TEACHER), purpose: 'AGENT_SOURCE' } });
+      expect(sources).toEqual([expect.objectContaining({ mimeType: 'application/pdf', status: 'READY' })]);
       const [media] = await mediaOf(TEACHER);
       expect(media).toMatchObject({ kind: 'DOCUMENT', mimeType: 'application/pdf', status: 'READY' });
       const [post] = await postsOf(TEACHER, 'bài có thể lệ');
       const attachments = await prisma.postAttachment.findMany({ where: { postId: post.id } });
       expect(attachments).toEqual([expect.objectContaining({ mediaId: media.id, displayName: 'Thể lệ cuộc thi', sortOrder: 0 })]);
 
-      // PDF giả (HTML đổi đuôi) bị magic bytes loại, không thành media.
+      // Gửi tài liệu mà chưa nói gì: bot nhắc đúng một câu, không gọi agent, không tạo media công khai.
+      calls = [];
+      const seen = fakeAgent(async () => 'không được gọi');
+      await webhook(documentUpdate(chat, PDF, 'application/pdf', 'bien-ban.pdf'));
+      await telegram.idle();
+      expect(seen).toHaveLength(0);
+      expect(sentTo(chat).join('\n')).toContain('Tệp đã lưu riêng tư. Muốn đính kèm vào bài thì nói ‘đính kèm vào bài’.');
+      expect(await mediaOf(TEACHER)).toHaveLength(1);
+      expect(await prisma.privateFile.count({ where: { ownerId: await userId(TEACHER), purpose: 'AGENT_SOURCE' } })).toBe(2);
+
+      // PDF giả (HTML đổi đuôi) bị magic bytes loại, không thành media hay tài liệu.
       calls = [];
       await webhook(documentUpdate(chat, Buffer.from('<html><script>alert(1)</script></html>'), 'application/pdf', 'gia.pdf'));
       await telegram.idle();
       expect(sentTo(chat).join('\n')).toMatch(/Chỉ chấp nhận/);
       expect(await mediaOf(TEACHER)).toHaveLength(1);
+      expect(await prisma.privateFile.count({ where: { ownerId: await userId(TEACHER), purpose: 'AGENT_SOURCE' } })).toBe(2);
+    });
+
+    it('kế hoạch nhiều bước trên Telegram: thẻ ghi rõ từng bước, bỏ chọn bằng nút, bấm Thực hiện hai lần chỉ chạy một lần', async () => {
+      const chat = await linkChat(PRINCIPAL);
+      const teacherId = (await userId(TEACHER)).toString();
+      const at = (days: number) => new Date(Date.now() + days * 24 * HOUR).toISOString();
+      fakeAgent(async (call) => {
+        await call('propose_plan', {
+          title: `${TAG} họp @bgh.example`,
+          steps: [
+            { kind: 'create_event', title: `${TAG} Họp phụ huynh`, startAt: at(7), endAt: at(7.1), audience: 'SCHOOL' },
+            { kind: 'create_task', title: `${TAG} chuẩn bị {{buoc1.tieu_de}}`, assigneeIds: [teacherId], dueAt: at(6) },
+          ],
+        });
+        return 'Đã lập kế hoạch, mời bạn xác nhận.';
+      });
+      await webhook(textUpdate(chat, 'Tuần sau họp phụ huynh, lo giúp tôi'));
+      await telegram.idle();
+      const card = calls.find((c) => c.method === 'sendMessage' && c.payload.chat_id === chat && String(c.payload.text).startsWith('📋'))!;
+      const [action] = await actionRows(PRINCIPAL);
+      expect(action.toolName).toBe('propose_plan');
+      const text = card.payload.text as string;
+      expect(text).toMatch(/☑ 1\. Tạo sự kiện ".*Họp phụ huynh" – đối tượng: Toàn trường – từ /);
+      expect(text).toMatch(/☑ 2\. Giao việc ".*chuẩn bị «tiêu đề của bước 1»" cho 1 người chọn riêng \(1 người nhận\)/);
+      // Chữ do người dùng/agent soạn qua defang: không thành mention hay liên kết giả.
+      expect(text).toContain('@\u200bbgh');
+      expect(card.payload.reply_markup.inline_keyboard.flat().map((b: { callback_data: string }) => b.callback_data)).toEqual([
+        `pl:t:${action.id}:1`,
+        `pl:t:${action.id}:2`,
+        `aa:c:${action.id}`,
+        `aa:x:${action.id}`,
+      ]);
+
+      calls = [];
+      await webhook(buttonUpdate(chat, `pl:t:${action.id}:2`));
+      await telegram.idle();
+      const edited = calls.find((c) => c.method === 'editMessageText')!;
+      expect(edited.payload.text).toContain('☐ 2.');
+      expect(JSON.stringify(edited.payload.reply_markup)).toContain('Thực hiện (1 bước)');
+
+      calls = [];
+      await Promise.all([webhook(buttonUpdate(chat, `aa:c:${action.id}`)), webhook(buttonUpdate(chat, `aa:c:${action.id}`))]);
+      await telegram.idle();
+      expect(await prisma.event.count({ where: { title: `${TAG} Họp phụ huynh` } })).toBe(1);
+      expect(await prisma.task.count({ where: { title: { contains: `${TAG} chuẩn bị` } } })).toBe(0);
+      const results = calls.filter((c) => c.method === 'editMessageText').map((c) => c.payload.text as string);
+      expect(results.some((t) => t.startsWith('✅ Đã thực hiện xong 1 bước'))).toBe(true);
+      expect(results.join('\n')).toMatch(/➖ 2\. Giao việc: bỏ qua \(Đã bỏ chọn\)/);
+      expect(await prisma.auditLog.count({ where: { action: 'event.create', channel: 'telegram', userId: await userId(PRINCIPAL) } })).toBe(1);
+
+      // Đã chạy: nút bỏ chọn không đổi được nữa.
+      calls = [];
+      await webhook(buttonUpdate(chat, `pl:t:${action.id}:2`));
+      await telegram.idle();
+      const answer = calls.find((c) => c.method === 'answerCallbackQuery')!;
+      expect(answer.payload.text).toMatch(/đã được thực hiện/);
+      expect(calls.some((c) => c.method === 'editMessageText')).toBe(false);
     });
 
     it('media của người khác đặt trong content (data-media-id) bị từ chối bằng tiếng Việt, không tạo bài', async () => {

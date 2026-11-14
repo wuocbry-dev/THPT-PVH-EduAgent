@@ -2,7 +2,7 @@
 // (AgentService.run) được thay bằng vi.spyOn; công tắc, hạn mức, trần chạy tự động vẫn đi qua AgentGuardService thật.
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, TestingModule } from '@nestjs/testing';
-import type { AgentChatResponse, AgentStatsDto, BriefPreferenceDto, BriefPreviewDto, RoutineListDto } from '@pvh/shared';
+import { AGENT_RUN_SOURCES, type AgentChatResponse, type AgentStatsDto, type BriefPreferenceDto, type BriefPreviewDto, type RoutineListDto } from '@pvh/shared';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from './../src/app.module.js';
@@ -425,7 +425,7 @@ describe('Agent chủ động (bước 38, e2e)', () => {
   describe('thống kê chất lượng agent', () => {
     it('theo tool có thời gian trung bình; theo nguồn chạy; tác vụ định kỳ chỉ có số lượng', async () => {
       const stats = (await (await login('admin')).get('/monitoring/agent?days=1').expect(200)).body as AgentStatsDto;
-      expect(stats.sources.map((s) => s.source)).toEqual(['chat', 'brief', 'ops', 'routine']);
+      expect(stats.sources.map((s) => s.source)).toEqual([...AGENT_RUN_SOURCES]);
       expect(stats.sources.find((s) => s.source === 'brief')!.runs).toBeGreaterThan(0);
       expect(stats.sources.find((s) => s.source === 'brief')!.skipped).toBeGreaterThan(0);
       const groups = stats.tools.find((t) => t.tool === 'list_assignee_groups');

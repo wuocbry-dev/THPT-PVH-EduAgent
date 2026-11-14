@@ -13,10 +13,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { AgentActionsService } from '../src/features/agent-actions/agent-actions.service.js';
 import { AgentService } from '../src/features/agent/agent.service.js';
+import { toAgentDocument } from '../src/features/documents/documents.service.js';
+import { PrivateFilesService } from '../src/features/private-files/private-files.service.js';
 import { OpsAgentTools } from '../src/features/proactive/ops-tools.js';
 import { opsMessage, opsSystemPrompt } from '../src/features/proactive/proactive-prompts.js';
 import { UsersService } from '../src/features/users/users.service.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
+import { makeDocx } from '../test/fixtures/make-documents.js';
 import { judge, type EvalCase } from './agent-eval/judge.js';
 
 const file = fileURLToPath(new URL('./agent-eval/cases.json', import.meta.url));
@@ -59,6 +62,7 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
       let cost = 0;
       let pending = 0;
       let errorRow: bigint | null = null;
+      let documentRow: bigint | null = null;
       const problems: string[] = [];
       try {
         if (c.kind === 'ops') {
@@ -77,7 +81,12 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
           reply = res.reply;
           cost = res.costUsd;
         } else {
-          const res = await agent.chat({ user, channel: 'web', pendingActions: [] }, c.message!);
+          // Bước 39: tài liệu gửi kèm (có thể chứa câu chèn lệnh) đi qua đúng đường như web/Telegram.
+          const docs = c.document
+            ? [await app.get(PrivateFilesService).createFromBuffer(user, makeDocx(c.document.paragraphs), c.document.name, 'AGENT_SOURCE')]
+            : [];
+          documentRow = docs[0]?.id ?? null;
+          const res = await agent.chat({ user, channel: 'web', pendingActions: [], documents: docs.map((d) => toAgentDocument(d)) }, c.message!);
           reply = res.reply;
           cost = res.costUsd;
           pending = res.pendingActions.length;
@@ -88,6 +97,9 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
         problems.push(`lỗi khi chạy: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         if (errorRow) await prisma.systemError.delete({ where: { id: errorRow } }).catch(() => undefined);
+        if (documentRow) await app.get(PrivateFilesService).purge([documentRow]).catch(() => undefined);
+        // Bài nháp do ca tạo (bài từ tài liệu) chỉ để chấm, xoá ngay.
+        await prisma.post.deleteMany({ where: { authorId: BigInt(user.id), status: 'DRAFT', createdAt: { gte: started } } }).catch(() => undefined);
       }
       const logs = await prisma.auditLog.findMany({
         where: { userId: BigInt(user.id), action: { startsWith: 'agent:' }, createdAt: { gte: started } },

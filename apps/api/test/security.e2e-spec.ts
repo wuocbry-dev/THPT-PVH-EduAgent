@@ -271,6 +271,8 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
           'create_post_with_media', 'create_task', 'get_post_draft', 'get_system_status', 'get_timetable', 'list_assignee_groups', 'list_assignees', 'list_categories',
           'list_posts', 'reschedule_post', 'schedule_post', 'search_library', 'submit_post_for_review', 'summarize_day',
           'unpublish_post', 'update_post_draft', 'update_task_status',
+          // Bước 39: kế hoạch nhiều bước, đối tượng thông báo, đôn đốc việc (chỉ số lượng), tài liệu gửi kèm.
+          'propose_plan', 'find_audience', 'task_progress', 'read_document', 'attach_document',
         ].sort(),
       );
     });
@@ -287,12 +289,13 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       // không được nhắc tới bảng/dịch vụ điểm, rèn luyện, tổng kết (bước 34).
       // Bước 38: thêm agent chủ động (bản tin sáng, trực hệ thống, tác vụ định kỳ – bảng agent_preferences, agent_routines)
       // và sổ đăng ký nguồn dữ liệu bản tin; phần hạn nhập điểm do module điểm tự đăng ký, không import ngược.
+      // Bước 39: kế hoạch nhiều bước (agent-plans) và tài liệu gửi cho trợ lý (documents).
       const src = fileURLToPath(new URL('../src/features', import.meta.url));
       const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
         .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
-        .filter((f) => f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|telegram|monitoring|proactive|routines|brief-sources)[\\/]/.test(f));
+        .filter((f) => f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources)[\\/]/.test(f));
       expect(files.some((f) => f.startsWith('monitoring'))).toBe(true);
-      for (const dir of ['proactive', 'routines', 'brief-sources']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
+      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
       expect(files.length).toBeGreaterThan(10);
       for (const f of files) {
         const code = readFileSync(join(src, f), 'utf8');
