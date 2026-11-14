@@ -187,6 +187,24 @@ export const ROUTES: Record<string, Access> = {
   'GET /timetable/view/class/:classId': 'self', // BGH (timetable:read) mọi lớp; học sinh lớp mình; giáo viên lớp mình dạy
   'GET /timetable/view/teacher/:teacherId': 'self', // BGH (timetable:read) mọi giáo viên; giáo viên chỉ của mình
   'GET /timetable/export': ['timetable:read'],
+  // Bước 40: gợi ý xếp lịch (hàng đợi timetable, worker_threads), khoá ô, giáo viên nghỉ, dạy thay theo ngày – chỉ BGH.
+  'POST /timetable/suggestions': ['timetable:manage'],
+  'GET /timetable/suggestions': ['timetable:manage'],
+  'GET /timetable/suggestions/:id': ['timetable:manage'],
+  'POST /timetable/suggestions/:id/cancel': ['timetable:manage'],
+  'POST /timetable/suggestions/:id/retry': ['timetable:manage'],
+  'PATCH /timetable/slots/:id/lock': ['timetable:manage'],
+  'POST /timetable/versions/:id/lock-all': ['timetable:manage'],
+  'GET /timetable/absences': ['timetable:read'],
+  'GET /timetable/absences/lessons': ['timetable:read'],
+  'POST /timetable/absences': ['timetable:manage'],
+  'DELETE /timetable/absences/:id': ['timetable:manage'],
+  'GET /timetable/substitutions': ['timetable:read'],
+  'GET /timetable/substitutions/stats': ['timetable:read'],
+  'GET /timetable/substitutions/export': ['timetable:read'],
+  'POST /timetable/substitutions': ['timetable:manage'],
+  'PATCH /timetable/substitutions/:id': ['timetable:manage'],
+  'DELETE /timetable/substitutions/:id': ['timetable:manage'],
 
   'GET /teaching/quotas': ['teaching:read'],
   'PUT /teaching/quotas': ['teaching:assign'],

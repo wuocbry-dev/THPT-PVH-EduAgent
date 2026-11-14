@@ -273,6 +273,8 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
           'unpublish_post', 'update_post_draft', 'update_task_status',
           // Bước 39: kế hoạch nhiều bước, đối tượng thông báo, đôn đốc việc (chỉ số lượng), tài liệu gửi kèm.
           'propose_plan', 'find_audience', 'task_progress', 'read_document', 'attach_document',
+          // Bước 40: tìm người dạy thay, giải thích lần gợi ý xếp lịch (chỉ đọc, chỉ BGH).
+          'find_substitutes', 'explain_timetable_gaps',
         ].sort(),
       );
     });
