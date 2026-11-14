@@ -10,6 +10,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { assertYearOpen, closedYearMessage, closedYearName } from '../academic/school-year-guard.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { ScoreChangeNotifier } from './score-change-notifier.service.js';
 import type { AdjustmentReopenInput, AdjustmentsQuery, CreateAdjustmentInput, ReviewAdjustmentInput } from './dto/score-views.dto.js';
 import { desiredFromInput, diffScore, type DesiredScore } from './score-rules.js';
 import { ScoresService } from './scores.service.js';
@@ -44,6 +45,7 @@ export class ScoreAdjustmentsService {
     private readonly audit: AuditLogService,
     private readonly scores: ScoresService,
     private readonly notifications: NotificationsService,
+    private readonly changes: ScoreChangeNotifier,
   ) {}
 
   onApproved(listener: AdjustmentListener): void {
@@ -182,12 +184,15 @@ export class ScoreAdjustmentsService {
         data: { status: 'APPROVED', reviewedBy: BigInt(actor.id), reviewedAt: new Date(), reviewNote: input.note?.trim() || null },
       });
       if (done.count === 0) throw new ConflictException('Đề nghị đã được xử lý');
-      return { studentId: adj.studentId, semesterId: adj.assessment.semesterId, reason: adj.reason };
+      const published = !!change && (await tx.assessmentClass.count({ where: { assessmentId: adj.assessmentId, classId: adj.classId, status: 'PUBLISHED' } })) > 0;
+      return { studentId: adj.studentId, semesterId: adj.assessment.semesterId, reason: adj.reason, assessmentId: adj.assessmentId, published };
     });
+    // Bước 37: điểm đã công bố được sửa qua điều chỉnh: báo học sinh ngay (kênh web, không kèm giá trị điểm).
+    if (applied.published) await this.changes.sendNow(applied.assessmentId, applied.studentId);
     // Tổng kết đã chốt của em được tính lại; lỗi ở đây không huỷ điểm đã duyệt, chỉ ghi log.
     for (const listener of this.listeners) {
       try {
-        await listener({ ...applied, approvedBy: actor.id });
+        await listener({ studentId: applied.studentId, semesterId: applied.semesterId, reason: applied.reason, approvedBy: actor.id });
       } catch (err) {
         this.logger.error(`Không cập nhật được tổng kết sau điều chỉnh: ${describeError(err)}`, err instanceof Error ? err.stack : undefined);
       }

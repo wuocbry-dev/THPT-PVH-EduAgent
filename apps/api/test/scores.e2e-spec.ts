@@ -3,13 +3,14 @@
 // Cần PostgreSQL đã migrate + seed và Redis. Dữ liệu do test tạo mang hậu tố RUN và được dọn khi xong.
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import type { AssessmentDto, ScoreImportPreviewDto, ScoreProgressDto, ScoreSheetDto } from '@pvh/shared';
+import type { AssessmentDto, ScoreImportPreviewDto, ScoreProgressDto, ScoreSheetDto, StudentReportDto } from '@pvh/shared';
 import cookieParser from 'cookie-parser';
 import ExcelJS from 'exceljs';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { hashPassword } from './../src/features/auth/password.js';
+import { SCORE_CHANGE_QUIET_MS, ScoreChangeNotifier } from './../src/features/scores/score-change-notifier.service.js';
 import { SCORE_WRITES_PER_MIN } from './../src/features/scores/scores.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
@@ -449,6 +450,62 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
       await limits.increment('score-write', t2.id, 60, SCORE_WRITES_PER_MIN);
       await save(teacher2, assessmentIds.at(-2)!, clsQ.id, [{ studentId: studentsQ[1]!.id, value: 5 }]).expect(429);
       await limits.reset('score-write', t2.id);
+    });
+  });
+  describe('báo học sinh khi điểm đã công bố bị sửa (bước 37)', () => {
+    // Chỉ thông báo của đúng đợt đang thử (test trước có thể đã sửa điểm đã công bố của đợt khác).
+    let code = '';
+    const updated = (studentId: string) =>
+      prisma.notification.findMany({
+        where: { userId: BigInt(studentId), title: { contains: 'đã được cập nhật' }, body: { contains: `đợt ${code} ` } },
+        select: { channel: true, title: true, body: true },
+      });
+
+    it('sửa điểm nháp không báo; sửa điểm đã công bố gom lại, báo sau khi yên 10 phút, không kèm giá trị, tối đa một lần/ngày', async () => {
+      const limits = app.get(RateLimitService);
+      await limits.reset('score-write', t1.id);
+      const notifier = app.get(ScoreChangeNotifier);
+      const later = () => Date.now() + SCORE_CHANGE_QUIET_MS + 60_000;
+      const [p1, p2] = [studentsP[0]!, studentsP[1]!];
+      const a = track((await createTx(teacher1, clsP.id).expect(201)).body);
+      code = a.code;
+
+      // Nháp: sửa bao nhiêu cũng không báo.
+      await save(teacher1, a.id, clsP.id, [{ studentId: p1.id, value: 4 }, { studentId: p2.id, value: 5 }]).expect(200);
+      await save(teacher1, a.id, clsP.id, [{ studentId: p1.id, value: 4.5 }]).expect(200);
+      await notifier.flushDue(later());
+      expect(await updated(p1.id)).toHaveLength(0);
+
+      await teacher1.post(`${sheetPath(a.id, clsP.id)}/publish`).expect(200);
+      // Lưới tự lưu nhiều lần liên tiếp: chưa yên đủ 10 phút thì chưa báo.
+      await save(teacher1, a.id, clsP.id, [{ studentId: p1.id, value: '7' }]).expect(200);
+      await save(teacher1, a.id, clsP.id, [{ studentId: p1.id, value: '7,25' }]).expect(200);
+      await notifier.flushDue(Date.now());
+      expect(await updated(p1.id)).toHaveLength(0);
+
+      await notifier.flushDue(later());
+      const got = await updated(p1.id);
+      expect(got).toHaveLength(1);
+      expect(got[0].channel).toBe('web');
+      expect(`${got[0].title} ${got[0].body}`).not.toMatch(/7([.,]25)?(?!\d)|4[.,]5/);
+      expect(got[0].body).toContain(a.code);
+      expect(await updated(p2.id)).toHaveLength(0); // không đổi điểm thì không báo
+
+      // Sửa tiếp trong ngày: không báo thêm.
+      await save(teacher1, a.id, clsP.id, [{ studentId: p1.id, value: 8 }]).expect(200);
+      await notifier.flushDue(later());
+      expect(await updated(p1.id)).toHaveLength(1);
+
+      // Trang điểm của học sinh: ô đã sửa sau khi công bố có dấu "đã sửa lúc".
+      const student = await loginAs(p1.email);
+      const report = (await student.get('/scores/me').expect(200)).body as StudentReportDto;
+      const entry = report.semesters.flatMap((sem) => sem.subjects.flatMap((sub) => sub.entries)).find((e) => e.assessmentId === a.id);
+      expect(entry?.editedAt).not.toBeNull();
+      const other = await loginAs(p2.email);
+      const otherEntry = ((await other.get('/scores/me').expect(200)).body as StudentReportDto).semesters
+        .flatMap((sem) => sem.subjects.flatMap((sub) => sub.entries))
+        .find((e) => e.assessmentId === a.id);
+      expect(otherEntry?.editedAt).toBeNull();
     });
   });
 });

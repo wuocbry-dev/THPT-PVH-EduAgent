@@ -422,6 +422,13 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
       expect(Number(last.oldValue)).toBe(8);
       expect(Number(last.newValue)).toBe(9.5);
       await principal.post(`/scores/adjustments/${adjId}/approve`).send({}).expect(409);
+      // Bước 37: điểm đã công bố được điều chỉnh → học sinh được báo ngay (kênh web), không kèm giá trị điểm.
+      const told = await prisma.notification.findMany({
+        where: { userId: BigInt(studentsP[0]!.id), title: { contains: 'đã được cập nhật' }, body: { contains: `đợt ${tx1.code} ` } },
+      });
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({ channel: 'web' });
+      expect(`${told[0].title} ${told[0].body}`).not.toMatch(/9[.,]5|(?<![\d])8(?![\d])/);
       // Học sinh thấy điểm mới (đợt đã công bố).
       const report = (await student1.get('/scores/me').expect(200)).body as StudentReportDto;
       const entry = report.semesters.flatMap((s) => s.subjects).find((s) => s.subjectId === subjectA)!.entries.find((e) => e.code === tx1.code);

@@ -456,6 +456,8 @@ export interface StudentScoreEntryDto {
   status: ScoreStatus;
   note: string | null;
   published: boolean;
+  // Bước 37: điểm đã công bố rồi được sửa (lần sửa gần nhất sau lúc công bố, từ score_history); null nếu chưa sửa.
+  editedAt: string | null;
 }
 
 export interface StudentSubjectReportDto {

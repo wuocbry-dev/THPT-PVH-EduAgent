@@ -8,6 +8,7 @@ import { PrivateFilesModule } from '../private-files/private-files.module.js';
 import { QuizzesModule } from '../quizzes/quizzes.module.js';
 import { AnnouncementsModule } from '../announcements/announcements.module.js';
 import { RetentionModule } from '../retention/retention.module.js';
+import { ScoresModule } from '../scores/scores.module.js';
 import { RolloverModule } from '../rollover/rollover.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
@@ -18,7 +19,8 @@ import { SchedulerService } from './scheduler.service.js';
 // Bộ lập lịch (A05, A06, A09) dùng Redis + BullMQ:
 // - publish-post.processor.ts       đăng bài hẹn giờ khi đến publish_at (retry 3 lần) và quét bù mỗi phút;
 //                                   bước 37: cùng lượt quét mỗi phút báo học sinh bài trắc nghiệm vừa tới giờ mở và
-//                                   ghi nhận thông báo hẹn giờ đã tới giờ gửi (quét bù cả khi khởi động)
+//                                   ghi nhận thông báo hẹn giờ đã tới giờ gửi (quét bù cả khi khởi động), báo học sinh
+//                                   điểm đã công bố bị sửa sau 10 phút không còn sửa
 // - deadline-reminder.processor.ts  đánh dấu OVERDUE và nhắc hạn trước X giờ, không nhắc trùng
 // - daily-report.processor.ts       báo cáo hằng ngày cho ADMIN/BGH
 // - hàng đợi media-cleanup          mỗi 15 phút xoá bản ghi media chờ quá 1 giờ chưa hoàn tất và object mồ côi (F13);
@@ -31,7 +33,7 @@ import { SchedulerService } from './scheduler.service.js';
 // - hàng đợi monitoring, job graduate-lock (bước 35)  khoá tài khoản học sinh ra trường quá N ngày, 03:30 mỗi ngày
 // - hàng đợi monitoring, job retention (bước 37)  dọn dữ liệu cũ theo retention.*, 02:45 mỗi đêm
 @Module({
-  imports: [PostsModule, PrivateFilesModule, QuizzesModule, AnnouncementsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule, RetentionModule],
+  imports: [PostsModule, PrivateFilesModule, QuizzesModule, AnnouncementsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule, RetentionModule, ScoresModule],
   providers: [
     PublishPostProcessor,
     DeadlineReminderProcessor,

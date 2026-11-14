@@ -33,6 +33,7 @@ import { resolveViewYear } from '../academic/viewable-years.js';
 import { adjustmentReopenUntil, assertYearOpen, closedYearMessage, closedYearName } from '../academic/school-year-guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { ScoreChangeNotifier } from './score-change-notifier.service.js';
 import { vnToday } from '../timetable/timetable-dates.js';
 import type {
   AssessmentsQuery,
@@ -143,6 +144,7 @@ export class ScoresService {
     private readonly limits: RateLimitService,
     private readonly calendar: ScoreCalendarService,
     private readonly notifications: NotificationsService,
+    private readonly changes: ScoreChangeNotifier,
   ) {}
 
   // ───────────── Ngữ cảnh, danh sách, tiến độ ─────────────
@@ -807,6 +809,7 @@ export class ScoresService {
   async apply(actor: AuthUser, ctx: SheetAccess, entries: NormalizedEntry[], source: WriteSource): Promise<ApplyResult> {
     const result: ApplyResult = { created: 0, updated: 0, deleted: 0, unchanged: 0 };
     const assessmentId = ctx.ac.assessmentId;
+    const changed: bigint[] = [];
     try {
       await this.prisma.$transaction(async (tx) => {
         const existing = new Map(
@@ -847,12 +850,15 @@ export class ScoresService {
             }
           }
           await tx.scoreHistory.create({ data: this.historyRow(actor, assessmentId, studentId, change, current, desired, source, null) });
+          changed.push(studentId);
         }
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('Điểm vừa được lưu ở nơi khác, hãy tải lại bảng điểm');
       throw err;
     }
+    // Bước 37: sửa điểm của lớp–đợt ĐÃ công bố thì báo học sinh (gom, gửi sau 10 phút không còn sửa; không kèm giá trị).
+    if (ctx.ac.status === 'PUBLISHED') await this.changes.changed(assessmentId, changed);
     return result;
   }
 

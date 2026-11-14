@@ -52,6 +52,7 @@ import { PostsService } from '../posts/posts.service.js';
 import { PrivateFilesService } from '../private-files/private-files.service.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
 import { AnnouncementsService } from '../announcements/announcements.service.js';
+import { ScoreChangeNotifier } from '../scores/score-change-notifier.service.js';
 import { RetentionService } from '../retention/retention.service.js';
 import { RolloverService } from '../rollover/rollover.service.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -78,6 +79,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly privateFiles: PrivateFilesService,
     private readonly quizzes: QuizzesService,
     private readonly announcements: AnnouncementsService,
+    private readonly scoreChanges: ScoreChangeNotifier,
     private readonly monitoring: MonitoringService,
     private readonly backups: BackupService,
     private readonly rollover: RolloverService,
@@ -127,6 +129,12 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     } catch (err) {
       this.logger.error(`Không kích hoạt được thông báo hẹn giờ: ${describeError(err)}`);
     }
+    try {
+      // Điểm đã công bố bị sửa: báo học sinh khi đã yên 10 phút (không kèm giá trị điểm).
+      await this.scoreChanges.flushDue(now.getTime());
+    } catch (err) {
+      this.logger.error(`Không báo được học sinh về điểm đã sửa: ${describeError(err)}`);
+    }
   }
 
   private startWorkers(): void {
@@ -149,7 +157,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
 
     start(PUBLISH_QUEUE, async (job) => {
       const result = await this.publisher.process(job);
-      // Bước 37: lượt quét mỗi phút cũng xử lý nội dung hẹn giờ khác (trắc nghiệm tới giờ mở, thông báo hẹn giờ).
+      // Bước 37: lượt quét mỗi phút cũng xử lý nội dung hẹn giờ khác (trắc nghiệm tới giờ mở, thông báo hẹn giờ, báo điểm đã sửa).
       if (job.name === JOB_PUBLISH_SWEEP) await this.contentSweep();
       return result;
     }).on('failed', (job, err) => {

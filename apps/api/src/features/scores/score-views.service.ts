@@ -642,6 +642,27 @@ export class ScoreViewsService {
 
   // ───────────── Nội bộ ─────────────
 
+  // Bước 37: lần sửa gần nhất (score_history) của từng điểm SAU lúc lớp–đợt được công bố. Chỉ thời điểm, không giá trị.
+  private async editedAfterPublish(studentId: bigint, facts: ScoreFact[]): Promise<Map<string, string>> {
+    const published = facts.filter((f) => f.published);
+    const out = new Map<string, string>();
+    if (published.length === 0) return out;
+    const ids = [...new Set(published.map((f) => f.assessmentId))];
+    const [history, classes] = await Promise.all([
+      this.prisma.scoreHistory.groupBy({ by: ['assessmentId'], where: { studentId, assessmentId: { in: ids } }, _max: { changedAt: true } }),
+      this.prisma.assessmentClass.findMany({
+        where: { assessmentId: { in: ids }, classId: { in: [...new Set(published.map((f) => f.classId))] } },
+        select: { assessmentId: true, classId: true, publishedAt: true },
+      }),
+    ]);
+    for (const f of published) {
+      const last = history.find((h) => h.assessmentId === f.assessmentId)?._max.changedAt;
+      const at = classes.find((c) => c.assessmentId === f.assessmentId && c.classId === f.classId)?.publishedAt;
+      if (last && at && last.getTime() > at.getTime()) out.set(f.assessmentId.toString(), last.toISOString());
+    }
+    return out;
+  }
+
   private async report(studentId: bigint, publishedOnly: boolean, schoolYearId: bigint | null): Promise<StudentReportDto> {
     const user = await this.prisma.user.findUnique({ where: { id: studentId }, include: { studentProfile: true } });
     const year = schoolYearId
@@ -673,6 +694,7 @@ export class ScoreViewsService {
       classId ? this.prisma.teachingAssignment.findMany({ where: { classId }, select: { subjectId: true } }) : [],
     ]);
     const subjectIds = [...new Set([...assigned.map((a) => a.subjectId), ...facts.map((f) => f.subjectId)].map(String))].map((s) => BigInt(s));
+    const edited = await this.editedAfterPublish(studentId, facts);
     const subjects = (await this.prisma.subject.findMany({ where: { id: { in: subjectIds } } })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 
     const semesterAverages = new Map<string, ScoreAverageDto>();
@@ -709,6 +731,7 @@ export class ScoreViewsService {
             status: f.status,
             note: f.note,
             published: f.published,
+            editedAt: edited.get(f.assessmentId.toString()) ?? null,
           })),
           average,
           verdict,
