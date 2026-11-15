@@ -96,6 +96,26 @@ export function renderLoginEmailNotice(recipientName: string, masked: string, en
       : `${who} tắt đăng nhập bằng email ${masked}. Bạn vẫn đăng nhập bằng tài khoản được cấp; email này vẫn nhận thông báo.`,
     'Nếu không phải bạn hay quản trị của trường làm việc này, hãy đổi mật khẩu ngay và báo nhà trường.',
   ];
+  return plainNotice(subject, recipientName, lines);
+}
+
+// Bổ sung bước 43: email nhận thông báo vừa đổi/xoá → thư báo (không link) tới địa chỉ CŨ đã xác minh, để chủ hộp thư biết
+// nếu người khác gắn email của họ vào tài khoản. Địa chỉ mới chỉ hiện dạng đã che bớt.
+export function renderAddressChangedNotice(recipientName: string, maskedNew: string | null, student: boolean): { subject: string; text: string; html: string } {
+  const you = student ? 'em' : 'bạn';
+  const subject = `[THPT Phan Văn Hớn] ${maskedNew ? 'Email nhận thông báo vừa được đổi' : 'Email nhận thông báo vừa bị xoá'}`;
+  const lines = [
+    maskedNew
+      ? `Tài khoản của ${you} vừa đổi email nhận thông báo sang ${maskedNew}. Từ giờ địa chỉ này không nhận thư của trường nữa.`
+      : `Tài khoản của ${you} vừa xoá email nhận thông báo. Từ giờ địa chỉ này không nhận thư của trường nữa.`,
+    student
+      ? 'Nếu không phải em làm việc này: báo ngay giáo viên chủ nhiệm để được khoá tài khoản và cấp lại mã kích hoạt.'
+      : 'Nếu không phải bạn làm việc này: đổi mật khẩu ngay và báo quản trị hệ thống của trường.',
+  ];
+  return plainNotice(subject, recipientName, lines);
+}
+
+function plainNotice(subject: string, recipientName: string, lines: string[]): { subject: string; text: string; html: string } {
   const text = [`Chào ${recipientName},`, '', ...lines, '', 'Trường THPT Phan Văn Hớn – thư tự động, vui lòng không trả lời.'].join('\n');
   const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
 <body style="margin:0;padding:24px;background:#f2f6f9;font-family:Arial,Helvetica,sans-serif">

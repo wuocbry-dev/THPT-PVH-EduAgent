@@ -1,10 +1,17 @@
 import { EMAIL_CATEGORY_KEYS, QUIET_TIME_RE } from '@pvh/shared';
 import { z } from 'zod';
 
+// Đặt/đổi/xoá email nhận thông báo phải nhập lại mật khẩu hiện tại (email này nhận được link quên mật khẩu).
+const currentPassword = z.string({ message: 'Nhập mật khẩu hiện tại' }).min(1, 'Nhập mật khẩu hiện tại').max(200);
+
 export const notifyEmailSchema = z.object({
   email: z.email('Email không hợp lệ').trim().toLowerCase().max(150, 'Email tối đa 150 ký tự'),
+  password: currentPassword,
 });
 export type NotifyEmailInput = z.infer<typeof notifyEmailSchema>;
+
+export const removeNotifyEmailSchema = z.object({ password: currentPassword });
+export type RemoveNotifyEmailInput = z.infer<typeof removeNotifyEmailSchema>;
 
 const hhmm = z.string().regex(QUIET_TIME_RE, 'Giờ dạng HH:mm');
 
@@ -23,7 +30,7 @@ export const preferencesSchema = z
 export type PreferencesInput = z.infer<typeof preferencesSchema>;
 
 // Bổ sung bước 43: bật/tắt dùng email cá nhân đã xác minh để đăng nhập (chủ tài khoản nhập lại mật khẩu; quản trị thì không).
-export const notifyLoginSchema = z.object({ enabled: z.boolean(), password: z.string().min(1, 'Nhập mật khẩu hiện tại').max(200) });
+export const notifyLoginSchema = z.object({ enabled: z.boolean(), password: currentPassword });
 export type NotifyLoginInput = z.infer<typeof notifyLoginSchema>;
 export const adminNotifyLoginSchema = z.object({ enabled: z.boolean() });
 export type AdminNotifyLoginInput = z.infer<typeof adminNotifyLoginSchema>;

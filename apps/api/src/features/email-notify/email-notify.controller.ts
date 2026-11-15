@@ -10,11 +10,13 @@ import {
   notifyEmailSchema,
   notifyLoginSchema,
   preferencesSchema,
+  removeNotifyEmailSchema,
   tokenSchema,
   type AdminNotifyLoginInput,
   type NotifyEmailInput,
   type NotifyLoginInput,
   type PreferencesInput,
+  type RemoveNotifyEmailInput,
   type TokenInput,
 } from './dto/email-notify.dto.js';
 import { EmailAddressService } from './email-address.service.js';
@@ -37,12 +39,13 @@ export class EmailNotifyController {
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Put('me/notify-email')
   setEmail(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(notifyEmailSchema)) body: NotifyEmailInput, @Req() req: Request) {
-    return this.addresses.setNotifyEmail(user, body.email, req.ip);
+    return this.addresses.setNotifyEmail(user, body.email, body.password, req.ip);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Delete('me/notify-email')
-  removeEmail(@CurrentUser() user: AuthUser, @Req() req: Request) {
-    return this.addresses.removeNotifyEmail(user, req.ip);
+  removeEmail(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(removeNotifyEmailSchema)) body: RemoveNotifyEmailInput, @Req() req: Request) {
+    return this.addresses.removeNotifyEmail(user, body.password, req.ip);
   }
 
   @Throttle({ default: { limit: 10, ttl: 60000 } })

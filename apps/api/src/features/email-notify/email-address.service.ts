@@ -10,7 +10,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { notifyAddress, VERIFY_LINKS_PER_DAY, VERIFY_TOKEN_HOURS, type NotifyEmailDto } from '@pvh/shared';
+import { notifyAddress, studentResetReadyAt, VERIFY_LINKS_PER_DAY, VERIFY_TOKEN_HOURS, type NotifyEmailDto } from '@pvh/shared';
 import { assertPermission, isStudentOnly } from '../../common/guards/permission.js';
 import { describeError } from '../../common/logging/log-format.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -23,7 +23,8 @@ import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.ser
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { addressHash, maskEmail, newOpaqueToken, tokenHash } from './email-crypto.js';
 import { EmailSenderService } from './email-sender.service.js';
-import { renderLoginEmailNotice, renderVerifyEmail } from './email-template.js';
+import { renderAddressChangedNotice, renderLoginEmailNotice, renderVerifyEmail } from './email-template.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { verifyPassword } from '../auth/password.js';
 import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 
@@ -33,9 +34,11 @@ const DAY_SEC = 24 * 3600;
 const BULK_MAX = 2000;
 
 // Bước 43 – địa chỉ nhận thông báo và xác minh email.
-// - Email đăng nhập (`users.email`) giữ nguyên vai trò. `notify_email` để nhận thông báo; với nhân sự nó còn nhận thư mật
-//   khẩu và, khi chủ tài khoản (nhập lại mật khẩu) hoặc quản trị bật `notify_login`, dùng được để đăng nhập song song với
-//   tài khoản cấp sẵn. Học sinh chỉ dùng `notify_email` để nhận tin.
+// - Email đăng nhập (`users.email`) giữ nguyên vai trò. `notify_email` để nhận thông báo và thư mật khẩu (học sinh: link
+//   quên mật khẩu chỉ sau STUDENT_RESET_WAIT_HOURS kể từ lúc xác minh); với nhân sự, khi chủ tài khoản (nhập lại mật khẩu)
+//   hoặc quản trị bật `notify_login`, còn dùng được để đăng nhập song song với tài khoản cấp sẵn.
+// - Đặt/đổi/xoá `notify_email` phải nhập lại mật khẩu hiện tại; địa chỉ cũ đã xác minh nhận thư báo, chủ tài khoản nhận
+//   thông báo trên cổng.
 // - Link xác minh một lần, hạn 24 giờ, token mờ (CSDL chỉ lưu hash); đổi địa chỉ thì link cũ hết dùng được; tối đa 5 link/ngày/
 //   người; mọi lỗi trả CÙNG một thông báo.
 // - Audit và log không bao giờ ghi địa chỉ email: chỉ "đã đặt/đã xác minh/đã xoá email nhận thông báo".
@@ -51,6 +54,7 @@ export class EmailAddressService implements OnModuleInit {
     private readonly queue: QueueService,
     private readonly sender: EmailSenderService,
     private readonly config: ConfigService<Env, true>,
+    private readonly notifications: NotificationsService,
   ) {}
 
   onModuleInit(): void {
@@ -68,28 +72,34 @@ export class EmailAddressService implements OnModuleInit {
       select: { email: true, emailVerifiedAt: true, notifyEmail: true, notifyEmailVerifiedAt: true, emailPausedAt: true, telegramChatId: true, notifyLogin: true },
     });
     const student = isStudentOnly(user);
-    const facts = student ? { ...u, email: null, emailVerifiedAt: null } : u;
-    const current = notifyAddress(facts);
-    const pending = (u.notifyEmail && !u.notifyEmailVerifiedAt) || (!student && u.email && !u.emailVerifiedAt && !u.notifyEmail);
+    const current = notifyAddress(u);
+    const pending = (u.notifyEmail && !u.notifyEmailVerifiedAt) || (u.email && !u.emailVerifiedAt && !u.notifyEmail);
+    // Học sinh: email nhận thông báo đã xác minh chỉ nhận link quên mật khẩu sau thời gian chờ.
+    const readyAt = student && u.notifyEmail ? studentResetReadyAt(u.notifyEmailVerifiedAt) : null;
+    const waiting = !!readyAt && readyAt.getTime() > Date.now();
     return {
       current: current ? maskEmail(current) : null,
       source: current ? (u.notifyEmail && u.notifyEmailVerifiedAt ? 'notify' : 'login') : null,
       state: u.emailPausedAt ? 'paused' : current ? 'verified' : pending ? 'pending' : 'none',
       notifyEmail: u.notifyEmail,
       notifyEmailVerified: !!u.notifyEmailVerifiedAt,
-      loginEmail: student ? null : u.email,
-      loginEmailVerified: !student && !!u.emailVerifiedAt,
-      canUseLoginEmail: !student && !!u.email,
+      loginEmail: u.email,
+      loginEmailVerified: !!u.emailVerifiedAt,
+      canUseLoginEmail: !!u.email,
       telegramLinked: !!u.telegramChatId,
       notifyLogin: u.notifyLogin,
       canUseNotifyForLogin: !student && !!u.notifyEmail && !!u.notifyEmailVerifiedAt,
+      resetUsable: !!u.notifyEmail && !!u.notifyEmailVerifiedAt && !waiting,
+      resetReadyAt: waiting && readyAt ? readyAt.toISOString() : null,
     };
   }
 
-  // Đặt/đổi email nhận thông báo: mất xác minh cũ, bỏ tạm ngừng, gửi link xác minh mới.
-  async setNotifyEmail(user: AuthUser, email: string, ip?: string): Promise<NotifyEmailDto> {
+  // Đặt/đổi email nhận thông báo (phải nhập lại mật khẩu hiện tại): mất xác minh cũ, bỏ tạm ngừng, gửi link xác minh mới,
+  // báo tới địa chỉ CŨ đã xác minh và vào hộp thông báo trên cổng.
+  async setNotifyEmail(user: AuthUser, email: string, password: string, ip?: string): Promise<NotifyEmailDto> {
+    await this.confirmPassword(user, password);
     const address = email.trim().toLowerCase();
-    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { notifyEmail: true, notifyEmailVerifiedAt: true } });
+    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { fullName: true, notifyEmail: true, notifyEmailVerifiedAt: true } });
     if (u.notifyEmail === address && u.notifyEmailVerifiedAt) return this.status(user);
     await this.prisma.user.update({
       where: { id: BigInt(user.id) },
@@ -97,28 +107,52 @@ export class EmailAddressService implements OnModuleInit {
       data: { notifyEmail: address, notifyEmailVerifiedAt: null, notifyLogin: false, emailPausedAt: null, emailFailCount: 0 },
     });
     await this.record(user, 'email.notify_set', ip);
+    if (u.notifyEmail !== address) await this.warnAddressChanged(user, u.fullName, u.notifyEmailVerifiedAt ? u.notifyEmail : null, address);
     await this.sendLink(BigInt(user.id), 'VERIFY_NOTIFY');
     return this.status(user);
   }
 
-  async removeNotifyEmail(user: AuthUser, ip?: string): Promise<NotifyEmailDto> {
+  async removeNotifyEmail(user: AuthUser, password: string, ip?: string): Promise<NotifyEmailDto> {
+    await this.confirmPassword(user, password);
+    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { fullName: true, notifyEmail: true, notifyEmailVerifiedAt: true } });
     await this.prisma.user.update({ where: { id: BigInt(user.id) }, data: { notifyEmail: null, notifyEmailVerifiedAt: null, notifyLogin: false, emailPausedAt: null, emailFailCount: 0 } });
     await this.prisma.emailToken.updateMany({ where: { userId: BigInt(user.id), purpose: 'VERIFY_NOTIFY', usedAt: null }, data: { usedAt: new Date() } });
     await this.record(user, 'email.notify_remove', ip);
+    if (u.notifyEmail) await this.warnAddressChanged(user, u.fullName, u.notifyEmailVerifiedAt ? u.notifyEmail : null, null);
     return this.status(user);
+  }
+
+  // Thư báo (không link) tới địa chỉ cũ đã xác minh + thông báo trên cổng (kênh web). Lỗi gửi thư chỉ ghi log.
+  private async warnAddressChanged(user: AuthUser, fullName: string, oldVerified: string | null, next: string | null): Promise<void> {
+    const student = isStudentOnly(user);
+    const masked = next ? maskEmail(next) : null;
+    const advice = student ? 'Nếu không phải em làm, báo ngay giáo viên chủ nhiệm.' : 'Nếu không phải bạn làm, đổi mật khẩu ngay và báo quản trị hệ thống.';
+    await this.notifications.notify(
+      [{ userId: user.id, title: next ? 'Email nhận thông báo vừa được đổi' : 'Email nhận thông báo vừa bị xoá', body: `${next ? `Địa chỉ mới: ${masked} (chờ xác minh).` : 'Tài khoản không còn email nhận thông báo.'} ${advice}` }],
+      'web',
+    );
+    if (!oldVerified) return;
+    await this.mail
+      .send({ to: oldVerified, ...renderAddressChangedNotice(fullName, masked, student) })
+      .catch((err) => this.logger.warn(`Không gửi được thư báo đổi email nhận thông báo: ${describeError(err)}`));
+  }
+
+  // Nhập lại mật khẩu hiện tại (đổi/xoá email, bật đăng nhập bằng email): sai 5 lần trong 15 phút thì tạm chặn.
+  private async confirmPassword(user: AuthUser, password: string): Promise<void> {
+    const { count } = await this.limits.peek('email-password', user.id);
+    if (count >= 5) throw new HttpException('Nhập sai mật khẩu quá nhiều lần, thử lại sau ít phút', HttpStatus.TOO_MANY_REQUESTS);
+    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { passwordHash: true } });
+    if (!(await verifyPassword(password, me.passwordHash))) {
+      await this.limits.increment('email-password', user.id, 900);
+      throw new BadRequestException('Mật khẩu xác nhận không đúng');
+    }
+    await this.limits.reset('email-password', user.id);
   }
 
   // Chủ tài khoản (nhân sự) bật/tắt dùng email cá nhân đã xác minh để đăng nhập: phải nhập lại mật khẩu.
   async setLoginUse(user: AuthUser, enabled: boolean, password: string, ip?: string): Promise<NotifyEmailDto> {
     if (isStudentOnly(user)) throw new ForbiddenException('Học sinh đăng nhập bằng mã học sinh');
-    const { count } = await this.limits.peek('email-login-password', user.id);
-    if (count >= 5) throw new HttpException('Nhập sai mật khẩu quá nhiều lần, thử lại sau ít phút', HttpStatus.TOO_MANY_REQUESTS);
-    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { passwordHash: true } });
-    if (!(await verifyPassword(password, me.passwordHash))) {
-      await this.limits.increment('email-login-password', user.id, 900);
-      throw new BadRequestException('Mật khẩu xác nhận không đúng');
-    }
-    await this.limits.reset('email-login-password', user.id);
+    await this.confirmPassword(user, password);
     await this.applyLoginUse(BigInt(user.id), enabled, user, ip);
     return this.status(user);
   }
@@ -172,18 +206,18 @@ export class EmailAddressService implements OnModuleInit {
     }
   }
 
-  // Gửi lại link cho địa chỉ đang chờ xác minh (email nhận thông báo, hoặc email đăng nhập của nhân sự).
+  // Gửi lại link cho địa chỉ đang chờ xác minh (email nhận thông báo, hoặc email đăng nhập do trường cấp).
   async resend(user: AuthUser): Promise<NotifyEmailDto> {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { email: true, emailVerifiedAt: true, notifyEmail: true, notifyEmailVerifiedAt: true } });
     if (u.notifyEmail && !u.notifyEmailVerifiedAt) await this.sendLink(BigInt(user.id), 'VERIFY_NOTIFY');
-    else if (!isStudentOnly(user) && u.email && !u.emailVerifiedAt) await this.sendLink(BigInt(user.id), 'VERIFY_LOGIN');
+    else if (u.email && !u.emailVerifiedAt) await this.sendLink(BigInt(user.id), 'VERIFY_LOGIN');
     else throw new BadRequestException('Không có địa chỉ nào đang chờ xác minh');
     return this.status(user);
   }
 
-  // Nhân sự xác minh email đăng nhập để nhận thông báo (không đổi gì ở đăng nhập/quên mật khẩu).
+  // Xác minh email đăng nhập do trường cấp (nhân sự, hoặc học sinh được nhập kèm email) để nhận thông báo. Không đổi gì ở
+  // đăng nhập/quên mật khẩu (email đăng nhập vốn đã nhận link quên mật khẩu).
   async verifyLogin(user: AuthUser): Promise<NotifyEmailDto> {
-    if (isStudentOnly(user)) throw new ForbiddenException('Học sinh dùng email nhận thông báo riêng trong Hồ sơ');
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { email: true, emailVerifiedAt: true } });
     if (!u.email) throw new BadRequestException('Tài khoản chưa có email đăng nhập');
     if (u.emailVerifiedAt) return this.status(user);
