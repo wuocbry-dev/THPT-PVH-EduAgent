@@ -18,7 +18,8 @@ import { BackupService } from '../backup/backup.service.js';
 import { BriefSourcesService } from '../brief-sources/brief-sources.service.js';
 import { EventsService } from '../events/events.service.js';
 import { MonitoringService } from '../monitoring/monitoring.service.js';
-import { resolveDelivery } from '../notifications/delivery.js';
+import { resolveDelivery, wantsEmail } from '../notifications/delivery.js';
+import { EmailDispatchService } from '../notifications/email-dispatch.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { dailyCron, vnWeekday } from '../routines/routine-rules.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -26,6 +27,7 @@ import { TimetableViewService } from '../timetable/timetable-view.service.js';
 import { UsersService } from '../users/users.service.js';
 import {
   briefCounts,
+  briefEmailSummary,
   briefProfile,
   briefSkipReason,
   buildBrief,
@@ -48,7 +50,7 @@ const BRIEF_BODY_MAX = 3500;
 export const briefPreferenceSchema = z.strictObject({
   enabled: z.boolean(),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ gửi phải có dạng HH:mm, ví dụ 06:30'),
-  channel: z.enum(['auto', 'telegram', 'web']),
+  channel: z.enum(['auto', 'telegram', 'web', 'email']),
 });
 export type BriefPreferenceInput = z.infer<typeof briefPreferenceSchema>;
 
@@ -85,6 +87,7 @@ export class BriefService {
     private readonly events: EventsService,
     private readonly monitoring: MonitoringService,
     private readonly backups: BackupService,
+    private readonly email: EmailDispatchService,
     config: ConfigService<Env, true>,
   ) {
     this.proactive = config.get('AGENT_PROACTIVE_ENABLED', { infer: true });
@@ -177,11 +180,26 @@ export class BriefService {
       }
     }
     await this.notifications.notify([{ userId: user.id, title: brief.title, body }], delivery);
+    // Bước 43: chọn kênh email → thêm một email chỉ có số lượng từng nhóm (không gửi đoạn Claude viết), hết hạn sau 12 giờ.
+    const emailed = wantsEmail(pref.channel)
+      ? (await this.email.queueEmails([
+          {
+            userId: user.id,
+            category: 'brief',
+            ref: { type: 'brief', id: user.id },
+            mark: day,
+            title: brief.title,
+            body: briefEmailSummary(buildBrief(facts, 'telegram')),
+            chosenEmail: true,
+            expiresAt: new Date(now.getTime() + 12 * 3600_000),
+          },
+        ])) > 0
+      : false;
     await this.audit.record({
       userId: user.id,
       channel: 'scheduler',
       action: 'agent.brief',
-      params: { profile, counts: briefCounts(brief), delivery, claude: usedClaude, ...(fallback ? { fallback } : {}) },
+      params: { profile, counts: briefCounts(brief), delivery, claude: usedClaude, ...(fallback ? { fallback } : {}), ...(emailed ? { email: true } : {}) },
       ok: true,
     });
     return { sent: true, usedClaude, delivery };

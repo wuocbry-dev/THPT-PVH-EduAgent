@@ -36,7 +36,7 @@ import {
   type AuditChannel,
 } from '../audit-log/audit-log.service.js';
 import { MediaService } from '../media/media.service.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import { contentMark, NotificationsService } from '../notifications/notifications.service.js';
 import {
   collectMediaRefs,
   mediaIdsInContent,
@@ -660,7 +660,12 @@ export class PostsService {
                   ? `Bài "${post.title}" đã được duyệt và đăng lên website.`
                   : `Bài "${post.title}" đã được duyệt, hẹn đăng lúc ${at}.`,
             };
-      await this.notifications.notify([{ userId: post.authorId, ...entry }]);
+      // Bước 43: loại `post_review` (email nếu tác giả chưa liên kết Telegram); mốc theo kết quả + lần gửi duyệt.
+      await this.notifications.notify([{ userId: post.authorId, ...entry }], 'telegram', {
+        category: 'post_review',
+        ref: { type: 'post', id: post.id },
+        mark: contentMark(entry.title, entry.body, new Date().toISOString().slice(0, 16)),
+      });
     } catch (err) {
       this.logger.error(`Không báo được tác giả bài ${post.id}: ${String(err)}`);
     }

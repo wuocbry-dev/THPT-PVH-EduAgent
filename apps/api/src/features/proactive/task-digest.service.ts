@@ -13,7 +13,8 @@ import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { vnDay } from '../agent/agent-guard-rules.js';
 import { AgentService } from '../agent/agent.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
-import { resolveDelivery } from '../notifications/delivery.js';
+import { resolveDelivery, wantsEmail } from '../notifications/delivery.js';
+import { EmailDispatchService } from '../notifications/email-dispatch.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { TasksService, type TaskFollowUp } from '../tasks/tasks.service.js';
 import { TelegramBotService, type TelegramButton } from '../telegram/telegram-bot.service.js';
@@ -24,7 +25,7 @@ import { followUpMessage, followUpSystemPrompt } from './proactive-prompts.js';
 
 export const taskDigestPreferenceSchema = z.strictObject({
   enabled: z.boolean(),
-  channel: z.enum(['auto', 'telegram', 'web']),
+  channel: z.enum(['auto', 'telegram', 'web', 'email']),
 });
 export type TaskDigestPreferenceInput = z.infer<typeof taskDigestPreferenceSchema>;
 
@@ -62,6 +63,7 @@ export class TaskDigestService implements OnModuleInit {
     private readonly telegram: TelegramBotService,
     private readonly queue: QueueService,
     private readonly audit: AuditLogService,
+    private readonly email: EmailDispatchService,
     config: ConfigService<Env, true>,
   ) {
     this.proactive = config.get('AGENT_PROACTIVE_ENABLED', { infer: true });
@@ -152,11 +154,26 @@ export class TaskDigestService implements OnModuleInit {
         'web',
       );
     }
+    // Bước 43: chọn kênh email → thêm một email tóm tắt (số việc + các dòng đầu, cắt ≤ 200 ký tự) dẫn tới trang Giao việc.
+    const emailed = wantsEmail(pref.channel)
+      ? (await this.email.queueEmails([
+          {
+            userId: user.id,
+            category: 'task_digest',
+            ref: { type: 'task_digest', id: user.id },
+            mark: vnDay(now),
+            title,
+            body: `${items.length} việc giao nhiều người còn mở. ${lines.join(' · ')}`,
+            chosenEmail: true,
+            expiresAt: new Date(now.getTime() + 24 * 3600_000),
+          },
+        ])) > 0
+      : false;
     await this.audit.record({
       userId: user.id,
       channel: 'scheduler',
       action: 'agent.task_digest',
-      params: { tasks: items.length, delivery },
+      params: { tasks: items.length, delivery, ...(emailed ? { email: true } : {}) },
       ok: true,
     });
     return { sent: true, delivery };

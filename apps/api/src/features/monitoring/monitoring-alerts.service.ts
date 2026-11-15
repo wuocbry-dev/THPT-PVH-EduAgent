@@ -91,7 +91,7 @@ export class MonitoringAlertsService {
       }
       return null;
     }
-    await this.send(heading, detail, excludeUserIds);
+    await this.send(heading, detail, excludeUserIds, { id: row.id, mark: 'open' });
     const dto = toAlertDto(row);
     for (const listener of this.openedListeners) {
       listener(dto, row.key).catch((err: unknown) => this.logger.error(`Lỗi xử lý cảnh báo mới ${row.key}: ${String(err)}`));
@@ -102,11 +102,12 @@ export class MonitoringAlertsService {
   // Đóng mọi cảnh báo đang mở của key; `notify` = gửi tin báo đã ổn (vd. dịch vụ hồi phục). Trả về số cảnh báo đã đóng.
   async resolveByKey(key: string, notify?: { title: string; detail?: string }): Promise<number> {
     if (this.openWithoutDb.delete(key) && notify && this.enabled) await this.sendDirect(notify.title, notify.detail);
+    const opened = notify ? await this.prisma.systemAlert.findFirst({ where: { key, resolvedAt: null }, select: { id: true } }) : null;
     const { count } = await this.prisma.systemAlert.updateMany({
       where: { key, resolvedAt: null },
       data: { resolvedAt: new Date() },
     });
-    if (count > 0 && notify && this.enabled) await this.send(notify.title, notify.detail);
+    if (count > 0 && notify && this.enabled) await this.send(notify.title, notify.detail, [], opened ? { id: opened.id, mark: 'resolved' } : undefined);
     return count;
   }
 
@@ -187,13 +188,20 @@ export class MonitoringAlertsService {
           this.logger.warn(`Không gửi được chẩn đoán qua Telegram, ghi vào hộp thông báo web: ${String(err)}`);
         }
       }
-      await this.notifications.notify([{ userId: r.id, title, body }], 'web');
+      await this.notifications.notify([{ userId: r.id, title, body }], 'web', {
+        category: 'system_alert',
+        ref: { type: 'system_alert', id: alert.id },
+        mark: 'diagnosis',
+        linkPath: '/admin/loi-he-thong',
+      });
       sent++;
     }
     return { sent };
   }
 
-  private async send(title: string, detail?: string, excludeUserIds: string[] = []): Promise<void> {
+  // Bước 43: loại `system_alert` → ADMIN chưa liên kết Telegram nhận thêm email (vẫn sau công tắc `telegram.admin_alerts` và
+  // trần ALERT_MESSAGES_PER_HOUR ở trên); chỉ người có `setting:manage` (EMAIL_CATEGORIES), không tắt được.
+  private async send(title: string, detail?: string, excludeUserIds: string[] = [], ref?: { id: bigint; mark: string }): Promise<void> {
     try {
       if ((await this.settings.effective('telegram.admin_alerts')) !== 'true') return;
       const { count } = await this.limits.increment('monitor-alert', 'all', 3600);
@@ -213,8 +221,11 @@ export class MonitoringAlertsService {
       const linked = recipients.filter((r) => r.telegramChatId);
       const unlinked = recipients.filter((r) => !r.telegramChatId);
       this.knownChats = linked.map((r) => r.telegramChatId!);
-      await this.notifications.notify(linked.map((r) => entry(r.id)), 'telegram');
-      await this.notifications.notify(unlinked.map((r) => entry(r.id)), 'web');
+      const options = ref
+        ? { category: 'system_alert' as const, ref: { type: 'system_alert', id: ref.id }, mark: ref.mark, linkPath: '/admin' }
+        : undefined;
+      await this.notifications.notify(linked.map((r) => entry(r.id)), 'telegram', options);
+      await this.notifications.notify(unlinked.map((r) => entry(r.id)), 'web', options);
     } catch (err) {
       this.logger.error(`Không gửi được cảnh báo "${title}": ${String(err)}`);
     }

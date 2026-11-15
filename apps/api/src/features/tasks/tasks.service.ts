@@ -35,7 +35,7 @@ import {
   AuditLogService,
   type AuditChannel,
 } from '../audit-log/audit-log.service.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationsService, vnDayMark } from '../notifications/notifications.service.js';
 import { PrivateFilesService, toPrivateFileDto } from '../private-files/private-files.service.js';
 import type {
   AssigneeSelection,
@@ -259,6 +259,7 @@ export class TasksService {
         .filter((p) => p.toString() !== user.id)
         .map((userId) => ({ userId, title: 'Bạn được giao việc mới', body: `Việc "${task.title}", hạn ${fmt(task.dueAt)}.` })),
       'web',
+      { category: 'task_assigned', ref: { type: 'task', id: task.id } },
     );
     return (await this.toDtos([task], user))[0];
   }
@@ -467,6 +468,7 @@ export class TasksService {
     await this.notifications.notify(
       added.map((userId) => ({ userId, title: 'Bạn được giao việc mới', body: `Việc "${task.title}", hạn ${fmt(task.dueAt)}.` })),
       'web',
+      { category: 'task_assigned', ref: { type: 'task', id: task.id } },
     );
     return this.progress(user, id);
   }
@@ -626,8 +628,10 @@ export class TasksService {
     const body = (fullName: string) =>
       custom ? `Chào ${fullName},\n${custom}` : `Việc "${task.title}" (hạn ${fmt(task.dueAt)}) bạn chưa báo hoàn thành.`;
     const item = (p: (typeof pending)[number]) => ({ userId: p.userId, title, body: body(p.user.fullName) });
-    await this.notifications.notify(pending.filter((p) => p.user.telegramChatId).map(item), 'telegram');
-    await this.notifications.notify(pending.filter((p) => !p.user.telegramChatId).map(item), 'web');
+    // Bước 43: loại `task_reminder` → người chưa liên kết Telegram (hoặc bật "nhận cả tin thường") nhận thêm email; mốc theo ngày.
+    const remindOpts = { category: 'task_reminder' as const, ref: { type: 'task', id: task.id }, mark: `remind:${vnDayMark()}` };
+    await this.notifications.notify(pending.filter((p) => p.user.telegramChatId).map(item), 'telegram', remindOpts);
+    await this.notifications.notify(pending.filter((p) => !p.user.telegramChatId).map(item), 'web', remindOpts);
     await this.record(user, 'remind', task, meta, { reminded: pending.length, ...(custom ? { written: true } : {}) });
     return { reminded: pending.length };
   }

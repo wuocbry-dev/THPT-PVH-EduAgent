@@ -268,5 +268,12 @@ export function renderBlocks(sections: BriefSection[]): string {
 export const claudeSections = (brief: Brief) => brief.sections.filter((s) => !s.scoreRelated);
 export const scoreSections = (brief: Brief) => brief.sections.filter((s) => s.scoreRelated);
 
+// Bước 43: bản email của bản tin sáng = chỉ số lượng từng nhóm (không phải đoạn Claude viết, không tên đợt/hạn điểm), kèm
+// liên kết cổng do mẫu email thêm. Dùng bản `telegram` của buildBrief (mục điểm chỉ ghi số lượng).
+export function briefEmailSummary(brief: Brief): string {
+  const parts = brief.sections.filter((s) => s.count > 0).map((s) => `${s.title}: ${s.count}`);
+  return parts.length ? parts.join(' · ') : 'Hôm nay chưa có việc cần chú ý. Xem chi tiết trên cổng.';
+}
+
 // Số mục từng nhóm cho audit (không có nội dung).
 export const briefCounts = (brief: Brief) => Object.fromEntries(brief.sections.map((s) => [s.key, s.count]));

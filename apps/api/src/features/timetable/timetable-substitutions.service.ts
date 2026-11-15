@@ -21,7 +21,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { assertYearOpen } from '../academic/school-year-guard.js';
 import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import { contentMark, NotificationsService } from '../notifications/notifications.service.js';
 import { safeCell } from '../roster/excel.js';
 import type { AbsenceInput, AbsentLessonsQuery, RangeQuery, SubstitutionItem } from './dto/timetable-smart.dto.js';
 import { absentAt, applySubstitutions, busyAt, freePeriodsText, rankCandidates, type AbsenceLike, type DaySub } from './substitution-rules.js';
@@ -346,7 +346,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         title: 'Thay đổi dạy thay',
         body: `${where(date, row.period)} lớp ${row.class.name}: ${updated.substitute ? `${updated.substitute.fullName} dạy thay` : 'để tiết trống'}.`,
       });
-      await this.notifyTeachers(changes);
+      await this.notifyTeachers(changes, row.id);
       // Tiết trống được bù: báo học sinh (một lần mỗi lớp mỗi ngày).
       if (!row.substituteTeacherId && updated.substituteTeacherId) await this.notifyFilled(updated);
     }
@@ -369,7 +369,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       if (row.substituteTeacherId) {
         lines.push({ userId: row.substituteTeacherId, title: 'Huỷ tiết dạy thay', body: `Bạn không còn dạy thay ${where(date, row.period)} lớp ${row.class.name}.` });
       }
-      await this.notifyTeachers(lines);
+      await this.notifyTeachers(lines, row.id);
     }
   }
 
@@ -616,6 +616,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         body: `Thời khoá biểu mới áp dụng từ ${vnDate(effectiveDate)}: ${stale.size} tiết dạy thay không còn khớp tiết gốc. Vào trang Dạy thay để huỷ hoặc tạo lại.`,
       })),
       'web',
+      { category: 'substitution', ref: { type: 'timetable', id: _versionId }, mark: 'affected' },
     );
   }
 
@@ -646,7 +647,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         body: list.map((r) => `${where(dayText(r.date), r.period)} lớp ${r.class.name}: ${r.substitute ? `${r.substitute.fullName} dạy thay` : 'để tiết trống'}`).join('; ') + '.',
       });
     }
-    await this.notifyTeachers(lines);
+    await this.notifyTeachers(lines, upcoming[0].id);
     if (!students) return;
 
     const free = new Map<string, SubRow[]>();
@@ -698,14 +699,17 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     await this.notifications.notify(students.map((s) => ({ userId: s.studentId, title, body: defang(body) })), 'web');
   }
 
-  // Giáo viên: Telegram nếu đã liên kết, không thì hộp thông báo web.
-  private async notifyTeachers(lines: NotificationLine[]): Promise<void> {
+  // Giáo viên: Telegram nếu đã liên kết, không thì hộp thông báo web. Bước 43: loại `substitution` (email cho người chưa liên
+  // kết); mỗi dòng gửi riêng vì mốc chống trùng theo nội dung (cùng người, cùng chữ → một thư), nguồn là tiết dạy thay đầu.
+  private async notifyTeachers(lines: NotificationLine[], refId?: bigint): Promise<void> {
     if (lines.length === 0) return;
     const users = await this.prisma.user.findMany({ where: { id: { in: lines.map((l) => BigInt(l.userId)) } }, select: { id: true, telegramChatId: true } });
     const linked = new Set(users.filter((u) => u.telegramChatId).map((u) => u.id.toString()));
-    const clean = (l: NotificationLine) => ({ userId: l.userId, title: l.title, body: defang(l.body) });
-    await this.notifications.notify(lines.filter((l) => linked.has(l.userId.toString())).map(clean), 'telegram');
-    await this.notifications.notify(lines.filter((l) => !linked.has(l.userId.toString())).map(clean), 'web');
+    for (const l of lines) {
+      const entry = { userId: l.userId, title: l.title, body: defang(l.body) };
+      const options = refId ? { category: 'substitution' as const, ref: { type: 'substitution', id: refId }, mark: contentMark(l.title, l.body) } : undefined;
+      await this.notifications.notify([entry], linked.has(l.userId.toString()) ? 'telegram' : 'web', options);
+    }
   }
 
   private toDto(r: SubRow, stale: boolean): TimetableSubstitutionDto {

@@ -302,6 +302,7 @@ export class QuizzesService {
         body: `Môn ${quiz.subject.name}${until}. Vào mục Trắc nghiệm để làm bài.`,
       })),
       'web',
+      { category: 'quiz_opened', ref: { type: 'quiz', id: quiz.id }, expiresAt: quiz.closesAt },
     );
     await this.audit.record({
       userId: null,

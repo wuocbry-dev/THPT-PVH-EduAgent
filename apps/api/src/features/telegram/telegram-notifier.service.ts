@@ -5,10 +5,12 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isEmailCategory, portalLinkFor, type Role } from '@pvh/shared';
 import type { Env } from '../../config/env.validation.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { TelegramBotService } from './telegram-bot.service.js';
+import { isPublicHttps } from './telegram-review.service.js';
 
 const SWEEP_EVERY_MS = 60_000;
 const BATCH_SIZE = 50;
@@ -26,13 +28,24 @@ export class TelegramNotifierService implements OnApplicationBootstrap, OnModule
   private flushing?: Promise<number>;
   private again = false;
   private readonly failures = new Map<string, number>();
+  private readonly webOrigin: string;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly telegram: TelegramBotService,
     private readonly config: ConfigService<Env, true>,
-  ) {}
+  ) {
+    this.webOrigin = config.get('WEB_ORIGIN', { infer: true }).replace(/\/+$/, '');
+  }
+
+  // Bước 43: tin có loại (EMAIL_CATEGORIES) kèm nút "Xem trên cổng" tới trang theo loại trong cổng chính của người nhận; chỉ khi
+  // web là https công khai (Telegram từ chối nút URL localhost).
+  private portalButton(category: string | null, roles: Role[]): { text: string; url: string } | null {
+    if (!category || !isEmailCategory(category)) return null;
+    const url = `${this.webOrigin}${portalLinkFor(roles, category)}`;
+    return isPublicHttps(url) ? { text: 'Xem trên cổng', url } : null;
+  }
 
   onApplicationBootstrap(): void {
     if (!this.telegram.enabled || !this.config.get('TELEGRAM_AUTO_NOTIFY', { infer: true })) return;
@@ -82,7 +95,7 @@ export class TelegramNotifierService implements OnApplicationBootstrap, OnModule
         userId: onlyUserIds ? { in: onlyUserIds } : undefined,
         user: { telegramChatId: { not: null }, status: 'ACTIVE' },
       },
-      include: { user: { select: { telegramChatId: true } } },
+      include: { user: { select: { telegramChatId: true, roles: { select: { role: { select: { code: true } } } } } } },
       orderBy: { id: 'asc' },
       take: BATCH_SIZE,
     });
@@ -95,7 +108,10 @@ export class TelegramNotifierService implements OnApplicationBootstrap, OnModule
       });
       if (claimed.count === 0) continue;
       try {
-        await this.telegram.sendText(row.user.telegramChatId!, `🔔 ${row.title}\n\n${row.body}`);
+        const text = `${row.category === 'important_announcement' ? '❗' : '🔔'} ${row.title}\n\n${row.body}`;
+        const button = this.portalButton(row.category, row.user.roles.map((r) => r.role.code as Role));
+        if (button) await this.telegram.sendWithButtons(row.user.telegramChatId!, text, [button]);
+        else await this.telegram.sendText(row.user.telegramChatId!, text);
         this.failures.delete(row.id.toString());
         sent++;
       } catch (err) {

@@ -64,7 +64,7 @@ export class DeadlineReminderProcessor {
             title: 'Công việc đã quá hạn',
             body: `Việc "${task.title}" đã quá hạn từ ${fmt(task.dueAt)}.`,
           },
-        ]);
+        ], 'telegram', { category: 'task_reminder', ref: { type: 'task', id: task.id }, mark: 'overdue' });
       }
     }
 
@@ -86,7 +86,7 @@ export class DeadlineReminderProcessor {
             title: 'Sắp đến hạn công việc',
             body: `Việc "${task.title}" đến hạn lúc ${fmt(task.dueAt)} (trong vòng ${hours} giờ).`,
           },
-        ]);
+        ], 'telegram', { category: 'task_reminder', ref: { type: 'task', id: task.id }, mark: `due:${task.dueAt.toISOString()}`, expiresAt: task.dueAt });
       }
     }
 

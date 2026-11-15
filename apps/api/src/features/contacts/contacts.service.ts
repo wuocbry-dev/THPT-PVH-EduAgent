@@ -238,6 +238,7 @@ export class ContactsService {
       await this.notifications.notify(
         handlers.map((h) => ({ userId: h.id, title: 'Có liên hệ mới', body: `Liên hệ #${contactId}: ${subject.slice(0, 150)}` })),
         'web',
+        { category: 'contact_new', ref: { type: 'contact', id: contactId } },
       );
     } catch (err) {
       this.logger.warn(`Không báo được người xử lý liên hệ: ${describeError(err)}`);
