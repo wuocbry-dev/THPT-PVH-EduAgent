@@ -24,6 +24,9 @@ export interface UserDto {
   // Lớp của năm học hiện hành (học sinh) hoặc lớp chủ nhiệm (giáo viên).
   className: string | null;
   createdAt: string;
+  // Bổ sung bước 43: email cá nhân đã xác minh (che bớt) và đã bật dùng để đăng nhập chưa – để quản trị bật/tắt hộ.
+  personalEmail: string | null;
+  personalEmailLogin: boolean;
 }
 
 export interface UserListDto {

@@ -86,6 +86,26 @@ Bạn nhận thư này vì ${escapeHtml(c.reason)}.<br>
   return { subject, text, html };
 }
 
+// Bổ sung bước 43: báo email cá nhân vừa được bật/tắt dùng để đăng nhập (không link, không mã).
+export function renderLoginEmailNotice(recipientName: string, masked: string, enabled: boolean, byAdmin: boolean): { subject: string; text: string; html: string } {
+  const subject = `[THPT Phan Văn Hớn] ${enabled ? 'Email cá nhân đã dùng được để đăng nhập' : 'Email cá nhân thôi dùng để đăng nhập'}`;
+  const who = byAdmin ? 'Quản trị hệ thống vừa' : 'Bạn vừa';
+  const lines = [
+    enabled
+      ? `${who} bật đăng nhập bằng email ${masked} cho tài khoản của bạn. Tài khoản được cấp trước đây vẫn đăng nhập được như cũ.`
+      : `${who} tắt đăng nhập bằng email ${masked}. Bạn vẫn đăng nhập bằng tài khoản được cấp; email này vẫn nhận thông báo.`,
+    'Nếu không phải bạn hay quản trị của trường làm việc này, hãy đổi mật khẩu ngay và báo nhà trường.',
+  ];
+  const text = [`Chào ${recipientName},`, '', ...lines, '', 'Trường THPT Phan Văn Hớn – thư tự động, vui lòng không trả lời.'].join('\n');
+  const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:24px;background:#f2f6f9;font-family:Arial,Helvetica,sans-serif">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #dbe4ec">
+<tr><td style="background:${NAVY};color:#ffffff;padding:16px 24px;border-radius:14px 14px 0 0;font-weight:600">Trường THPT Phan Văn Hớn</td></tr>
+<tr><td style="padding:20px 24px;font-size:14px;color:#1f2933;line-height:1.6">${safe(`Chào ${recipientName},`)}<br>${lines.map((l) => escapeHtml(l)).join('<br>')}</td></tr>
+</table></body></html>`;
+  return { subject, text, html };
+}
+
 // Thư xác minh địa chỉ (không phụ thuộc công tắc email thông báo). Link một lần, hạn 24 giờ.
 export function renderVerifyEmail(recipientName: string, verifyUrl: string, forLogin: boolean): { subject: string; text: string; html: string } {
   const subject = `${'[THPT Phan Văn Hớn] '}Xác minh địa chỉ email`;

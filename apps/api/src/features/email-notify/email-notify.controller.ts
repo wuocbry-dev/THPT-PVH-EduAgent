@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Post, Put, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
@@ -6,10 +6,14 @@ import { Public } from '../../common/decorators/public.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import {
+  adminNotifyLoginSchema,
   notifyEmailSchema,
+  notifyLoginSchema,
   preferencesSchema,
   tokenSchema,
+  type AdminNotifyLoginInput,
   type NotifyEmailInput,
+  type NotifyLoginInput,
   type PreferencesInput,
   type TokenInput,
 } from './dto/email-notify.dto.js';
@@ -53,6 +57,17 @@ export class EmailNotifyController {
   @HttpCode(200)
   verifyLogin(@CurrentUser() user: AuthUser) {
     return this.addresses.verifyLogin(user);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Put('me/notify-email/login')
+  setLogin(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(notifyLoginSchema)) body: NotifyLoginInput, @Req() req: Request) {
+    return this.addresses.setLoginUse(user, body.enabled, body.password, req.ip);
+  }
+
+  @Put('users/:id/notify-email-login')
+  setLoginFor(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(adminNotifyLoginSchema)) body: AdminNotifyLoginInput, @Req() req: Request) {
+    return this.addresses.setLoginUseFor(user, id, body.enabled, req.ip);
   }
 
   @Get('me/notification-preferences')

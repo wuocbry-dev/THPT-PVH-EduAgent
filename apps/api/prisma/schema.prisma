@@ -63,7 +63,7 @@ model User {
   // Khi bật, mọi API trừ /auth/me, /auth/change-password (và logout/refresh) trả 403 PASSWORD_CHANGE_REQUIRED.
   mustChangePassword Boolean    @default(false) @map("must_change_password")
   // Bước 43 – email thông báo. Email đăng nhập (`email`) giữ nguyên vai trò (đăng nhập, quên mật khẩu); `notify_email` là
-  // địa chỉ nhận thông báo riêng, KHÔNG dùng để đăng nhập hay đặt lại mật khẩu, không UNIQUE (anh chị em có thể dùng chung
+  // địa chỉ nhận thông báo riêng (nhân sự: còn nhận thư mật khẩu, và đăng nhập được khi bật notify_login), không UNIQUE (anh chị em có thể dùng chung
   // email gia đình). Chưa xác minh thì không bao giờ nhận thư. Hỏng nhiều lần thì tạm ngừng (`email_paused_at`).
   emailVerifiedAt       DateTime? @map("email_verified_at") @db.Timestamptz
   notifyEmail           String?   @map("notify_email") @db.VarChar(150)
@@ -74,6 +74,9 @@ model User {
   notifyAlsoRegular     Boolean   @default(false) @map("notify_also_regular")
   notifyQuietStart      String?   @map("notify_quiet_start") @db.VarChar(5)
   notifyQuietEnd        String?   @map("notify_quiet_end") @db.VarChar(5)
+  // Bổ sung bước 43: nhân sự dùng email nhận thông báo ĐÃ XÁC MINH để đăng nhập (tài khoản cấp sẵn vẫn dùng được). Duy nhất
+  // trong các địa chỉ đang bật (index một phần ở migration), CHECK chỉ bật khi đã xác minh.
+  notifyLogin           Boolean   @default(false) @map("notify_login")
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 

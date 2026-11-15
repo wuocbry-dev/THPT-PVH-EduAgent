@@ -287,7 +287,12 @@ export class RosterService {
         select: { studentCode: true, user: { select: { enrollments: { where: { status: 'GRADUATED' }, select: { schoolYear: { select: { name: true } } } } } } },
       }),
       this.prisma.teacherProfile.findMany({ where: { teacherCode: { in: codes } }, select: { teacherCode: true } }),
-      emails.length ? this.prisma.user.findMany({ where: { email: { in: emails } }, select: { email: true } }) : [],
+      // Bổ sung bước 43: email cá nhân đang dùng để đăng nhập cũng coi như đã có (không cấp làm email đăng nhập mới).
+      emails.length
+        ? this.prisma.user
+            .findMany({ where: { OR: [{ email: { in: emails } }, { notifyEmail: { in: emails }, notifyLogin: true }] }, select: { email: true, notifyEmail: true, notifyLogin: true } })
+            .then((rows) => rows.flatMap((r) => [{ email: r.email }, ...(r.notifyLogin && r.notifyEmail ? [{ email: r.notifyEmail }] : [])]))
+        : [],
     ]);
     const ctx: RosterContext = {
       classes: new Map(

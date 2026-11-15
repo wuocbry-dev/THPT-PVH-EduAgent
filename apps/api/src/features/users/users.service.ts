@@ -120,7 +120,28 @@ export class UsersService {
   async findCredentials(
     where: { email: string } | { code: string } | { id: string },
   ): Promise<UserCredentials | null> {
-    const user = await this.prisma.user.findFirst({
+    // Bổ sung bước 43: email chưa phải email đăng nhập của ai thì thử email cá nhân đã xác minh mà chủ tài khoản đã bật
+    // "dùng để đăng nhập" (duy nhất nhờ index một phần). Email đăng nhập luôn được ưu tiên.
+    const user =
+      (await this.findCredentialRow(where)) ??
+      ('email' in where
+        ? await this.prisma.user.findFirst({
+            where: { notifyEmail: where.email, notifyLogin: true, notifyEmailVerifiedAt: { not: null } },
+            select: { id: true, email: true, passwordHash: true, status: true },
+          })
+        : null);
+    if (!user) return null;
+    return {
+      id: user.id.toString(),
+      email: user.email,
+      passwordHash: user.passwordHash,
+      active: user.status === 'ACTIVE',
+      status: user.status,
+    };
+  }
+
+  private findCredentialRow(where: { email: string } | { code: string } | { id: string }) {
+    return this.prisma.user.findFirst({
       where:
         'email' in where
           ? { email: where.email }
@@ -134,14 +155,6 @@ export class UsersService {
               },
       select: { id: true, email: true, passwordHash: true, status: true },
     });
-    if (!user) return null;
-    return {
-      id: user.id.toString(),
-      email: user.email,
-      passwordHash: user.passwordHash,
-      active: user.status === 'ACTIVE',
-      status: user.status,
-    };
   }
 
   // Người dùng tự đặt mật khẩu (đổi mật khẩu, đặt lại qua quên mật khẩu): bỏ cờ buộc đổi mật khẩu (bước 36).

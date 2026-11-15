@@ -234,6 +234,9 @@ export interface NotifyEmailDto {
   loginEmailVerified: boolean;
   canUseLoginEmail: boolean;
   telegramLinked: boolean;
+  // Bổ sung bước 43: nhân sự dùng email nhận thông báo đã xác minh để đăng nhập (song song với tài khoản cấp sẵn).
+  notifyLogin: boolean;
+  canUseNotifyForLogin: boolean;
 }
 
 export interface NotificationPreferenceDto {

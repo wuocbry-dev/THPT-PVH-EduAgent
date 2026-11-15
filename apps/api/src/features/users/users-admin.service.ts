@@ -18,6 +18,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { UNUSABLE_PASSWORD_HASH } from '../activation/activation.service.js';
 import { hashPassword } from '../auth/password.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { maskEmail } from '../email-notify/email-crypto.js';
 import type {
   CreateUserInput,
   ListUsersQuery,
@@ -82,7 +83,10 @@ export class UsersAdminService {
     ip?: string,
   ): Promise<UserDto> {
     assertPermission(actor, 'user:manage');
-    if (await this.prisma.user.findUnique({ where: { email: input.email } })) {
+    if (
+      (await this.prisma.user.findUnique({ where: { email: input.email } })) ||
+      (await this.prisma.user.findFirst({ where: { notifyEmail: input.email, notifyLogin: true }, select: { id: true } }))
+    ) {
       throw new ConflictException('Email đã được sử dụng');
     }
     const roleIds = await this.roleIds(input.roles);
@@ -279,5 +283,7 @@ function toUserDto(user: UserWithRoles): UserDto {
     code: user.studentProfile?.studentCode ?? user.teacherProfile?.teacherCode ?? null,
     className: user.enrollments[0]?.class.name ?? user.homeroomClasses[0]?.name ?? null,
     createdAt: user.createdAt.toISOString(),
+    personalEmail: user.notifyEmail && user.notifyEmailVerifiedAt ? maskEmail(user.notifyEmail) : null,
+    personalEmailLogin: user.notifyLogin,
   };
 }

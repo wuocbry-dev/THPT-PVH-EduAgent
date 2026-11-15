@@ -22,6 +22,12 @@ export const preferencesSchema = z
   });
 export type PreferencesInput = z.infer<typeof preferencesSchema>;
 
+// Bổ sung bước 43: bật/tắt dùng email cá nhân đã xác minh để đăng nhập (chủ tài khoản nhập lại mật khẩu; quản trị thì không).
+export const notifyLoginSchema = z.object({ enabled: z.boolean(), password: z.string().min(1, 'Nhập mật khẩu hiện tại').max(200) });
+export type NotifyLoginInput = z.infer<typeof notifyLoginSchema>;
+export const adminNotifyLoginSchema = z.object({ enabled: z.boolean() });
+export type AdminNotifyLoginInput = z.infer<typeof adminNotifyLoginSchema>;
+
 // Token trong link email: chuỗi mờ base64url.
 export const tokenSchema = z.object({ token: z.string().min(20).max(200).regex(/^[A-Za-z0-9_-]+$/, 'Link không hợp lệ') });
 export type TokenInput = z.infer<typeof tokenSchema>;

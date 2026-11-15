@@ -26,6 +26,8 @@ export const ROUTES: Record<string, Access> = {
   'DELETE /me/notify-email': 'self',
   'POST /me/notify-email/resend': 'self',
   'POST /me/login-email/verify': STAFF, // học sinh dùng email nhận thông báo riêng → 403
+  'PUT /me/notify-email/login': STAFF, // bật/tắt đăng nhập bằng email cá nhân đã xác minh (nhập lại mật khẩu); học sinh → 403
+  'PUT /users/:id/notify-email-login': ['user:manage'], // quản trị bật/tắt hộ cho nhân sự (bàn giao tài khoản)
   'GET /me/notification-preferences': 'self',
   'PUT /me/notification-preferences': 'self',
   'POST /public/email/verify': 'public', // token một lần 24 giờ, mọi lỗi cùng một câu; giới hạn theo IP
