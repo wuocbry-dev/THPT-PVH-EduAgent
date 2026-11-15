@@ -152,6 +152,7 @@ model User {
   cancelledAssessments Assessment[]       @relation("AssessmentCanceller")
   postRevisions        PostRevision[]     @relation("PostRevisionEditor")
   rollovers            YearRollover[]     @relation("RolloverActor")
+  agentFeedback        AgentFeedback[]    @relation("AgentFeedbackUser")
 
   @@map("users")
 }
@@ -784,10 +785,46 @@ model AuditLog {
   ip         String?  @db.Inet
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
   user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  feedback   AgentFeedback[]
 
   @@index([createdAt])
   @@index([userId, createdAt])
   @@map("audit_logs")
+}
+
+enum AgentFeedbackRating {
+  UP
+  DOWN
+}
+
+enum AgentFeedbackReason {
+  WRONG
+  MISUNDERSTOOD
+  NO_SOURCE
+  SLOW
+  OTHER
+}
+
+// Bước 42 – đánh giá 👍/👎 một lượt trả lời của chatbot. KHÔNG có cột nội dung (câu hỏi, câu trả lời): chỉ lượt (dòng audit
+// agent.chat), người đánh giá, nguồn, đánh giá, lý do và TÊN các tool đã dùng. Một người đánh giá một lượt một lần (đánh giá
+// lại thì cập nhật). Nhật ký bị dọn theo hạn lưu giữ thì đánh giá đi theo.
+model AgentFeedback {
+  id        BigInt               @id @default(autoincrement())
+  runId     BigInt               @map("run_id")
+  userId    BigInt               @map("user_id")
+  source    String               @db.VarChar(20)
+  rating    AgentFeedbackRating
+  reason    AgentFeedbackReason?
+  tools     String[]             @default([])
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  run  AuditLog @relation(fields: [runId], references: [id], onDelete: Cascade)
+  user User     @relation("AgentFeedbackUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, userId])
+  @@index([createdAt])
+  @@map("agent_feedback")
 }
 
 // ───────────────────────────── Học vụ (bước 14) ─────────────────────────────

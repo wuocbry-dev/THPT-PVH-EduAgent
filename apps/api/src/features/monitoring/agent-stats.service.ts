@@ -5,6 +5,7 @@ import {
   AGENT_SWITCH_KEYS,
   AGENT_USER_GROUPS,
   agentSourceGroup,
+  type AgentFeedbackStatsDto,
   type AgentGroupStatDto,
   type AgentSourceStatDto,
   type AgentStatsDto,
@@ -125,6 +126,7 @@ export class AgentStatsService {
         limitUsd: groupsToday[group].limitUsd,
       };
     });
+    const feedback = await this.feedbackStats();
     return {
       days: dayList.map((day) => {
         const rows = perDay.filter((r) => r.day === day);
@@ -148,6 +150,37 @@ export class AgentStatsService {
       proactive,
       routines: routines[0] ?? { total: 0, enabled: 0, owners: 0 },
       groups,
+      feedback,
+    };
+  }
+
+  // Bước 42: tỉ lệ hài lòng 30 ngày (chỉ số lượng; bảng agent_feedback không có nội dung).
+  private async feedbackStats(): Promise<AgentFeedbackStatsDto> {
+    const days = 30;
+    const since = new Date(Date.now() - days * DAY_MS);
+    const [bySource, byTool, reasons, recent] = await Promise.all([
+      this.prisma.$queryRaw<{ source: string; up: number; down: number }[]>`
+        SELECT source, count(*) FILTER (WHERE rating = 'UP')::int AS up, count(*) FILTER (WHERE rating = 'DOWN')::int AS down
+        FROM agent_feedback WHERE updated_at >= ${since} GROUP BY 1 ORDER BY 1`,
+      this.prisma.$queryRaw<{ tool: string; up: number; down: number }[]>`
+        SELECT t AS tool, count(*) FILTER (WHERE rating = 'UP')::int AS up, count(*) FILTER (WHERE rating = 'DOWN')::int AS down
+        FROM agent_feedback, unnest(tools) AS t WHERE updated_at >= ${since} GROUP BY 1 ORDER BY (count(*)) DESC LIMIT 30`,
+      this.prisma.$queryRaw<{ reason: string; count: number }[]>`
+        SELECT reason::text AS reason, count(*)::int AS count FROM agent_feedback
+        WHERE rating = 'DOWN' AND reason IS NOT NULL AND updated_at >= ${since} GROUP BY 1 ORDER BY 2 DESC`,
+      this.prisma.agentFeedback.findMany({
+        where: { rating: 'DOWN', updatedAt: { gte: since } },
+        orderBy: { updatedAt: 'desc' },
+        take: 20,
+        select: { updatedAt: true, source: true, reason: true, tools: true },
+      }),
+    ]);
+    return {
+      days,
+      bySource,
+      byTool,
+      reasons,
+      recentDown: recent.map((r) => ({ at: r.updatedAt.toISOString(), source: r.source, reason: r.reason, tools: r.tools })),
     };
   }
 }

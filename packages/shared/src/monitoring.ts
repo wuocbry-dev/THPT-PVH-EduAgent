@@ -242,6 +242,16 @@ export interface AgentGroupStatDto {
   limitUsd: number;
 }
 
+// Bước 42: đánh giá 👍/👎 trong 30 ngày – chỉ số lượng, tên tool và lý do; không có nội dung trò chuyện.
+export interface AgentFeedbackStatsDto {
+  days: number;
+  bySource: { source: string; up: number; down: number }[];
+  byTool: { tool: string; up: number; down: number }[];
+  reasons: { reason: string; count: number }[];
+  // Lượt 👎 gần đây: đầu vào để người phát triển tự viết ca mới cho bộ đánh giá agent.
+  recentDown: { at: string; source: string; reason: string | null; tools: string[] }[];
+}
+
 export interface AgentStatsDto {
   days: AgentDayStatDto[];
   byRole: { role: string; commands: number }[];
@@ -260,6 +270,7 @@ export interface AgentStatsDto {
   // Chỉ số lượng: BGH/ADMIN không xem được câu lệnh tác vụ của người khác.
   routines: { total: number; enabled: number; owners: number };
   groups: AgentGroupStatDto[];
+  feedback: AgentFeedbackStatsDto;
 }
 
 // ───────────── Sao lưu CSDL (bước 32) ─────────────
