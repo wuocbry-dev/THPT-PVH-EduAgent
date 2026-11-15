@@ -5,6 +5,8 @@ import {
   AGENT_RUN_SOURCE_NAMES,
   AGENT_SWITCH_KEYS,
   AGENT_USER_GROUP_NAMES,
+  CANDIDATE_STATUS_NAMES,
+  CANDIDATE_STATUSES,
   ALERT_KIND_NAMES,
   ROLE_NAMES,
   SETTING_META,
@@ -175,6 +177,26 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
         <p className="text-xs text-muted">
           Học sinh (Hỏi bài) và khách trên website (Hỏi nhà trường) có công tắc, hạn mức và trần chi phí riêng, tách khỏi nhân sự. Bị chặn = lượt từ
           chối trước khi gọi Claude (đang tắt, hết lượt, chạm trần, học sinh đang làm trắc nghiệm dở). Không lưu nội dung câu hỏi.
+        </p>
+      </section>
+
+      <section aria-labelledby="ai-thu-vien" className="space-y-2">
+        <h2 id="ai-thu-vien" className="text-lg font-semibold">
+          Trợ lý tìm tài liệu ({days} ngày)
+        </h2>
+        <SimpleTable
+          caption="Lượt tìm, đề xuất, tỉ lệ duyệt"
+          head={["Chỉ số", "Giá trị"]}
+          rows={[
+            ["Lượt chạy", data.libraryScout.runs.toLocaleString("vi-VN")],
+            ["Chi phí / trần hôm nay", `${usd(data.libraryScout.costUsd)} / ${usd(data.libraryScout.limitUsd)}`],
+            ...CANDIDATE_STATUSES.map((s): [string, string] => [`Đề xuất – ${CANDIDATE_STATUS_NAMES[s]}`, String(data.libraryScout.byStatus[s])]),
+            ["Tỉ lệ duyệt (đã duyệt / đã xử lý)", data.libraryScout.approvalRate === null ? "–" : `${Math.round(data.libraryScout.approvalRate * 100)}%`],
+            ["Ý mô tả bị bỏ vì sai trích dẫn", data.libraryScout.discardedCitations.toLocaleString("vi-VN")],
+          ]}
+        />
+        <p className="text-xs text-muted">
+          Trợ lý chỉ tìm ở nguồn thủ thư cho phép, mọi đề xuất chờ thủ thư/Ban giám hiệu duyệt. Bật/tắt và trần chi phí ở trang Cấu hình.
         </p>
       </section>
 

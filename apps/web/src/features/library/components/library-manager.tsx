@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  LIBRARY_HIDDEN_REASON_NAMES,
   LIBRARY_INDEX_STATUS_NAMES,
+  LIBRARY_REPORT_REASON_NAMES,
   LIBRARY_KIND_NAMES,
   LIBRARY_SOURCE_NAMES,
   LIBRARY_STATUS_NAMES,
@@ -19,6 +21,7 @@ import {
   getFormOptions,
   getStats,
   listCategories,
+  listReports,
   listSubmissions,
   reindexItem,
   reviewItem,
@@ -27,7 +30,7 @@ import {
 import { itemPath } from "./library-card";
 import { LibraryItemForm } from "./library-item-form";
 import { previewItem, smallButton, StatusBadge } from "./library-submissions";
-import { Button, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Tabs, useConfirm, usePrompt } from "@/shared/ui";
+import { Button, Dialog, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Tabs, useConfirm, usePrompt } from "@/shared/ui";
 
 export type LibraryTab = "duyet" | "kho" | "danh-muc" | "thong-ke";
 const TAB_NAMES: Record<LibraryTab, string> = { duyet: "Hàng chờ duyệt", kho: "Kho tài liệu", "danh-muc": "Danh mục", "thong-ke": "Thống kê" };
@@ -119,7 +122,9 @@ function ReviewQueue() {
 function Catalog() {
   const ask = useConfirm();
   const options = useData(getFormOptions, undefined);
-  const [query, setQuery] = useState<{ scope: "all"; status: LibraryStatus | ""; q: string }>({ scope: "all", status: "", q: "" });
+  // Bước 44: "Bị tự ẩn" = tài liệu tự ẩn vì link chết, nguồn đổi tệp, hết hiệu lực hoặc nhiều người báo.
+  const [query, setQuery] = useState<{ scope: "all"; status: LibraryStatus | ""; q: string; hidden?: boolean }>({ scope: "all", status: "", q: "" });
+  const [reportsOf, setReportsOf] = useState<LibraryItemDto | null>(null);
   const list = useData(listSubmissions, query);
   const [editing, setEditing] = useState<LibraryItemDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -154,12 +159,18 @@ function Catalog() {
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
-          setQuery({ scope: "all", status: String(data.get("status")) as LibraryStatus | "", q: String(data.get("q")).trim() });
+          const status = String(data.get("status"));
+          setQuery(
+            status === "HIDDEN"
+              ? { scope: "all", status: "", q: String(data.get("q")).trim(), hidden: true }
+              : { scope: "all", status: status as LibraryStatus | "", q: String(data.get("q")).trim() },
+          );
         }}
       >
         <Input name="q" type="search" placeholder="Tìm theo tên, tác giả" defaultValue={query.q} className="sm:w-64" />
-        <Select name="status" defaultValue={query.status} className="sm:w-48">
+        <Select name="status" defaultValue={query.hidden ? "HIDDEN" : query.status} className="sm:w-48">
           <option value="">Mọi trạng thái</option>
+          <option value="HIDDEN">Bị tự ẩn</option>
           {LIBRARY_STATUSES.map((s) => (
             <option key={s} value={s}>
               {LIBRARY_STATUS_NAMES[s]}
@@ -185,6 +196,7 @@ function Catalog() {
                 <span className="font-medium">{item.title}</span>{" "}
                 <span className="text-xs text-muted">
                   {LIBRARY_KIND_NAMES[item.kind]} · {item.audienceLabel} · {item.viewCount} lượt · {item.submittedByName}
+                  {item.origin === "AI_SCOUT" && " · Trợ lý thư viện tìm"}
                   {item.kind === "PDF" && item.hasFile && item.status === "PUBLISHED" && (
                     <>
                       {" · "}
@@ -195,8 +207,18 @@ function Catalog() {
                     </>
                   )}
                 </span>
+                {item.hiddenReason && (
+                  <span className="block text-xs text-danger">
+                    Tự ẩn{item.hiddenAt ? ` lúc ${formatDateTime(item.hiddenAt)}` : ""}: {LIBRARY_HIDDEN_REASON_NAMES[item.hiddenReason]}. Kiểm tra rồi bấm Hiện lại hoặc Xoá.
+                  </span>
+                )}
               </span>
               <span className="flex flex-wrap gap-2">
+                {item.reportCount > 0 && (
+                  <Button variant="ghost" size="sm" onClick={() => setReportsOf(item)}>
+                    Báo cáo ({item.reportCount})
+                  </Button>
+                )}
                 {item.status === "PUBLISHED" && (
                   <Link href={itemPath(item.slug)} className={smallButton}>
                     Xem
@@ -232,7 +254,39 @@ function Catalog() {
           ))}
         </ul>
       )}
+      <ReportsDialog item={reportsOf} onClose={() => setReportsOf(null)} />
     </div>
+  );
+}
+
+const loadReports = (id: string) => (id ? listReports(id) : Promise.resolve([]));
+
+// Báo cáo có vấn đề của một tài liệu (không có tên người báo; ghi chú chỉ người quản lý xem).
+function ReportsDialog({ item, onClose }: { item: LibraryItemDto | null; onClose: () => void }) {
+  const reports = useData(loadReports, item?.id ?? "");
+  return (
+    <Dialog open={!!item} onClose={onClose} title={item ? `Báo cáo: ${item.title}` : "Báo cáo"} size="md">
+      {reports.error ? (
+        <ErrorState message={reports.error} onRetry={reports.reload} />
+      ) : !reports.data ? (
+        <Skeleton />
+      ) : reports.data.length === 0 ? (
+        <EmptyState>Chưa có báo cáo nào.</EmptyState>
+      ) : (
+        <ul className="space-y-2 text-sm">
+          {reports.data.map((r) => (
+            <li key={r.id} className="rounded-xl border border-border p-2">
+              <span className="font-medium">{LIBRARY_REPORT_REASON_NAMES[r.reason]}</span>
+              <span className="text-xs text-muted">
+                {" "}
+                · {r.staff ? "Giáo viên/nhân sự" : "Học sinh"} · {formatDateTime(r.createdAt)}
+              </span>
+              {r.note && <p className="mt-1 whitespace-pre-line">{r.note}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
   );
 }
 

@@ -1,10 +1,11 @@
-import { LIBRARY_KIND_NAMES, LIBRARY_SOURCE_NAMES, type LibraryItemDto } from "@pvh/shared";
+import { LIBRARY_KIND_NAMES, LIBRARY_SOURCE_NAMES, scoutAttribution, type LibraryItemDto } from "@pvh/shared";
 import Link from "next/link";
 import { LibraryQuizzes } from "@/features/quizzes";
 import { formatDate } from "@/shared/lib/format";
 import { mediaSrc } from "@/shared/lib/media-url";
 import { CoverImage } from "@/shared/ui";
 import { LibraryReader } from "./library-reader";
+import { ExternalLinkButton, ReportProblemButton } from "./library-report";
 
 const sizeText = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 
@@ -45,6 +46,7 @@ export function LibraryItemView({ item }: { item: LibraryItemDto }) {
         />
         <div className="min-w-0 space-y-4">
           <h1 className="text-2xl font-bold leading-tight">{item.title}</h1>
+          {item.origin === "AI_SCOUT" && item.scoutSourceName && <p className="text-sm text-muted">{scoutAttribution(item.scoutSourceName)}</p>}
           {item.description && <p className="whitespace-pre-line opacity-90">{item.description}</p>}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             {facts
@@ -58,7 +60,13 @@ export function LibraryItemView({ item }: { item: LibraryItemDto }) {
           </dl>
         </div>
       </div>
-      <LibraryReader item={item} />
+      {item.kind === "LINK" && item.externalUrl ? <ExternalLinkButton url={item.externalUrl} /> : <LibraryReader item={item} />}
+      {/* Chỉ người đã đăng nhập (đọc được tài liệu) mới báo được. */}
+      {item.favorite !== undefined && (
+        <div className="flex justify-end">
+          <ReportProblemButton itemId={item.id} />
+        </div>
+      )}
       {item.favorite !== undefined && <LibraryQuizzes libraryItemId={item.id} />}
     </article>
   );

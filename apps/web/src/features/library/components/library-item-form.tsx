@@ -15,8 +15,8 @@ import {
 } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { errorText } from "@/shared/lib/use-data";
-import { Button, errorClass, FileInput, Input, Select, Textarea } from "@/shared/ui";
-import { createItem, updateItem, uploadItemFile, type ItemInput } from "../api/library-api";
+import { Button, errorClass, FileInput, Input, Select, Textarea, useToast } from "@/shared/ui";
+import { coverFromPdf, createItem, updateItem, uploadItemFile, type ItemInput } from "../api/library-api";
 
 interface Props {
   options: LibraryFormOptionsDto;
@@ -26,7 +26,7 @@ interface Props {
 }
 
 const label = "block space-y-1 text-sm";
-const ACCEPT: Record<LibraryKind, string> = { PDF: "application/pdf", AUDIO: "audio/mpeg", VIDEO: "video/mp4,video/webm" };
+const ACCEPT: Record<LibraryKind, string> = { PDF: "application/pdf", AUDIO: "audio/mpeg", VIDEO: "video/mp4,video/webm", LINK: "" };
 
 // Soạn/sửa tài liệu: thông tin, NGUỒN VÀ GIẤY PHÉP (bắt buộc), đối tượng xem, cho phép tải về; tải file và ảnh bìa
 // (lưu thông tin trước để có mã tài liệu, rồi mới tải file).
@@ -37,6 +37,23 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
+  const toast = useToast();
+
+  // Bước 44: ảnh bìa từ trang 1 của PDF đã tải lên (không cần tự chụp bìa).
+  async function makeCover() {
+    if (!current) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await coverFromPdf(current.id);
+      setCurrent(saved);
+      toast.success("Đã dựng ảnh bìa từ trang đầu");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -58,6 +75,7 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
       audience,
       gradeLevels: data.getAll("gradeLevels").map(Number),
       classIds: data.getAll("classIds").map(String),
+      externalUrl: kind === "LINK" ? text("externalUrl") : null,
     };
     const file = data.get("file");
     const cover = data.get("cover");
@@ -70,7 +88,7 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
         setProgress("Đang tải ảnh bìa…");
         saved = await uploadItemFile(saved.id, "cover", cover, kind);
       }
-      if (file instanceof File && file.size > 0) {
+      if (kind !== "LINK" && file instanceof File && file.size > 0) {
         saved = await uploadItemFile(saved.id, "file", file, kind, (p) => setProgress(`Đang tải file lên: ${p}%`));
       }
       onSaved(saved);
@@ -144,6 +162,13 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
             ))}
           </Select>
         </label>
+        {kind === "LINK" && (
+          <label className={`${label} sm:col-span-2`}>
+            <span>Địa chỉ trang gốc (https) *</span>
+            <Input name="externalUrl" type="url" required maxLength={1000} placeholder="https://…" defaultValue={item?.externalUrl ?? ""} />
+            <span className="text-xs text-muted">Liên kết ngoài không lưu tệp: người đọc bấm &ldquo;Mở trang gốc&rdquo; để sang trang của nguồn.</span>
+          </label>
+        )}
         <label className={`${label} sm:col-span-2`}>
           <span>Mô tả</span>
           <Textarea name="description" rows={3} maxLength={5000} defaultValue={item?.description ?? ""} />
@@ -217,12 +242,21 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
       </fieldset>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <FileInput
-          label={`File tài liệu ${current?.hasFile ? "(đã có – chọn file khác để thay)" : "*"} – tối đa ${LIBRARY_MAX_BYTES[kind] / 1024 / 1024} MB`}
-          name="file"
-          accept={ACCEPT[kind]}
-        />
-        <FileInput label="Ảnh bìa (JPEG, PNG, WebP)" buttonLabel="Chọn ảnh" name="cover" accept="image/jpeg,image/png,image/webp,image/gif" />
+        {kind !== "LINK" && (
+          <FileInput
+            label={`File tài liệu ${current?.hasFile ? "(đã có – chọn file khác để thay)" : "*"} – tối đa ${LIBRARY_MAX_BYTES[kind] / 1024 / 1024} MB`}
+            name="file"
+            accept={ACCEPT[kind]}
+          />
+        )}
+        <div className="space-y-2">
+          <FileInput label="Ảnh bìa (JPEG, PNG, WebP)" buttonLabel="Chọn ảnh" name="cover" accept="image/jpeg,image/png,image/webp,image/gif" />
+          {current?.kind === "PDF" && current.hasFile && (
+            <Button size="sm" variant="secondary" disabled={busy} onClick={makeCover}>
+              Dựng bìa từ trang đầu
+            </Button>
+          )}
+        </div>
       </div>
 
       {progress && <p className="text-sm text-muted">{progress}</p>}

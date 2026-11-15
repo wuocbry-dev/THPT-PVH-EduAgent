@@ -10,7 +10,7 @@ import { accessItem, saveProgress, setFavorite } from "../api/library-api";
 import { PdfViewer } from "./pdf-viewer";
 import { Button } from "@/shared/ui";
 
-const ACTION: Record<LibraryItemDto["kind"], string> = { PDF: "Đọc", AUDIO: "Nghe", VIDEO: "Xem" };
+const ACTION: Record<LibraryItemDto["kind"], string> = { PDF: "Đọc", AUDIO: "Nghe", VIDEO: "Xem", LINK: "Mở" };
 const SAVE_EVERY_MS = 15_000;
 
 const clock = (sec: number) => {
@@ -135,7 +135,7 @@ export function LibraryReader({ item }: { item: LibraryItemDto }) {
       {access && item.kind === "PDF" && (
         <PdfViewer url={mediaSrc(access.url)} initialPage={access.position ?? 1} onPage={(p) => save(p, true)} />
       )}
-      {access && item.kind !== "PDF" && (
+      {access && (item.kind === "AUDIO" || item.kind === "VIDEO") && (
         <MediaPlayer
           kind={item.kind}
           src={mediaSrc(access.url)}

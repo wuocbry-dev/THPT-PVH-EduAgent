@@ -3,8 +3,17 @@ import {
   LIBRARY_MIME_TYPES,
   MEDIA_IMAGE_MAX_BYTES,
   MEDIA_IMAGE_MIME_TYPES,
+  type CandidatePreviewDto,
+  type CandidateStatus,
   type LibraryAccessDto,
+  type LibraryCandidateDto,
+  type LibraryCandidateListDto,
   type LibraryCategoryDto,
+  type LibraryReportDto,
+  type LibraryReportReason,
+  type LibrarySourceDto,
+  type LibrarySourceKind,
+  type LibraryStoreLevel,
   type LibraryFormOptionsDto,
   type LibraryIndexStatus,
   type LibraryItemDto,
@@ -26,6 +35,9 @@ export const accessItem = (id: string, download = false) => api<LibraryAccessDto
 export const saveProgress = (id: string, position: number) => api<void>(`/library/items/${id}/progress`, json("PUT", { position }));
 export const setFavorite = (id: string, favorite: boolean) => api<void>(`/library/items/${id}/favorite`, { method: favorite ? "PUT" : "DELETE" });
 export const getMine = () => api<LibraryMineDto>("/library/me");
+// Bước 44: báo tài liệu có vấn đề (mỗi người một lần mỗi tài liệu).
+export const reportItem = (id: string, reason: LibraryReportReason, note: string | null) =>
+  api<{ hidden: boolean }>(`/library/items/${id}/report`, json("POST", { reason, note }));
 
 // ── Người gửi, người quản lý ──
 
@@ -45,12 +57,15 @@ export interface ItemInput {
   audience: string;
   gradeLevels: number[];
   classIds: string[];
+  // Bước 44: chỉ tài liệu "Liên kết ngoài" (kind LINK).
+  externalUrl: string | null;
 }
 
 export const getFormOptions = () => api<LibraryFormOptionsDto>("/library/form-options");
-export const listSubmissions = ({ scope, status, q }: { scope: "mine" | "all"; status?: LibraryStatus | ""; q?: string }) => {
+export const listSubmissions = ({ scope, status, q, hidden }: { scope: "mine" | "all"; status?: LibraryStatus | ""; q?: string; hidden?: boolean }) => {
   const params = new URLSearchParams({ scope });
   if (status) params.set("status", status);
+  if (hidden) params.set("hidden", "true");
   if (q) params.set("q", q);
   return api<LibraryItemDto[]>(`/library/submissions?${params}`);
 };
@@ -60,6 +75,10 @@ export const deleteItem = (id: string) => api<void>(`/library/items/${id}`, { me
 export const submitItem = (id: string) => api<LibraryItemDto>(`/library/items/${id}/submit`, { method: "POST" });
 // Bước 41: lập chỉ mục chữ lại cho Trợ lý học tập (library:manage).
 export const reindexItem = (id: string) => api<{ indexStatus: LibraryIndexStatus }>(`/library/items/${id}/reindex`, { method: "POST" });
+
+// Bước 44: dựng ảnh bìa từ trang đầu của PDF đã tải lên; báo cáo có vấn đề của một tài liệu (library:manage).
+export const coverFromPdf = (id: string) => api<LibraryItemDto>(`/library/items/${id}/cover-from-pdf`, { method: "POST" });
+export const listReports = (id: string) => api<LibraryReportDto[]>(`/library/items/${id}/reports`);
 
 export const reviewItem = (id: string, action: "approve" | "reject" | "archive" | "restore", reason?: string) =>
   api<LibraryItemDto>(`/library/items/${id}/review`, json("POST", { action, reason }));
@@ -104,3 +123,46 @@ export const saveCategory = (id: string | null, input: { name: string; slug?: st
   api<void>(id ? `/library/categories/${id}` : "/library/categories", json(id ? "PATCH" : "POST", input));
 export const deleteCategory = (id: string) => api<void>(`/library/categories/${id}`, { method: "DELETE" });
 export const getStats = () => api<LibraryStatsDto>("/library/stats");
+
+// ── Bước 44: trợ lý tìm tài liệu (library:manage) ──
+
+export interface SourceInput {
+  domain: string;
+  name: string;
+  kind: LibrarySourceKind;
+  maxLevel: LibraryStoreLevel;
+  license: string;
+  catalogUrls: string[];
+  enabled: boolean;
+  note: string | null;
+}
+
+export const listSources = () => api<LibrarySourceDto[]>("/library/sources");
+export const saveSource = (id: string | null, input: SourceInput) =>
+  api<LibrarySourceDto>(id ? `/library/sources/${id}` : "/library/sources", json(id ? "PATCH" : "POST", input));
+export const deleteSource = (id: string) => api<void>(`/library/sources/${id}`, { method: "DELETE" });
+
+export const listCandidates = (status: CandidateStatus) => api<LibraryCandidateListDto>(`/library/candidates?status=${status}`);
+// URL xem trước hết hạn sau 5 phút (kho riêng tư): xin mỗi lần mở.
+export const previewCandidate = (id: string, part: "file" | "cover" | "answer") =>
+  api<CandidatePreviewDto>(`/library/candidates/${id}/preview`, json("POST", { part }));
+
+export interface ApproveInput {
+  checks: { openedSource: boolean; licenseOk: boolean; ageOk: boolean };
+  title: string;
+  description: string | null;
+  author: string | null;
+  publisher: string | null;
+  publishYear: number | null;
+  categoryId: string;
+  subjectId: string | null;
+  gradeLevel: number | null;
+  audience: string;
+  gradeLevels: number[];
+  classIds: string[];
+  license: string;
+  allowDownload: boolean;
+}
+
+export const approveCandidate = (id: string, input: ApproveInput) => api<LibraryCandidateDto>(`/library/candidates/${id}/approve`, json("POST", input));
+export const rejectCandidate = (id: string, reason: string) => api<LibraryCandidateDto>(`/library/candidates/${id}/reject`, json("POST", { reason }));

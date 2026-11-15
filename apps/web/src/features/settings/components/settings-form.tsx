@@ -19,6 +19,11 @@ const GROUPS: { title: string; description?: string; match: (key: string) => boo
   { title: "Sao lưu dữ liệu", description: "Sao lưu cơ sở dữ liệu tự động mỗi đêm (xem trang Sao lưu dữ liệu).", match: (k) => k.startsWith("backup.") },
   { title: "Ngưỡng giám sát", description: "Khi chạm ngưỡng, quản trị nhận cảnh báo.", match: (k) => k.startsWith("monitor.") },
   { title: "Trợ lý AI", match: (k) => k.startsWith("agent.") },
+  {
+    title: "Thư viện số – trợ lý tìm tài liệu",
+    description: "Trợ lý chỉ tìm ở nguồn thủ thư cho phép (trang Nguồn tài liệu); mọi đề xuất chờ thủ thư/Ban giám hiệu duyệt.",
+    match: (k) => k.startsWith("library."),
+  },
   { title: "Lưu giữ dữ liệu", description: RETENTION_NOTE, match: (k) => k.startsWith("retention.") },
   { title: "Giảng dạy và điểm", match: () => true },
 ];
