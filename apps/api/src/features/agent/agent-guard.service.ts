@@ -269,19 +269,34 @@ export class AgentGuardService {
     await this.limits.increment('agent-blocked', `${vnDay(now)}:${group}`, BLOCKED_WINDOW_SEC).catch(() => undefined);
   }
 
-  // Sau lượt chat: cộng chi phí Claude và ghi nhật ký số liệu (không có nội dung).
-  async afterChat(ctx: AgentContext, ticket: ChatTicket, result: { ok: boolean; costUsd?: number; numTurns?: number }): Promise<void> {
+  // Sau lượt chat: cộng chi phí Claude và ghi nhật ký số liệu (không có nội dung). Trả id dòng audit (mã lượt, bước 42).
+  // Bước 42: lượt bị dừng ghi stopped + costEstimated (chi phí ước tính vẫn cộng vào hạn mức); tên các tool đã gọi.
+  async afterChat(
+    ctx: AgentContext,
+    ticket: ChatTicket,
+    result: { ok: boolean; costUsd?: number; numTurns?: number; stopped?: boolean; costEstimated?: boolean },
+  ): Promise<string | null> {
     if (result.costUsd && result.costUsd > 0) {
       const micro = toMicroUsd(result.costUsd);
       await this.limits.increment(COST_COUNTER[agentSourceGroup(ticket.source)], ticket.day, DAY_WINDOW_SEC, micro);
       if (isProactive(ticket.source)) await this.limits.increment('agent-cost-auto', ticket.day, DAY_WINDOW_SEC, micro);
     }
-    await this.audit.record({
+    return this.audit.recordWithId({
       // Khách trên website không có tài khoản (id rỗng) → userId null.
       userId: ctx.user.id || null,
       channel: ctx.channel,
       action: 'agent.chat',
-      params: { chars: ticket.chars, turns: result.numTurns ?? 0, costUsd: result.costUsd ?? 0, flagged: ticket.flagged, source: ticket.source },
+      params: {
+        chars: ticket.chars,
+        turns: result.numTurns ?? 0,
+        costUsd: result.costUsd ?? 0,
+        flagged: ticket.flagged,
+        source: ticket.source,
+        ...(result.stopped ? { stopped: true } : {}),
+        ...(result.costEstimated ? { costEstimated: true } : {}),
+        ...(ctx.page ? { page: ctx.page.kind } : {}),
+        tools: [...new Set(ctx.toolsUsed ?? [])],
+      },
       ok: result.ok,
       error: result.ok ? undefined : 'Trợ lý AI không hoàn thành yêu cầu',
     });
@@ -331,6 +346,12 @@ export class AgentGuardService {
       out[g] = counts.reduce((s, c) => s + c.count, 0);
     }
     return out;
+  }
+
+  // Bước 42: bong bóng chat của nhân sự – công tắc và số lệnh còn lại hôm nay của chính người này.
+  async staffStatus(userId: string, now = new Date()): Promise<{ enabled: boolean; remaining: number; limit: number }> {
+    const [enabled, used, limit] = await Promise.all([this.agentEnabled(), this.limits.peek('agent-day-user', `${vnDay(now)}:${userId}`), this.number('agent.daily_per_user')]);
+    return { enabled, remaining: Math.max(0, limit - used.count), limit };
   }
 
   // Bước 41: số câu em đã hỏi hôm nay và hạn mức (trang "Hỏi bài").

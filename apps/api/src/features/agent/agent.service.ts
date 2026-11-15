@@ -9,11 +9,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AGENT_DOCUMENTS_PER_CHAT, type AgentChatResponse } from '@pvh/shared';
+import { estimateStoppedCost } from './agent-guard-rules.js';
 import type { Env } from '../../config/env.validation.js';
 import { isStudentOnly } from '../../common/guards/permission.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { SENSITIVE_PROVIDERS } from './agent-tool-providers.js';
-import { AgentGuardService } from './agent-guard.service.js';
+import { AgentGuardService, type ChatTicket } from './agent-guard.service.js';
 import {
   AGENT_TOOL_PROVIDERS,
   type AgentContext,
@@ -35,6 +36,25 @@ export interface AgentRunOptions {
   extraTools?: AgentTool[];
   // Thay system prompt mặc định (bản tin, chẩn đoán dùng prompt riêng, ngắn).
   systemPrompt?: string;
+  // Bước 42: huỷ lượt giữa chừng (người dùng bấm Dừng, rớt kết nối, hỏi ở cửa sổ khác, quá thời gian).
+  signal?: AbortSignal;
+}
+
+// Bước 42: lượt đã qua kiểm tra (pha 1), sẵn sàng gọi Claude (pha 2). Luồng chữ chạy kiểm xong rồi mới mở kết nối SSE.
+export interface PreparedChat {
+  ctx: AgentContext;
+  ticket: ChatTicket;
+}
+
+export interface ChatOutcome extends AgentChatResponse {
+  // Id dòng audit agent.chat của lượt (đánh giá 👍/👎), null khi không ghi được.
+  runId?: string | null;
+  stopped?: boolean;
+}
+
+interface RunResult extends AgentChatResponse {
+  stopped: boolean;
+  costEstimated: boolean;
 }
 
 @Injectable()
@@ -49,24 +69,44 @@ export class AgentService {
     private readonly providers: AgentToolProvider[],
   ) {}
 
-  async chat(base: AgentContext, message: string, options: AgentRunOptions = {}): Promise<AgentChatResponse> {
+  async chat(base: AgentContext, message: string, options: AgentRunOptions = {}): Promise<ChatOutcome> {
+    return this.execute(await this.begin(base, message), message, options);
+  }
+
+  // Pha 1: mọi kiểm tra trước khi gọi Claude (học sinh dùng trợ lý nhân sự, công tắc, hạn mức, trần chi phí). Lỗi ở đây trả
+  // mã HTTP như thường – luồng chữ chạy chỉ mở sau khi pha này qua.
+  async begin(base: AgentContext, message: string): Promise<PreparedChat> {
     // Bước 41: học sinh không dùng Trợ lý AI của nhân sự (web, Telegram); em hỏi bài ở mục "Hỏi bài" (nguồn `study`,
     // chỉ tool tìm trong tài liệu em được đọc).
     if ((base.source ?? 'chat') === 'chat' && isStudentOnly(base.user)) throw new ForbiddenException(STUDENT_AGENT_TEXT);
     // Mỗi lượt chat có bộ gom riêng cho hành động chờ xác nhận mà tool nhạy cảm đề xuất.
     // Bước 39: mỗi lượt đọc tối đa AGENT_DOCUMENTS_PER_CHAT tài liệu (các tệp gửi gần nhất).
     const documents = base.documents?.slice(-AGENT_DOCUMENTS_PER_CHAT);
-    const ctx: AgentContext = { ...base, documents, pendingActions: [], usedMediaIds: [] };
+    const ctx: AgentContext = { ...base, documents, pendingActions: [], usedMediaIds: [], toolsUsed: [] };
     // Bước 27: công tắc khẩn cấp và hạn mức kiểm tra trước khi gọi Claude (không tốn chi phí khi bị chặn).
     const ticket = await this.guard.beforeChat(ctx, message);
-    let result: { ok: boolean; costUsd?: number; numTurns?: number } = { ok: false };
+    return { ctx, ticket };
+  }
+
+  // Pha 2: gọi Claude, cộng chi phí, ghi audit agent.chat (chỉ số liệu; lượt bị dừng: stopped + chi phí ước tính).
+  async execute({ ctx, ticket }: PreparedChat, message: string, options: AgentRunOptions = {}): Promise<ChatOutcome> {
+    let outcome: RunResult | undefined;
+    let failure: unknown;
     try {
-      const response = await this.run(ctx, message, options);
-      result = { ok: true, costUsd: response.costUsd, numTurns: response.numTurns };
-      return response;
-    } finally {
-      await this.guard.afterChat(ctx, ticket, result);
+      outcome = await this.run(ctx, message, options);
+    } catch (err) {
+      failure = err;
     }
+    const runId = await this.guard.afterChat(ctx, ticket, {
+      ok: !!outcome,
+      costUsd: outcome?.costUsd,
+      numTurns: outcome?.numTurns,
+      stopped: outcome?.stopped,
+      costEstimated: outcome?.costEstimated,
+    });
+    if (!outcome) throw failure;
+    const { costEstimated: _estimated, ...response } = outcome;
+    return { ...response, runId };
   }
 
   // Bộ tool của người dùng; tắt `agent.sensitive_tools` thì bỏ hẳn nhóm tool xác nhận 2 bước.
@@ -82,8 +122,18 @@ export class AgentService {
     return [...tools, ...extra].map((t) => withAudit(t, ctx, this.audit, () => this.guard.toolDenied(ctx)));
   }
 
-  private async run(ctx: AgentContext, message: string, options: AgentRunOptions): Promise<AgentChatResponse> {
+  private async run(ctx: AgentContext, message: string, options: AgentRunOptions): Promise<RunResult> {
     const claudeEnv = this.buildClaudeEnv();
+    // Bước 42: huỷ lượt SDK khi tín hiệu từ ngoài (Dừng, rớt kết nối…) bật.
+    const abort = new AbortController();
+    const onAbort = () => abort.abort();
+    if (options.signal?.aborted) abort.abort();
+    else options.signal?.addEventListener('abort', onAbort, { once: true });
+    // Token đếm từ sự kiện luồng, để ước tính chi phí khi lượt bị dừng (SDK không trả chi phí trong trường hợp đó).
+    const usage = { inputTokens: 0, outputTokens: 0 };
+    let messageOutput = 0;
+    let partial = '';
+    let turns = 0;
 
     // Bộ tool được dựng theo từng người dùng: mỗi tool đã gắn sẵn user để kiểm tra quyền (tính tại lúc chạy).
     const tools = await this.buildTools(ctx, options.tools ?? 'all', options.extraTools ?? []);
@@ -114,29 +164,65 @@ export class AgentService {
         maxTurns: this.config.get('AGENT_MAX_TURNS', { infer: true }),
         maxBudgetUsd: this.config.get('AGENT_MAX_BUDGET_USD', { infer: true }),
         env: claudeEnv,
+        abortController: abort,
+        // Bước 42: chỉ nhận sự kiện từng phần khi có người nghe (khung chat theo luồng).
+        includePartialMessages: !!ctx.emit,
       },
     });
 
-    for await (const msg of conversation) {
-      if (msg.type !== 'result') continue;
+    const stopped = (): RunResult => ({
+      reply: partial,
+      numTurns: turns,
+      costUsd: estimateStoppedCost({ inputTokens: usage.inputTokens, outputTokens: usage.outputTokens + messageOutput }),
+      costEstimated: true,
+      stopped: true,
+      pendingActions: ctx.pendingActions ?? [],
+      usedMediaIds: ctx.usedMediaIds ?? [],
+    });
+    try {
+      for await (const msg of conversation) {
+        if (msg.type === 'stream_event') {
+          const event = msg.event;
+          if (event.type === 'message_start') {
+            usage.outputTokens += messageOutput;
+            messageOutput = event.message.usage?.output_tokens ?? 0;
+            const u = event.message.usage;
+            usage.inputTokens += (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
+            turns++;
+          } else if (event.type === 'message_delta') {
+            messageOutput = event.usage?.output_tokens ?? messageOutput;
+          } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta' && event.delta.text) {
+            partial += event.delta.text;
+            ctx.emit?.({ type: 'delta', text: event.delta.text });
+          }
+          continue;
+        }
+        if (msg.type !== 'result') continue;
       // Lỗi API (sai key, hết credit, hết hạn mức...) vẫn về dạng `success` với
       // is_error = true và nội dung lỗi trong `result`, nên phải kiểm tra cả hai.
-      if (msg.subtype === 'success' && !msg.is_error) {
-        return {
-          reply: msg.result,
-          numTurns: msg.num_turns,
-          costUsd: msg.total_cost_usd,
-          pendingActions: ctx.pendingActions ?? [],
-          usedMediaIds: ctx.usedMediaIds ?? [],
-        };
+        if (msg.subtype === 'success' && !msg.is_error) {
+          return {
+            reply: msg.result,
+            numTurns: msg.num_turns,
+            costUsd: msg.total_cost_usd,
+            costEstimated: false,
+            stopped: false,
+            pendingActions: ctx.pendingActions ?? [],
+            usedMediaIds: ctx.usedMediaIds ?? [],
+          };
+        }
+        if (abort.signal.aborted) return stopped();
+        const detail = msg.subtype === 'success' ? msg.result : msg.errors.join('; ');
+        this.logger.error(`Agent dừng với lỗi ${msg.subtype}: ${detail} (user ${ctx.user.id || 'khách'})`);
+        break;
       }
-      const detail =
-        msg.subtype === 'success' ? msg.result : msg.errors.join('; ');
-      this.logger.error(
-        `Agent dừng với lỗi ${msg.subtype}: ${detail} (user ${ctx.user.id})`,
-      );
-      break;
+    } catch (err) {
+      if (abort.signal.aborted) return stopped();
+      throw err;
+    } finally {
+      options.signal?.removeEventListener('abort', onAbort);
     }
+    if (abort.signal.aborted) return stopped();
     throw new InternalServerErrorException(
       'AI Agent không hoàn thành được yêu cầu',
     );

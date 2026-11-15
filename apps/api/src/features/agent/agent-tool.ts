@@ -1,5 +1,5 @@
 import type { SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentActionDto, AgentAttachment, AgentDocument, AgentRunSource } from '@pvh/shared';
+import type { AgentActionDto, AgentAttachment, AgentDocument, AgentRunSource, AssistantPageRef, AssistantStreamEvent, AssistTurn } from '@pvh/shared';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { AuditChannel } from '../audit-log/audit-log.service.js';
 
@@ -22,6 +22,14 @@ export interface AgentContext {
   history?: { role: 'user' | 'assistant'; text: string }[];
   // Id media mà tool đã dùng trong lượt này (AgentService trả ra để kênh bỏ khỏi danh sách tệp đang chờ).
   usedMediaIds?: string[];
+  // Bước 42: lịch sử do TRÌNH DUYỆT gửi (khung chat web, lưu ở sessionStorage) – dữ liệu không tin cậy, đã qua sanitizeHistory.
+  browserHistory?: AssistTurn[];
+  // Bước 42: trang người dùng đang xem (chỉ loại + id; tiêu đề không bao giờ tới máy chủ). Nội dung chỉ đọc qua get_current_page.
+  page?: AssistantPageRef;
+  // Bước 42: tên các tool đã gọi trong lượt (ghi vào audit agent.chat, chép sang đánh giá 👍/👎). Không có tham số.
+  toolsUsed?: string[];
+  // Bước 42: phát sự kiện luồng (chữ chạy). Chỉ có khi trả lời theo luồng; không bao giờ gửi tham số/kết quả tool.
+  emit?: (event: AssistantStreamEvent) => void;
 }
 
 // Kiểu chung cho mọi tool tạo bởi `tool()`, bất kể input schema của từng tool.

@@ -36,9 +36,15 @@ export class AuditLogService {
 
   // Không bao giờ ném lỗi: ghi log thất bại không được làm hỏng thao tác chính.
   async record(entry: AuditEntry): Promise<void> {
+    await this.recordWithId(entry);
+  }
+
+  // Bước 42: như record, trả id dòng vừa ghi (mã lượt trò chuyện để đánh giá 👍/👎), null khi ghi lỗi.
+  async recordWithId(entry: AuditEntry): Promise<string | null> {
     const at = new Date();
+    let id: bigint;
     try {
-      await this.prisma.auditLog.create({
+      ({ id } = await this.prisma.auditLog.create({
         data: {
           userId: entry.userId ? BigInt(entry.userId) : null,
           channel: entry.channel,
@@ -53,15 +59,17 @@ export class AuditLogService {
           } as Prisma.InputJsonObject,
           ip: entry.ip,
         },
-      });
+        select: { id: true },
+      }));
     } catch (err) {
       this.logger.error(
         `Không ghi được audit log ${entry.action}: ${String(err)}`,
       );
-      return;
+      return null;
     }
     for (const listener of this.listeners) {
       listener(entry, at).catch((err) => this.logger.error(`Lỗi xử lý sau nhật ký ${entry.action}: ${String(err)}`));
     }
+    return id.toString();
   }
 }

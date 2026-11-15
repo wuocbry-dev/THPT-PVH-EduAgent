@@ -30,3 +30,21 @@ export function vnDay(date: Date): string {
 export const toMicroUsd = (usd: number) => Math.max(0, Math.round(usd * 1_000_000));
 // Hiển thị 4 chữ số thập phân (mỗi lệnh thường chỉ vài phần nghìn USD).
 export const fromMicroUsd = (micro: number) => Math.round(micro / 100) / 10_000;
+
+// Bước 42 – lượt bị Dừng (hoặc rớt kết nối) giữa chừng: SDK không trả chi phí nên ƯỚC TÍNH, nghiêng về phía an toàn:
+// đơn giá CAO NHẤT trong bảng (USD / 1 triệu token), không đếm được token nào thì cộng mức tối thiểu cố định, để bấm Dừng
+// liên tục không thành cách lách hạn mức. Audit ghi costEstimated: true.
+export const MODEL_PRICES_PER_MTOK: Record<string, { input: number; output: number }> = {
+  opus: { input: 15, output: 75 },
+  sonnet: { input: 3, output: 15 },
+  haiku: { input: 1, output: 5 },
+};
+export const STOPPED_MIN_COST_USD = 0.01;
+
+export function estimateStoppedCost(usage: { inputTokens: number; outputTokens: number }): number {
+  const prices = Object.values(MODEL_PRICES_PER_MTOK);
+  const input = Math.max(...prices.map((p) => p.input));
+  const output = Math.max(...prices.map((p) => p.output));
+  const cost = (usage.inputTokens * input + usage.outputTokens * output) / 1_000_000;
+  return Math.max(STOPPED_MIN_COST_USD, Math.round(cost * 1_000_000) / 1_000_000);
+}

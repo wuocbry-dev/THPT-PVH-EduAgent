@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   QUIZ_SUBMIT_GRACE_SEC,
   STUDY_HISTORY_TURNS,
+  STUDY_PAGE_KINDS,
   STUDY_QUIZ_LOCK_HOURS,
   type AssistReplyDto,
   type StudyStatusDto,
@@ -12,10 +13,11 @@ import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Env } from '../../config/env.validation.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AgentGuardService } from '../agent/agent-guard.service.js';
-import { AgentService } from '../agent/agent.service.js';
+import { AgentService, type AgentRunOptions, type PreparedChat } from '../agent/agent.service.js';
 import { normalizeReplyLinks, sanitizeHistory } from '../agent/assist-text.js';
 import { libraryViewer } from '../library/library-audience.js';
 import { LibraryIndexService } from '../library/library-index.service.js';
+import { PageContextService } from '../page-context/page-context.service.js';
 import type { StudyAskInput } from './dto/study.dto.js';
 import { studyPrompt } from './study-prompt.js';
 import { studyTools } from './study-tools.js';
@@ -39,6 +41,7 @@ export class StudyService {
     private readonly guard: AgentGuardService,
     private readonly index: LibraryIndexService,
     private readonly config: ConfigService<Env, true>,
+    private readonly pages: PageContextService,
   ) {}
 
   async status(user: AuthUser, now = new Date()): Promise<StudyStatusDto> {
@@ -64,6 +67,18 @@ export class StudyService {
   }
 
   async ask(user: AuthUser, input: StudyAskInput, now = new Date()): Promise<AssistReplyDto> {
+    const { prepared, options } = await this.prepare(user, input, now);
+    const res = await this.agent.execute(prepared, input.message, options);
+    return { reply: this.finish(res.reply ?? '') };
+  }
+
+  // Liên kết trong câu trả lời: chỉ giữ đường dẫn trong website trường (bước 41).
+  finish(reply: string): string {
+    return normalizeReplyLinks(reply, this.config.get('WEB_ORIGIN', { infer: true }));
+  }
+
+  // Pha 1 (dùng chung cho trả lời một lần và theo luồng – bước 42): mọi kiểm tra trước khi gọi Claude, trả mã HTTP như cũ.
+  async prepare(user: AuthUser, input: StudyAskInput, now = new Date()): Promise<{ prepared: PreparedChat; options: AgentRunOptions }> {
     if (!isStudentOnly(user)) throw new ForbiddenException(ONLY_STUDENTS);
     if (await this.hasLeft(user)) throw new ForbiddenException(LEFT_TEXT);
     // Công tắc kiểm trước khoá trắc nghiệm để em không thấy lý do sai khi nhà trường đã tắt.
@@ -78,12 +93,17 @@ export class StudyService {
     }
     const viewer = await libraryViewer(this.prisma, user);
     const history = sanitizeHistory(input.history, STUDY_HISTORY_TURNS);
-    const res = await this.agent.chat({ user, channel: 'web', source: 'study' }, input.message, {
-      tools: 'none',
-      extraTools: studyTools(viewer, this.index),
-      systemPrompt: studyPrompt(user.fullName, history, now),
-    });
-    return { reply: normalizeReplyLinks(res.reply ?? '', this.config.get('WEB_ORIGIN', { infer: true })) };
+    // Bước 42: học sinh chỉ có ngữ cảnh tài liệu thư viện (zod đã chặn loại khác); nội dung đọc qua get_current_page.
+    const page = input.page;
+    const prepared = await this.agent.begin({ user, channel: 'web', source: 'study', page }, input.message);
+    return {
+      prepared,
+      options: {
+        tools: 'none',
+        extraTools: [...studyTools(viewer, this.index), this.pages.tool(user, page, STUDY_PAGE_KINDS)],
+        systemPrompt: studyPrompt(user.fullName, history, now) + PageContextService.describe(page),
+      },
+    };
   }
 
   // Đã nghỉ học/chuyển trường/ra trường: bản ghi trong lớp gần nhất không còn STUDYING (bước 33). Chưa xếp lớp năm mới

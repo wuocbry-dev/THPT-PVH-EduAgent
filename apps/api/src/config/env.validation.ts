@@ -74,6 +74,8 @@ const envSchema = z
   AGENT_API_TIMEOUT_MS: z.coerce.number().int().positive().default(600_000),
   AGENT_MAX_TURNS: z.coerce.number().int().positive().default(8),
   AGENT_MAX_BUDGET_USD: z.coerce.number().positive().default(0.5),
+  // Bước 42: thời gian tối đa của một lượt trả lời theo luồng (chữ chạy); quá thì dừng lượt, chi phí ước tính vẫn tính.
+  AGENT_STREAM_TIMEOUT_SEC: z.coerce.number().int().min(10).max(1800).default(180),
 
   // F01–F07 – bí mật dùng chung với web để API báo web làm mới cache khi đăng/gỡ bài
   // (phải trùng REVALIDATE_SECRET của apps/web). Bỏ trống = không gọi web.
