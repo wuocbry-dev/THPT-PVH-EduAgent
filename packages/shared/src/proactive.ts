@@ -30,12 +30,14 @@ export const agentSourceGroup = (source: AgentRunSource): AgentUserGroup =>
   source === 'study' ? 'student' : source === 'public' ? 'public' : 'staff';
 
 // Kênh gửi: auto = Telegram nếu đã liên kết, không thì hộp thông báo web.
-export const DELIVERY_CHANNELS = ['auto', 'telegram', 'web'] as const;
+// Bước 43: email = hộp thông báo web + một email (bản gạch đầu dòng ngắn) tới địa chỉ nhận thông báo đã xác minh.
+export const DELIVERY_CHANNELS = ['auto', 'telegram', 'web', 'email'] as const;
 export type DeliveryChannel = (typeof DELIVERY_CHANNELS)[number];
 export const DELIVERY_CHANNEL_NAMES: Record<DeliveryChannel, string> = {
   auto: 'Telegram nếu đã liên kết, không thì trên web',
   telegram: 'Telegram',
   web: 'Hộp thông báo trên web',
+  email: 'Email (địa chỉ nhận thông báo đã xác minh) và trên web',
 };
 
 // ───────────── Bản tin sáng ─────────────

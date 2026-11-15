@@ -62,6 +62,18 @@ model User {
   // Bước 36: quản trị đặt mật khẩu hộ thì bật; người dùng tự đổi mật khẩu (hoặc kích hoạt, đặt lại qua quên mật khẩu) thì tắt.
   // Khi bật, mọi API trừ /auth/me, /auth/change-password (và logout/refresh) trả 403 PASSWORD_CHANGE_REQUIRED.
   mustChangePassword Boolean    @default(false) @map("must_change_password")
+  // Bước 43 – email thông báo. Email đăng nhập (`email`) giữ nguyên vai trò (đăng nhập, quên mật khẩu); `notify_email` là
+  // địa chỉ nhận thông báo riêng, KHÔNG dùng để đăng nhập hay đặt lại mật khẩu, không UNIQUE (anh chị em có thể dùng chung
+  // email gia đình). Chưa xác minh thì không bao giờ nhận thư. Hỏng nhiều lần thì tạm ngừng (`email_paused_at`).
+  emailVerifiedAt       DateTime? @map("email_verified_at") @db.Timestamptz
+  notifyEmail           String?   @map("notify_email") @db.VarChar(150)
+  notifyEmailVerifiedAt DateTime? @map("notify_email_verified_at") @db.Timestamptz
+  emailPausedAt         DateTime? @map("email_paused_at") @db.Timestamptz
+  emailFailCount        Int       @default(0) @map("email_fail_count")
+  // Cài đặt chung: nhận cả tin thường qua email dù đã liên kết Telegram; giờ yên lặng riêng (HH:mm, giờ VN).
+  notifyAlsoRegular     Boolean   @default(false) @map("notify_also_regular")
+  notifyQuietStart      String?   @map("notify_quiet_start") @db.VarChar(5)
+  notifyQuietEnd        String?   @map("notify_quiet_end") @db.VarChar(5)
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -79,6 +91,10 @@ model User {
   events         Event[]
   media          Media[]
   notifications  Notification[]
+  emailTokens          EmailToken[]
+  emailDeliveries      EmailDelivery[]
+  eventReminders       EventReminder[]
+  notificationPrefs    NotificationPreference[]
   agentActions   AgentAction[]
   // Bước 38: bản tin sáng (cài đặt từng người) và tác vụ định kỳ do người dùng đặt qua Trợ lý AI.
   agentPreferences AgentPreference[]
@@ -333,8 +349,15 @@ model Event {
   audience   Audience     @default(SCHOOL)
   gradeLevel Int?         @map("grade_level")
   classId    BigInt?      @map("class_id")
+  // Bước 43: nhắc trước giờ (phút, tối đa 2 mốc trong 60/180/1440/2880/10080 – CHECK) và đánh dấu quan trọng. Đổi giờ sau
+  // khi đã nhắc: ghi giờ cũ + hạn gộp (10 phút) để gửi MỘT thư "Sự kiện đổi giờ" cho người đã được nhắc.
+  remindOffsets      Int[]        @default([]) @map("remind_offsets")
+  important          Boolean      @default(false)
+  rescheduledFrom    DateTime?    @map("rescheduled_from") @db.Timestamptz
+  rescheduleNoticeAt DateTime?    @map("reschedule_notice_at") @db.Timestamptz
   creator    User         @relation(fields: [createdBy], references: [id])
   class      SchoolClass? @relation(fields: [classId], references: [id], onDelete: Cascade)
+  reminders  EventReminder[]
 
   @@index([startAt])
   @@map("events")
@@ -576,10 +599,16 @@ model Notification {
   readAt    DateTime? @map("read_at") @db.Timestamptz
   // Thêm ở bước 20 để hộp thông báo trong cổng sắp xếp theo thời gian (bản ghi cũ nhận thời điểm chạy migration).
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  // Bước 43: loại tin (rỗng = không bao giờ gửi email; danh sách đóng EMAIL_CATEGORIES) và nguồn (vd. announcement #12 –
+  // tin Telegram của thông báo quan trọng, hộp thông báo ẩn dòng này để không hiện trùng với chính thông báo).
+  category  String?   @db.VarChar(40)
+  refType   String?   @map("ref_type") @db.VarChar(30)
+  refId     BigInt?   @map("ref_id")
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
   @@index([userId, createdAt])
+  @@index([refType, refId])
   @@map("notifications")
 }
 
@@ -610,6 +639,8 @@ model Announcement {
   publishedAt DateTime? @map("published_at") @db.Timestamptz
   cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz
   editedAt    DateTime? @map("edited_at") @db.Timestamptz
+  // Bước 43: thông báo quan trọng – email (và tin Telegram cho người đã liên kết) đúng lúc thông báo hiện ra.
+  important   Boolean   @default(false)
 
   class       SchoolClass?             @relation(fields: [classId], references: [id], onDelete: Cascade)
   creator     User                     @relation("AnnouncementCreator", fields: [createdBy], references: [id])
@@ -2151,3 +2182,88 @@ model YearRollover {
   @@index([fromYearId])
   @@map("year_rollovers")
 }
+
+// Bước 43 – link xác minh email (một lần, hạn 24 giờ). Chỉ lưu HASH của token ngẫu nhiên (token là chuỗi mờ, không chứa địa
+// chỉ hay id) và hash của địa chỉ lúc gửi link: địa chỉ đổi sau đó thì link không còn dùng được.
+model EmailToken {
+  id          BigInt    @id @default(autoincrement())
+  userId      BigInt    @map("user_id")
+  purpose     String    @db.VarChar(20)
+  tokenHash   String    @unique @map("token_hash") @db.Char(64)
+  addressHash String    @map("address_hash") @db.Char(64)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
+  usedAt      DateTime? @map("used_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("email_tokens")
+}
+
+// Bước 43 – hàng đợi email thông báo. Không lưu toàn văn: chỉ tiêu đề đã cắt, trích ≤ 200 ký tự, đường dẫn trang trên cổng.
+// Duy nhất theo (người nhận, loại tin, nguồn, mốc) để không gửi trùng. QUEUED → SENDING (cập nhật có điều kiện, chống hai tiến
+// trình cùng gửi) → SENT / FAILED; SKIPPED = không gửi (quá hạn, mất quyền, tắt nhận, chưa có địa chỉ đã xác minh…).
+model EmailDelivery {
+  id        BigInt    @id @default(autoincrement())
+  userId    BigInt    @map("user_id")
+  category  String    @db.VarChar(40)
+  refType   String    @map("ref_type") @db.VarChar(30)
+  refId     BigInt    @map("ref_id")
+  mark      String    @default("") @db.VarChar(40)
+  title     String    @db.VarChar(200)
+  excerpt   String    @default("") @db.VarChar(400)
+  linkPath  String?   @map("link_path") @db.VarChar(300)
+  important Boolean   @default(false)
+  status    String    @default("QUEUED") @db.VarChar(10)
+  attempts  Int       @default(0)
+  sendAfter DateTime  @default(now()) @map("send_after") @db.Timestamptz
+  // Nhắc sự kiện hết hạn lúc sự kiện bắt đầu; thông báo quan trọng sau 3 ngày. Quá hạn mà chưa gửi → SKIPPED.
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz
+  // Bị dời vì giờ yên lặng (để trang Giám sát đếm).
+  deferred  Boolean   @default(false)
+  lockedAt  DateTime? @map("locked_at") @db.Timestamptz
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz
+  error     String?   @db.VarChar(300)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category, refType, refId, mark])
+  @@index([status, sendAfter])
+  @@index([createdAt])
+  @@map("email_deliveries")
+}
+
+// Bước 43 – đã nhắc sự kiện cho người này ở mốc này với giờ bắt đầu này (đổi giờ thì nhắc theo giờ mới, không trùng).
+model EventReminder {
+  id        BigInt   @id @default(autoincrement())
+  eventId   BigInt   @map("event_id")
+  userId    BigInt   @map("user_id")
+  offsetMin Int      @map("offset_min")
+  startAt   DateTime @map("start_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId, offsetMin, startAt])
+  @@index([createdAt])
+  @@map("event_reminders")
+}
+
+// Bước 43 – bật/tắt email theo loại tin của từng người (không có dòng = mặc định bật). Bản tin sáng/tuần không lưu ở đây
+// (cài đặt riêng ở agent_preferences).
+model NotificationPreference {
+  userId       BigInt   @map("user_id")
+  category     String   @db.VarChar(40)
+  emailEnabled Boolean  @default(true) @map("email_enabled")
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, category])
+  @@map("notification_preferences")
+}
+

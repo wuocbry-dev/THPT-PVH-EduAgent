@@ -166,6 +166,9 @@ export interface EventDto {
   gradeLevel: number | null;
   classId: string | null;
   className: string | null;
+  // Bước 43: nhắc trước giờ (phút, tối đa 2 mốc) và đánh dấu quan trọng.
+  remindOffsets: number[];
+  important: boolean;
 }
 
 // POST /api/events, PATCH /api/events/:id
@@ -177,4 +180,6 @@ export interface SaveEventRequest {
   audience?: Audience;
   gradeLevel?: number | null;
   classId?: string | null;
+  remindOffsets?: number[];
+  important?: boolean;
 }

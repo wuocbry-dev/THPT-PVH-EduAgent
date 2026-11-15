@@ -56,6 +56,8 @@ export interface AnnouncementDto {
   editedAt: string | null; // sửa sau khi đã gửi
   revisionCount: number;
   attachments: PrivateFileDto[];
+  // Bước 43: đánh dấu quan trọng (gửi thêm email; người đã liên kết Telegram nhận thêm tin Telegram).
+  important: boolean;
   canEdit: boolean; // người xem còn sửa được (người gửi trong 24 giờ, hoặc BGH)
 }
 
@@ -82,6 +84,8 @@ export interface InboxItemDto {
   // Bước 37: chỉ có với thông báo (ANNOUNCEMENT).
   editedAt: string | null;
   attachments: PrivateFileDto[];
+  // Bước 43: thông báo quan trọng (nhãn "Quan trọng", chưa đọc thì nổi lên đầu).
+  important: boolean;
 }
 
 export interface InboxDto {
@@ -107,6 +111,15 @@ export interface CreateAnnouncementRequest {
   // Bước 37: hẹn giờ gửi (ISO, tương lai); bỏ trống = gửi ngay. Tệp/ảnh đã tải lên kho riêng tư (mục ANNOUNCEMENT).
   publishAt?: string | null;
   attachmentIds?: string[];
+  // Bước 43: đánh dấu quan trọng (BGH mọi đối tượng; giáo viên lớp mình, có giới hạn mỗi tuần).
+  important?: boolean;
+}
+
+// Bước 43: số lần đánh dấu quan trọng còn lại trong 7 ngày (null = không giới hạn – BGH) và số người sẽ nhận email.
+export interface ImportantQuotaDto {
+  unlimited: boolean;
+  limit: number;
+  remaining: number;
 }
 
 // PATCH /announcements/:id: đối tượng chỉ đổi được khi chưa tới giờ gửi.

@@ -1,7 +1,7 @@
 // Trung tâm giám sát hệ thống (bước 26): kiểm tra sức khoẻ định kỳ, nhật ký lỗi, cảnh báo, bảo vệ tài khoản.
 import type { QueueStatusDto } from './admin.js';
 
-export const MONITOR_SERVICES = ['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude', 'backup'] as const;
+export const MONITOR_SERVICES = ['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude', 'backup', 'mail'] as const;
 export type MonitorService = (typeof MONITOR_SERVICES)[number];
 
 export const MONITOR_SERVICE_NAMES: Record<MonitorService, string> = {
@@ -13,6 +13,7 @@ export const MONITOR_SERVICE_NAMES: Record<MonitorService, string> = {
   telegram: 'Bot Telegram',
   claude: 'Claude API (chỉ kiểm cấu hình)',
   backup: 'Sao lưu cơ sở dữ liệu',
+  mail: 'Máy chủ gửi email (SMTP)',
 };
 
 // OFF = dịch vụ không dùng/chưa cấu hình (vd. bot Telegram tắt): không báo động.
@@ -70,6 +71,9 @@ export const ALERT_KINDS = [
   'agent_quota',
   'agent_switch',
   'backup',
+  // Bước 43: email thông báo chạm trần ngày / tỉ lệ lỗi cao.
+  'mail_quota',
+  'mail_failing',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 export const ALERT_KIND_NAMES: Record<AlertKind, string> = {
@@ -85,6 +89,8 @@ export const ALERT_KIND_NAMES: Record<AlertKind, string> = {
   agent_quota: 'Trợ lý AI chạm hạn mức',
   agent_switch: 'Đổi công tắc Trợ lý AI',
   backup: 'Sao lưu cơ sở dữ liệu',
+  mail_quota: 'Email chạm trần gửi trong ngày',
+  mail_failing: 'Email gửi lỗi nhiều',
 };
 
 export interface SystemAlertDto {
