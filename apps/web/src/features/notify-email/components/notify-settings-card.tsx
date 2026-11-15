@@ -1,9 +1,10 @@
 "use client";
 
-import type { EmailCategory, NotificationPreferencesDto, NotifyEmailDto } from "@pvh/shared";
+import { STUDENT_RESET_WAIT_HOURS, type EmailCategory, type NotificationPreferencesDto, type NotifyEmailDto } from "@pvh/shared";
 import { useState } from "react";
+import { formatDateTime } from "@/shared/lib/format";
 import { useData } from "@/shared/lib/use-data";
-import { Alert, Badge, type BadgeTone, Button, Card, Checkbox, ErrorState, Field, Input, Skeleton, TimeInput, useConfirm, usePrompt, useToast } from "@/shared/ui";
+import { Alert, Badge, type BadgeTone, Button, Card, Checkbox, ErrorState, Field, Input, Skeleton, TimeInput, usePrompt, useToast } from "@/shared/ui";
 import {
   getNotificationPreferences,
   getNotifyEmail,
@@ -25,7 +26,7 @@ const STATE: Record<NotifyEmailDto["state"], { label: string; tone: BadgeTone }>
 };
 
 // Bước 43 – "Nhận thông báo": email nhận thông báo (chỉ gửi khi đã xác minh), loại tin muốn nhận qua email, giờ yên lặng.
-// Dùng chung ở trang Tài khoản (nhân sự) và Hồ sơ (học sinh). `student`: không có email đăng nhập, câu chữ xưng "em".
+// Dùng chung ở trang Tài khoản (nhân sự) và Hồ sơ (học sinh). `student`: câu chữ xưng "em", không có đăng nhập bằng email cá nhân.
 export function NotifySettingsCard({ student = false }: { student?: boolean }) {
   const address = useData(getNotifyEmail, null);
   const prefs = useData(getNotificationPreferences, null);
@@ -54,11 +55,12 @@ export function NotifySettingsCard({ student = false }: { student?: boolean }) {
 
 function AddressBlock({ status, student, onChanged }: { status: NotifyEmailDto; student: boolean; onChanged: () => void }) {
   const toast = useToast();
-  const ask = useConfirm();
+  const promptFor = usePrompt();
   const [editing, setEditing] = useState(!status.notifyEmail && !status.current);
   const [email, setEmail] = useState(status.notifyEmail ?? "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const you = student ? "em" : "bạn";
 
   async function run(action: () => Promise<unknown>, done: string) {
     setPending(true);
@@ -74,26 +76,50 @@ function AddressBlock({ status, student, onChanged }: { status: NotifyEmailDto; 
     }
   }
 
+  // Email nhận thông báo cũng nhận link quên mật khẩu, nên thêm/đổi/xoá phải nhập lại mật khẩu hiện tại.
+  async function save() {
+    const address = email.trim();
+    const password = await promptFor({
+      title: status.notifyEmail ? "Đổi email nhận thông báo?" : "Thêm email nhận thông báo?",
+      message: (
+        <>
+          Trường sẽ gửi link xác minh tới <strong>{address}</strong>.
+          {status.notifyEmailVerified && status.notifyEmail ? ` Địa chỉ cũ ${status.notifyEmail} sẽ nhận một thư báo việc đổi này.` : ""}
+        </>
+      ),
+      label: "Mật khẩu hiện tại",
+      kind: "password",
+      required: true,
+      confirmLabel: "Gửi link xác minh",
+    });
+    if (password === null) return;
+    await run(() => setNotifyEmail(address, password), "Đã gửi link xác minh, hãy mở hộp thư để xác nhận");
+  }
+
   async function remove() {
-    const ok = await ask({
+    const password = await promptFor({
       title: "Xoá email nhận thông báo?",
       message: student
-        ? "Em sẽ không nhận email của trường nữa (vẫn xem thông báo trên cổng)."
+        ? "Em sẽ không nhận email của trường nữa và không dùng email này để lấy lại mật khẩu được (vẫn xem thông báo trên cổng)."
         : status.canUseLoginEmail
           ? "Thư sẽ gửi về email đăng nhập nếu email đó đã xác minh; nếu chưa, bạn chỉ xem thông báo trên cổng."
           : "Bạn sẽ không nhận email của trường nữa (vẫn xem thông báo trên cổng).",
+      label: "Mật khẩu hiện tại",
+      kind: "password",
+      required: true,
       confirmLabel: "Xoá email",
       tone: "danger",
     });
-    if (ok) await run(removeNotifyEmail, "Đã xoá email nhận thông báo");
+    if (password === null) return;
+    await run(() => removeNotifyEmail(password), "Đã xoá email nhận thông báo");
   }
 
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted">
         {student
-          ? "Em nhận email nhắc sự kiện, thông báo quan trọng và bài ôn tập mới mở. Email chỉ dùng cho việc này, xoá lúc nào cũng được. Thư chỉ gửi sau khi em bấm link xác minh."
-          : "Thư chỉ gửi tới địa chỉ đã xác minh. Email đã xác minh cũng nhận link quên mật khẩu và thư báo khi mật khẩu được đổi (dùng được khi bàn giao tài khoản). Đã liên kết Telegram thì chỉ thông báo quan trọng đi thêm qua email (trừ khi bạn chọn nhận cả tin thường)."}
+          ? `Em nhận email nhắc sự kiện, thông báo quan trọng và bài ôn tập mới mở. Thư chỉ gửi sau khi em bấm link xác minh. Email đã xác minh cũng dùng được để tự lấy lại mật khẩu (sau ${STUDENT_RESET_WAIT_HOURS} giờ kể từ lúc xác minh). Thêm, đổi hay xoá email đều phải nhập lại mật khẩu.`
+          : "Thư chỉ gửi tới địa chỉ đã xác minh. Email đã xác minh cũng nhận link quên mật khẩu và thư báo khi mật khẩu được đổi (dùng được khi bàn giao tài khoản). Thêm, đổi hay xoá email phải nhập lại mật khẩu. Đã liên kết Telegram thì chỉ thông báo quan trọng đi thêm qua email (trừ khi bạn chọn nhận cả tin thường)."}
       </p>
       {status.state === "paused" && (
         <Alert tone="danger" title="Đang tạm ngừng gửi email">
@@ -106,14 +132,22 @@ function AddressBlock({ status, student, onChanged }: { status: NotifyEmailDto; 
           {status.source === "login" ? " (email đăng nhập)" : ""}.
         </p>
       )}
+      {status.notifyEmail && status.notifyEmailVerified && status.resetReadyAt && (
+        <p className="text-sm text-muted">
+          Email này dùng được để lấy lại mật khẩu từ {formatDateTime(status.resetReadyAt)}. Trước lúc đó, nếu quên mật khẩu {you} nhờ giáo viên chủ nhiệm.
+        </p>
+      )}
       {status.notifyEmail && !status.notifyEmailVerified && (
         <Alert tone="warning" title="Chưa xác minh">
           Đã gửi link xác minh tới {status.notifyEmail}. Mở thư và bấm link (hạn 24 giờ); không thấy thì xem thư mục Spam hoặc gửi lại.
         </Alert>
       )}
-      {!student && status.loginEmail && !status.loginEmailVerified && !status.notifyEmailVerified && (
+      {status.loginEmail && !status.loginEmailVerified && !status.notifyEmailVerified && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted">Email đăng nhập {status.loginEmail} chưa xác minh.</span>
+          <span className="text-muted">
+            Email đăng nhập {student ? "do trường cấp " : ""}
+            {status.loginEmail} chưa xác minh.
+          </span>
           <Button size="sm" variant="secondary" loading={pending} onClick={() => run(verifyLoginEmail, "Đã gửi link xác minh tới email đăng nhập")}>
             Xác minh email đăng nhập
           </Button>
@@ -124,7 +158,7 @@ function AddressBlock({ status, student, onChanged }: { status: NotifyEmailDto; 
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => setNotifyEmail(email.trim()), "Đã gửi link xác minh, hãy mở hộp thư để xác nhận");
+            void save();
           }}
         >
           <Field label={student ? "Email của em" : "Email nhận thông báo"} hint={student ? "Có thể là email của em hoặc của cha mẹ" : "Ví dụ email cá nhân, nếu không muốn nhận ở email đăng nhập"} className="min-w-64 flex-1">

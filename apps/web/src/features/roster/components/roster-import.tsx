@@ -97,7 +97,8 @@ export function RosterImport() {
 
         <p className="max-w-3xl text-sm text-muted">
           File mẫu chỉ có dữ liệu giả. Dữ liệu học sinh thật là dữ liệu cá nhân (có em dưới 16 tuổi): chỉ nhập khi nhà trường cho phép. Hệ
-          thống chỉ lưu mã, họ tên, lớp, ngày sinh và giới tính (tuỳ chọn).
+          thống chỉ lưu mã, họ tên, lớp, ngày sinh và giới tính (tuỳ chọn). Cột Email của học sinh cũng tuỳ chọn: chỉ điền email do nhà trường
+          cấp (vd. Google Workspace for Education); có email thì em đăng nhập và tự lấy lại mật khẩu bằng email đó.
         </p>
 
         {error && <p className={errorClass}>{error}</p>}
@@ -130,7 +131,7 @@ export function RosterImport() {
                   <th className="py-2 pr-3">Mã</th>
                   <th className="py-2 pr-3">Họ tên</th>
                   <th className="py-2 pr-3">{kind === "STUDENT" ? "Lớp" : "Chủ nhiệm"}</th>
-                  {kind === "TEACHER" && <th className="py-2 pr-3">Email</th>}
+                  <th className="py-2 pr-3">Email</th>
                   <th className="py-2">Ghi chú</th>
                 </tr>
               </thead>
@@ -142,7 +143,7 @@ export function RosterImport() {
                     <td className="py-1 pr-3 font-mono">{r.code}</td>
                     <td className="py-1 pr-3">{r.fullName}</td>
                     <td className="py-1 pr-3">{r.className ?? ""}</td>
-                    {kind === "TEACHER" && <td className="py-1 pr-3 break-all">{r.email ?? ""}</td>}
+                    <td className="py-1 pr-3 break-all">{r.email ?? ""}</td>
                     <td className="py-1">{r.messages.join("; ")}</td>
                   </tr>
                 ))}

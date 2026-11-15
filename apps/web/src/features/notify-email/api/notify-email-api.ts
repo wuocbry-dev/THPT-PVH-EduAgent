@@ -6,12 +6,13 @@ export function getNotifyEmail() {
   return api<NotifyEmailDto>("/me/notify-email");
 }
 
-export function setNotifyEmail(email: string) {
-  return api<NotifyEmailDto>("/me/notify-email", { method: "PUT", body: JSON.stringify({ email }) });
+// Thêm/đổi/xoá email nhận thông báo phải nhập lại mật khẩu hiện tại (email này nhận được link quên mật khẩu).
+export function setNotifyEmail(email: string, password: string) {
+  return api<NotifyEmailDto>("/me/notify-email", { method: "PUT", body: JSON.stringify({ email, password }) });
 }
 
-export function removeNotifyEmail() {
-  return api<NotifyEmailDto>("/me/notify-email", { method: "DELETE" });
+export function removeNotifyEmail(password: string) {
+  return api<NotifyEmailDto>("/me/notify-email", { method: "DELETE", body: JSON.stringify({ password }) });
 }
 
 export function resendNotifyEmail() {

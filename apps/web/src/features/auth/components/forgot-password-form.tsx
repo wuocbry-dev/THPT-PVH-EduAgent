@@ -1,5 +1,6 @@
 "use client";
 
+import { STUDENT_RESET_WAIT_HOURS } from "@pvh/shared";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useLayoutEffect, useState, type FormEvent } from "react";
@@ -18,8 +19,8 @@ export function BackToLogin() {
   );
 }
 
-const STUDENT_HINT =
-  "Học sinh không có email: liên hệ giáo viên chủ nhiệm để được cấp lại mã kích hoạt, sau đó vào trang Kích hoạt tài khoản để đặt mật khẩu mới.";
+// Học sinh có email do trường cấp, hoặc email đã xác minh trong Hồ sơ (sau 72 giờ), gõ email đó vào ô trên.
+const STUDENT_HINT = `Học sinh: gõ email do trường cấp hoặc email đã xác minh trong Hồ sơ (dùng được ${STUDENT_RESET_WAIT_HOURS} giờ sau khi xác minh). Chưa có email đã xác minh: liên hệ giáo viên chủ nhiệm để được cấp lại mã kích hoạt, sau đó vào trang Kích hoạt tài khoản để đặt mật khẩu mới.`;
 
 export function ForgotPasswordForm() {
   const [message, setMessage] = useState<string | null>(null);

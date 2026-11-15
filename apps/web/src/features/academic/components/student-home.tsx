@@ -40,7 +40,7 @@ export async function StudentProfile() {
         <dd>{me.homeroomTeacherName ?? "—"}</dd>
       </dl>
       <p className="max-w-2xl text-sm text-muted">
-        Thông tin sai thì em báo giáo viên chủ nhiệm để nhà trường sửa. Quên mật khẩu thì nhờ giáo viên chủ nhiệm cấp lại mã kích hoạt.
+        Thông tin sai thì em báo giáo viên chủ nhiệm để nhà trường sửa. Quên mật khẩu: dùng email đã xác minh bên dưới để tự lấy lại; chưa có email thì nhờ giáo viên chủ nhiệm cấp lại mã kích hoạt.
       </p>
       <Link href="/hoc-sinh/doi-mat-khau" className="inline-block rounded-xl border border-border-strong px-4 py-2">
         Đổi mật khẩu
