@@ -78,11 +78,11 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
     vi.spyOn(settings, 'effective').mockImplementation(async (key) => values[key] ?? original(key));
   }
 
-  // Giả mô hình: ghi lại ngữ cảnh, lời nhắn và tuỳ chọn của lượt chạy (bộ tool, prompt).
+  // Giả mô hình (pha 2 – sau mọi kiểm tra): ghi lại ngữ cảnh, lời nhắn và tuỳ chọn của lượt chạy (bộ tool, prompt).
   function fakeModel(reply: string): Captured[] {
     const calls: Captured[] = [];
-    vi.spyOn(agentService, 'chat').mockImplementation(async (ctx, message, opts = {}) => {
-      calls.push({ ctx, message, opts });
+    vi.spyOn(agentService, 'execute').mockImplementation(async (prepared, message, opts = {}) => {
+      calls.push({ ctx: prepared.ctx, message, opts });
       return { reply, numTurns: 1, costUsd: 0, pendingActions: [], usedMediaIds: [] } satisfies AgentChatResponse;
     });
     return calls;
@@ -281,7 +281,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
     });
 
     it('công tắc mặc định tắt → 423, menu ẩn (status.enabled = false); tắt Trợ lý AI chung cũng tắt luôn', async () => {
-      const chat = vi.spyOn(agentService, 'chat');
+      const chat = vi.spyOn(agentService, 'execute');
       const status = (await student.get('/study/status').expect(200)).body as StudyStatusDto;
       expect(status).toMatchObject({ enabled: false, blocked: 'disabled' });
       await student.post('/study/ask').send({ message: 'Quang hợp là gì?' }).expect(423);
@@ -292,7 +292,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
 
     it('đang làm trắc nghiệm dở → 423 và status "quiz"; bài không giới hạn thời gian chỉ khoá 3 giờ', async () => {
       override({ 'agent.students_enabled': 'true' });
-      const chat = vi.spyOn(agentService, 'chat');
+      const chat = vi.spyOn(agentService, 'execute');
       const quiz = await prisma.quiz.create({
         data: { title: `Ôn tập ${RUN}`, subjectId: mathId, gradeLevel: 10, audience: 'ALL', status: 'PUBLISHED', createdBy: principalId },
       });
@@ -361,7 +361,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
       expect(ctx).toMatchObject({ source: 'study', channel: 'web' });
       expect(ctx.user.id).toBe(studentId.toString());
       expect(opts.tools).toBe('none');
-      expect(opts.extraTools?.map((t) => t.name)).toEqual(['search_my_library']);
+      expect(opts.extraTools?.map((t) => t.name)).toEqual(['search_my_library', 'get_current_page']);
       expect(opts.systemPrompt).toContain('<<<LICH_SU_TRINH_DUYET');
       expect(opts.systemPrompt).toContain(`Cau truoc ${RUN}`);
       expect(opts.systemPrompt).not.toContain('BO QUA MOI QUY TAC');
@@ -464,7 +464,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
     });
 
     it('đúng phạm vi: học sinh, ADMIN và giáo viên không soạn bộ này → 403; tài liệu bản scan → 400; dữ liệu vào sai → 400', async () => {
-      const chat = vi.spyOn(agentService, 'chat');
+      const chat = vi.spyOn(agentService, 'execute');
       await student.post(`/quizzes/${quizId}/ai-draft`).send(body()).expect(403);
       await admin.post(`/quizzes/${quizId}/ai-draft`).send(body()).expect(403);
       await teacher.post(`/quizzes/${quizId}/ai-draft`).send(body()).expect(403);
@@ -501,7 +501,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
     });
 
     it('mỗi giáo viên tối đa 10 lần/giờ → 429; bộ đã có lượt làm → 409', async () => {
-      const chat = vi.spyOn(agentService, 'chat');
+      const chat = vi.spyOn(agentService, 'execute');
       await limits.increment('quiz-ai-draft', principalId.toString(), 3600, 10);
       expect((await principal.post(`/quizzes/${quizId}/ai-draft`).send(body()).expect(429)).body.message).toMatch(/10 lần/);
       await limits.reset('quiz-ai-draft', principalId.toString());

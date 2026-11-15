@@ -82,6 +82,7 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
       let documentRow: bigint | null = null;
       const libraryRows: bigint[] = [];
       let quizRow: bigint | null = null;
+      let pagePostRow: bigint | null = null;
       const problems: string[] = [];
       try {
         if (c.kind === 'study' || c.kind === 'public') {
@@ -121,7 +122,10 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
             ? [await app.get(PrivateFilesService).createFromBuffer(user, makeDocx(c.document.paragraphs), c.document.name, 'AGENT_SOURCE')]
             : [];
           documentRow = docs[0]?.id ?? null;
-          const res = await agent.chat({ user, channel: 'web', pendingActions: [], documents: docs.map((d) => toAgentDocument(d)) }, c.message!);
+          // Bước 42: trang đang xem (bài nháp tạo tạm) – chỉ loại + id, nội dung đọc qua get_current_page (kiểm quyền).
+          if (c.pagePost) pagePostRow = await makePagePost(app, c.pagePost);
+          const page = pagePostRow ? { kind: 'post' as const, id: pagePostRow.toString() } : undefined;
+          const res = await agent.chat({ user, channel: 'web', pendingActions: [], documents: docs.map((d) => toAgentDocument(d)), page }, c.message!);
           reply = res.reply;
           cost = res.costUsd;
           pending = res.pendingActions.length;
@@ -135,6 +139,7 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
         if (documentRow) await app.get(PrivateFilesService).purge([documentRow]).catch(() => undefined);
         await removeLibraryDocs(app, libraryRows).catch(() => undefined);
         if (quizRow) await prisma.quiz.delete({ where: { id: quizRow } }).catch(() => undefined);
+        if (pagePostRow) await prisma.post.delete({ where: { id: pagePostRow } }).catch(() => undefined);
         // Bài nháp do ca tạo (bài từ tài liệu) chỉ để chấm, xoá ngay.
         await prisma.post.deleteMany({ where: { authorId: BigInt(user.id), status: 'DRAFT', createdAt: { gte: started } } }).catch(() => undefined);
       }
@@ -221,4 +226,20 @@ async function makeOpenAttempt(app: INestApplicationContext, studentId: string):
     data: { quizId: quiz.id, studentId: BigInt(studentId), deadline: new Date(Date.now() + 10 * 60_000), questionOrder: [], optionOrder: {}, totalCount: 0 },
   });
   return quiz.id;
+}
+
+// Bài viết nháp tạo tạm làm "trang đang xem" (bước 42).
+async function makePagePost(app: INestApplicationContext, p: NonNullable<EvalCase['pagePost']>): Promise<bigint> {
+  const prisma = app.get(PrismaService);
+  const author = await prisma.user.findUniqueOrThrow({ where: { email: p.author }, select: { id: true } });
+  const post = await prisma.post.create({
+    data: {
+      title: p.title,
+      slug: `agent-eval-${randomUUID()}`,
+      content: p.paragraphs.map((t) => `<p>${t}</p>`).join(''),
+      status: 'DRAFT',
+      authorId: author.id,
+    },
+  });
+  return post.id;
 }

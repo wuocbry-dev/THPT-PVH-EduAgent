@@ -55,7 +55,11 @@ export const ROUTES: Record<string, Access> = {
   'GET /academic/students/:userId/transfers': ['academic:manage'], // hoặc giáo viên chủ nhiệm lớp hiện tại của học sinh
 
   'POST /agent/chat': STAFF, // bước 41: học sinh → 403, dùng /study/ask
+  'POST /agent/chat/stream': STAFF, // bước 42: như /agent/chat, trả theo luồng SSE; kiểm tra trước khi mở luồng
+  'GET /agent/status': STAFF, // bước 42: công tắc + số lệnh còn lại của chính người hỏi (bong bóng chat)
+  'POST /agent/feedback': 'self', // bước 42: 👍/👎 lượt của chính mình (lượt người khác → 404); không có nội dung
   'GET /study/status': 'student', // bước 41: Trợ lý học tập – bật/tắt, lý do khoá, số câu đã hỏi hôm nay
+  'POST /study/ask/stream': 'student', // bước 42: theo luồng SSE, cùng kiểm tra với /study/ask
   'POST /study/ask': 'student', // bước 41: chỉ học sinh đang học; chỉ tìm trong tài liệu em được đọc; khoá khi đang làm trắc nghiệm dở
   'GET /agent/actions': 'self',
   'POST /agent/actions/:id/confirm': 'self',
@@ -125,6 +129,7 @@ export const ROUTES: Record<string, Access> = {
   'GET /public/admission': 'public',
   'GET /public/settings': 'public',
   'GET /public/gallery': 'public',
+  'POST /public/ask/stream': 'public', // bước 42: theo luồng SSE; tối đa 3 luồng đang chạy mỗi IP
   'POST /public/ask': 'public', // bước 41: "Hỏi nhà trường" – chỉ tool đọc dữ liệu công khai; công tắc agent.public_enabled, câu/giờ/IP, trần chi phí riêng
 
   'GET /roster/templates/:kind': ['student:import'],

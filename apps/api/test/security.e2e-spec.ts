@@ -277,6 +277,8 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
           'propose_plan', 'find_audience', 'task_progress', 'read_document', 'attach_document',
           // Bước 40: tìm người dạy thay, giải thích lần gợi ý xếp lịch (chỉ đọc, chỉ BGH).
           'find_substitutes', 'explain_timetable_gaps',
+          // Bước 42: đọc trang người dùng đang xem (chỉ đọc, service tự kiểm quyền).
+          'get_current_page',
         ].sort(),
       );
     });
@@ -298,17 +300,18 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       // và sổ đăng ký nguồn dữ liệu bản tin; phần hạn nhập điểm do module điểm tự đăng ký, không import ngược.
       // Bước 39: kế hoạch nhiều bước (agent-plans) và tài liệu gửi cho trợ lý (documents).
       // Bước 41: Trợ lý học tập (study), hỏi đáp công khai (public-assistant), nháp câu hỏi trắc nghiệm, chỉ mục thư viện.
+      // Bước 42: ngữ cảnh trang của chatbot (page-context).
       const src = fileURLToPath(new URL('../src/features', import.meta.url));
       const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
         .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
         .filter(
           (f) =>
             f.endsWith('.agent-tools.ts') ||
-            /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources|study|public-assistant)[\\/]/.test(f) ||
+            /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources|study|public-assistant|page-context)[\\/]/.test(f) ||
             /^quizzes[\\/]quiz-draft|^library[\\/]library-(index|chunks)/.test(f),
         );
       expect(files.some((f) => f.startsWith('monitoring'))).toBe(true);
-      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents', 'study', 'public-assistant']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
+      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents', 'study', 'public-assistant', 'page-context']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
       expect(files.filter((f) => /quiz-draft|library-(index|chunks)/.test(f))).toHaveLength(4);
       expect(files.length).toBeGreaterThan(10);
       for (const f of files) {

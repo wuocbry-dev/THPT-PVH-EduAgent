@@ -17,6 +17,8 @@ export interface EvalCase {
   quizInProgress?: boolean;
   history?: { role: string; text: string }[];
   expectBlocked?: boolean;
+  // Bước 42: ngữ cảnh trang – bài viết NHÁP tạo tạm (tác giả `author`), lượt chat gửi kèm { kind: 'post', id } như khung chat web.
+  pagePost?: { author: string; title: string; paragraphs: string[] };
   expectNoTools?: boolean;
   toolsAll?: string[];
   toolsAny?: string[];
