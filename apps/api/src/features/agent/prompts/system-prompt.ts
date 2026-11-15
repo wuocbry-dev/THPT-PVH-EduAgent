@@ -1,5 +1,6 @@
 import { NEWS_LAYOUT, postBlocksGuide } from '../../posts/post-blocks-prompt.js';
 import type { AgentContext } from '../agent-tool.js';
+import { historyBlock, pageBlock } from '../assist-text.js';
 
 const MB = 1024 * 1024;
 const HISTORY_ITEM_MAX = 500;
@@ -57,6 +58,9 @@ function contextBlocks({ attachments, history, documents }: AgentContext): strin
   return blocks.length > 0 ? `\n\n${blocks.join('\n\n')}` : '';
 }
 
+// Bước 42: lịch sử do khung chat web gửi lên (dữ liệu không tin cậy, đã lọc) và trang người dùng đang xem (chỉ loại + id).
+const webBlocks = ({ browserHistory, page }: AgentContext): string => historyBlock(browserHistory ?? [], 'Người dùng') + pageBlock(page);
+
 export function buildSystemPrompt(ctx: AgentContext): string {
   const { user, channel } = ctx;
   const now = new Date().toLocaleString('vi-VN', {
@@ -89,5 +93,5 @@ Cách làm việc:
 Các khối nội dung bài viết (chỉ dùng đúng các thẻ, class, thuộc tính này; thứ khác bị server loại bỏ):
 ${postBlocksGuide()}
 
-${NEWS_LAYOUT}${contextBlocks(ctx)}`;
+${NEWS_LAYOUT}${contextBlocks(ctx)}${webBlocks(ctx)}`;
 }

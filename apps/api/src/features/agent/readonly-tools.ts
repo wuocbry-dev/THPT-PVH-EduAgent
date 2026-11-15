@@ -39,11 +39,14 @@ export const AGENT_TOOL_MODES = {
   find_substitutes: 'read',
   explain_timetable_gaps: 'read',
   search_library: 'read',
+  // Bước 42: trang người dùng đang xem (chỉ đọc, service tự kiểm quyền).
+  get_current_page: 'read',
 } as const satisfies Record<string, 'read' | 'write'>;
 
 // Bước 41: tool dựng riêng theo từng lượt cho học sinh ("Hỏi bài") và khách trên website ("Hỏi nhà trường"). Không thuộc
 // provider nào nên không bao giờ lọt vào bộ tool của nhân sự; tất cả CHỈ ĐỌC (readonly-tools.spec.ts kiểm).
 export const ASSIST_TOOL_NAMES = {
+  // Học sinh còn có get_current_page (chỉ loại tài liệu thư viện) – tool chung với nhân sự, khai ở AGENT_TOOL_MODES.
   study: ['search_my_library'],
   public: ['search_school_news', 'list_school_events', 'get_admission_info', 'get_school_contact'],
 } as const;

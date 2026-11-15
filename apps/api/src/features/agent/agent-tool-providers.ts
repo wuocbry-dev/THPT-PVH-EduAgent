@@ -3,6 +3,7 @@ import { AgentPlansAgentTools } from '../agent-plans/agent-plans.agent-tools.js'
 import { AnnouncementsAgentTools } from '../announcements/announcements.agent-tools.js';
 import { DocumentsAgentTools } from '../documents/documents.agent-tools.js';
 import { LibraryAgentTools } from '../library/library.agent-tools.js';
+import { PageContextAgentTools } from '../page-context/page-context.agent-tools.js';
 import { PostsAgentTools } from '../posts/posts.agent-tools.js';
 import { RoutinesAgentTools } from '../routines/routines.agent-tools.js';
 import { SystemAgentTools } from '../system/system.agent-tools.js';
@@ -23,6 +24,8 @@ export const TOOL_PROVIDERS = [
   AgentPlansAgentTools,
   AnnouncementsAgentTools,
   DocumentsAgentTools,
+  // Bước 42: đọc trang người dùng đang xem (chỉ đọc, kiểm quyền qua service).
+  PageContextAgentTools,
 ];
 
 // Nhóm tool chỉ đề xuất thao tác chờ xác nhận 2 bước: bỏ hẳn khi tắt công tắc `agent.sensitive_tools`.

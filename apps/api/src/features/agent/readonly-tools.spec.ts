@@ -13,6 +13,7 @@ const EXPECTED_READONLY = [
   'explain_timetable_gaps',
   'find_audience',
   'find_substitutes',
+  'get_current_page',
   'get_post_draft',
   'get_system_status',
   'get_timetable',
