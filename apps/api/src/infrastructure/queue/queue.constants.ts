@@ -8,6 +8,7 @@ export const MONITOR_QUEUE = 'monitoring'; // bước 26: kiểm tra sức kho�
 export const AGENT_QUEUE = 'agent'; // bước 38: agent chủ động (bản tin sáng, chẩn đoán cảnh báo, tác vụ định kỳ)
 export const TIMETABLE_QUEUE = 'timetable'; // bước 40: gợi ý xếp thời khoá biểu (concurrency 1, bộ xếp chạy trong worker_threads)
 export const LIBRARY_INDEX_QUEUE = 'library-index'; // bước 41: lập chỉ mục chữ tài liệu PDF cho Trợ lý học tập (concurrency 1)
+export const MAIL_QUEUE = 'mail'; // bước 43: gửi dần email thông báo (concurrency 1, theo trần phút/ngày)
 
 export const QUEUE_NAMES = [
   PUBLISH_QUEUE,
@@ -19,6 +20,7 @@ export const QUEUE_NAMES = [
   AGENT_QUEUE,
   TIMETABLE_QUEUE,
   LIBRARY_INDEX_QUEUE,
+  MAIL_QUEUE,
 ] as const;
 export type QueueName = (typeof QUEUE_NAMES)[number];
 
@@ -43,6 +45,9 @@ export const JOB_AGENT_RECONCILE = 'reconcile'; // dựng lại lịch bản tin
 export const JOB_TASK_DIGEST = 'task-digest'; // bước 39: bản tin việc hằng tuần cho người giao việc
 export const JOB_SUGGEST = 'suggest'; // bước 40: một lần gợi ý xếp lịch, data { suggestionId }
 export const JOB_LIBRARY_INDEX = 'index'; // bước 41: lập chỉ mục một tài liệu, data { itemId }
+export const JOB_MAIL_SEND = 'send'; // bước 43: gửi các email đã tới giờ (theo trần), một lượt
+export const JOB_MAIL_ADDRESS = 'address'; // bước 43: email xác minh địa chỉ, data { userId, purpose, token }
+export const SCHEDULER_MAIL_SWEEP = 'mail-sweep'; // bước 43: mỗi phút gửi tiếp thư đang chờ (dời vì giờ yên lặng, trần, thử lại)
 
 // Mã bộ lập lịch lặp (job scheduler) trong Redis.
 export const SCHEDULER_PUBLISH_SWEEP = 'publish-sweep';

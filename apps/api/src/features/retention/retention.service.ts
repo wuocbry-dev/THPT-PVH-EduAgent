@@ -24,8 +24,8 @@ export class RetentionService {
   async run(now = new Date()): Promise<RetentionPurgeResult> {
     const deleted: Record<string, number> = {};
     for (const spec of PURGE_SPECS) {
-      const fallback = Number(SETTING_META[spec.setting].defaultValue);
-      const days = Number(await this.settings.effective(spec.setting));
+      const fallback = spec.setting ? Number(SETTING_META[spec.setting].defaultValue) : (spec.fixedDays ?? 30);
+      const days = spec.setting ? Number(await this.settings.effective(spec.setting)) : fallback;
       const cutoff = cutoffOf(now, days, fallback);
       let count = 0;
       try {
@@ -96,6 +96,20 @@ export class RetentionService {
         return this.prisma.$executeRaw(Prisma.sql`
           DELETE FROM "agent_actions" WHERE "id" IN (
             SELECT "id" FROM "agent_actions" WHERE "created_at" < ${cutoff} AND "status" <> 'PENDING' LIMIT ${limit})`);
+      case 'email_deliveries':
+        // Thư còn chờ/đang gửi không bao giờ bị xoá ở đây (job gửi tự chuyển SKIPPED khi quá hạn).
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "email_deliveries" WHERE "id" IN (
+            SELECT "id" FROM "email_deliveries" WHERE "created_at" < ${cutoff} AND "status" NOT IN ('QUEUED', 'SENDING') LIMIT ${limit})`);
+      case 'event_reminders':
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "event_reminders" WHERE "id" IN (
+            SELECT "id" FROM "event_reminders" WHERE "start_at" < ${cutoff} LIMIT ${limit})`);
+      case 'email_tokens':
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "email_tokens" WHERE "id" IN (
+            SELECT "id" FROM "email_tokens"
+            WHERE ("used_at" IS NOT NULL AND "used_at" < ${cutoff}) OR "expires_at" < ${cutoff} LIMIT ${limit})`);
     }
   }
 }

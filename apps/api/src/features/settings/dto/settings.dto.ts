@@ -1,4 +1,4 @@
-import { RETENTION_MAX_DAYS, RETENTION_MIN_DAYS, SETTING_KEYS, type SettingKey } from '@pvh/shared';
+import { EVENT_REMIND_MAX, EVENT_REMIND_OPTIONS, QUIET_TIME_RE, RETENTION_MAX_DAYS, RETENTION_MIN_DAYS, SETTING_KEYS, type SettingKey } from '@pvh/shared';
 import { z } from 'zod';
 import { formulaSchema } from '../../scores/score-formula.js';
 import { rankingRulesSchema } from '../../term-results/ranking-rules.js';
@@ -163,6 +163,27 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .string()
     .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
     .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
+  // Bước 43: email thông báo.
+  'retention.email_deliveries_days': z
+    .string()
+    .regex(/^\d{2,4}$/, `Phải là số ngày từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS}`)
+    .refine((v) => Number(v) >= RETENTION_MIN_DAYS && Number(v) <= RETENTION_MAX_DAYS, `Phải từ ${RETENTION_MIN_DAYS} đến ${RETENTION_MAX_DAYS} ngày`),
+  'mail.notify_enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'mail.per_minute': intIn(1, 600),
+  'mail.daily_max': intIn(1, 100_000),
+  'notify.quiet_start': z.string().trim().regex(QUIET_TIME_RE, 'Giờ dạng HH:mm (00:00–23:59)'),
+  'notify.quiet_end': z.string().trim().regex(QUIET_TIME_RE, 'Giờ dạng HH:mm (00:00–23:59)'),
+  'notify.teacher_important_per_week': intIn(0, 50),
+  'notify.event_default_offsets': optionalOr(
+    z
+      .string()
+      .trim()
+      .refine((v) => {
+        const parts = v.split(',').map((x) => x.trim());
+        return parts.length <= EVENT_REMIND_MAX && new Set(parts).size === parts.length && parts.every((p) => (EVENT_REMIND_OPTIONS as readonly number[]).includes(Number(p)));
+      }, 'Tối đa 2 mốc trong 60, 180, 1440, 2880, 10080, cách nhau dấu phẩy'),
+  ),
+  'monitor.mail_fail_rate': intIn(1, 100),
 };
 
 // Chỉ nhận các khóa trong danh sách cho phép: khóa lạ (kể cả tên giống bí mật như

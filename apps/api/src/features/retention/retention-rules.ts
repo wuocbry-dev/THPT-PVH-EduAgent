@@ -10,14 +10,22 @@ export type PurgeKind =
   | 'announcement_reads'
   | 'library_views'
   | 'quiz_attempts'
-  | 'agent_actions';
+  | 'agent_actions'
+  | 'email_deliveries'
+  | 'event_reminders'
+  | 'email_tokens';
 
 export interface PurgeSpec {
   kind: PurgeKind;
   table: string; // bảng bị xoá dòng
-  setting: SettingKey; // số ngày giữ
+  // Số ngày giữ: khoá cấu hình, hoặc cố định (`fixedDays`) cho dữ liệu kỹ thuật không cần chỉnh.
+  setting: SettingKey | null;
+  fixedDays?: number;
   label: string;
 }
+
+// Bước 43: dấu đã nhắc sự kiện và mã xác minh email đã dùng/hết hạn giữ cố định 30 ngày.
+export const EMAIL_TECH_KEEP_DAYS = 30;
 
 export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'audit_logs', table: 'audit_logs', setting: 'retention.audit_days', label: 'Nhật ký hoạt động thường' },
@@ -27,6 +35,9 @@ export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'library_views', table: 'library_views', setting: 'retention.library_views_days', label: 'Lượt đọc thư viện theo ngày' },
   { kind: 'quiz_attempts', table: 'quiz_attempts', setting: 'retention.quiz_attempts_days', label: 'Lượt làm trắc nghiệm của bài đã ẩn' },
   { kind: 'agent_actions', table: 'agent_actions', setting: 'retention.agent_actions_days', label: 'Yêu cầu xác nhận của Trợ lý AI' },
+  { kind: 'email_deliveries', table: 'email_deliveries', setting: 'retention.email_deliveries_days', label: 'Nhật ký gửi email thông báo' },
+  { kind: 'event_reminders', table: 'event_reminders', setting: null, fixedDays: EMAIL_TECH_KEEP_DAYS, label: 'Dấu đã nhắc của sự kiện đã qua' },
+  { kind: 'email_tokens', table: 'email_tokens', setting: null, fixedDays: EMAIL_TECH_KEEP_DAYS, label: 'Mã xác minh email đã dùng hoặc hết hạn' },
 ];
 
 // Bảng KHÔNG BAO GIỜ bị job lưu giữ xoá: điểm và lịch sử điểm, tổng kết, rèn luyện, xếp lớp, chuyển lớp, lịch sử sửa bài

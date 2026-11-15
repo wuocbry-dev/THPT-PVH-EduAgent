@@ -1,4 +1,5 @@
 import { describeError } from '../../common/logging/log-format.js';
+import { EventRemindersService } from '../email-notify/event-reminders.service.js';
 import {
   Injectable,
   Logger,
@@ -84,6 +85,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly backups: BackupService,
     private readonly rollover: RolloverService,
     private readonly retention: RetentionService,
+    private readonly eventReminders: EventRemindersService,
     private readonly systemErrors: SystemErrorsService,
   ) {}
 
@@ -129,6 +131,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     } catch (err) {
       this.logger.error(`Không kích hoạt được thông báo hẹn giờ: ${describeError(err)}`);
     }
+    // Bước 43: nhắc sự kiện trước giờ và báo sự kiện đổi giờ (tự bắt lỗi bên trong).
+    await this.eventReminders.scan(now);
     try {
       // Điểm đã công bố bị sửa: báo học sinh khi đã yên 10 phút (không kèm giá trị điểm).
       await this.scoreChanges.flushDue(now.getTime());

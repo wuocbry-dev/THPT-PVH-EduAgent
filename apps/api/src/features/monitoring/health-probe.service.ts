@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { MailService } from '../../infrastructure/mail/mail.service.js';
 import { ConfigService } from '@nestjs/config';
 import { BACKUP_STALE_HOURS, HEALTH_TIMEOUT_MS, MONITOR_SERVICES, type HealthStatus, type MonitorService } from '@pvh/shared';
 import type { Env } from '../../config/env.validation.js';
@@ -33,6 +34,7 @@ export class HealthProbeService {
     private readonly privateStorage: PrivateStorageService,
     private readonly telegram: TelegramBotService,
     private readonly config: ConfigService<Env, true>,
+    private readonly mail: MailService,
   ) {}
 
   async runAll(): Promise<ProbeResult[]> {
@@ -64,6 +66,12 @@ export class HealthProbeService {
         const configured = !!(this.config.get('ANTHROPIC_AUTH_TOKEN', { infer: true }) || this.config.get('ANTHROPIC_API_KEY', { infer: true }));
         if (!configured) return { off: 'Chưa cấu hình khoá, Trợ lý AI đang tắt' };
         return 'Đã cấu hình khoá (không gọi thử để tránh tính phí)';
+      },
+      // Bước 43: máy chủ gửi email (SMTP verify() có hạn thời gian); driver outbox/memory luôn hoạt động.
+      mail: async () => {
+        if (this.mail.driver !== 'smtp') return `Driver ${this.mail.driver} (không gửi thư thật)`;
+        await this.mail.verify(5000);
+        return 'Máy chủ SMTP nhận kết nối';
       },
       // Bước 32: chỉ đọc bảng backups. Bản thành công gần nhất quá BACKUP_STALE_HOURS giờ → Ngừng (mở cảnh báo).
       backup: async () => {

@@ -154,6 +154,11 @@ const envSchema = z
   MAIL_PASSWORD: optional(z.string()),
   // Người gửi, vd. "Trường THPT Phan Văn Hớn <no-reply@pvh.edu.vn>".
   MAIL_FROM: optional(z.string().trim()),
+  // Bước 43: tên người gửi (tuỳ chọn) và trần CỨNG gửi email thông báo; khoá mail.per_minute / mail.daily_max trong cấu hình
+  // chỉ đặt được thấp hơn, không cao hơn.
+  MAIL_FROM_NAME: optional(z.string().trim().max(80)),
+  MAIL_PER_MINUTE: z.coerce.number().int().min(1).max(600).default(30),
+  MAIL_DAILY_MAX: z.coerce.number().int().min(1).max(100_000).default(2000),
   MAIL_OUTBOX_DIR: z.string().trim().min(1).default('mail-outbox'),
   })
   .superRefine((env, ctx) => {

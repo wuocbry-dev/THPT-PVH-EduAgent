@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { EmailNotifyModule } from '../email-notify/email-notify.module.js';
 import { BackupModule } from '../backup/backup.module.js';
 import { AgentActionsModule } from '../agent-actions/agent-actions.module.js';
 import { MediaModule } from '../media/media.module.js';
@@ -33,7 +34,7 @@ import { SchedulerService } from './scheduler.service.js';
 // - hàng đợi monitoring, job graduate-lock (bước 35)  khoá tài khoản học sinh ra trường quá N ngày, 03:30 mỗi ngày
 // - hàng đợi monitoring, job retention (bước 37)  dọn dữ liệu cũ theo retention.*, 02:45 mỗi đêm
 @Module({
-  imports: [PostsModule, PrivateFilesModule, QuizzesModule, AnnouncementsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule, RetentionModule, ScoresModule],
+  imports: [PostsModule, PrivateFilesModule, QuizzesModule, AnnouncementsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule, RetentionModule, ScoresModule, EmailNotifyModule],
   providers: [
     PublishPostProcessor,
     DeadlineReminderProcessor,

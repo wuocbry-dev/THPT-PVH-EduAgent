@@ -185,11 +185,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   // Job chạy một lần (vd. chẩn đoán một cảnh báo). Trả false khi bộ lập lịch tắt hoặc Redis lỗi để nơi gọi tự chạy thẳng.
-  async enqueue(name: QueueName, jobName: string, data: Record<string, unknown>, jobId?: string): Promise<boolean> {
+  async enqueue(name: QueueName, jobName: string, data: Record<string, unknown>, jobId?: string, delayMs = 0): Promise<boolean> {
     const queue = this.queues.get(name);
     if (!queue) return false;
     try {
-      await queue.add(jobName, data, { jobId, removeOnComplete: true, removeOnFail: 50, attempts: 1 });
+      await queue.add(jobName, data, { jobId, removeOnComplete: true, removeOnFail: 50, attempts: 1, ...(delayMs > 0 ? { delay: delayMs } : {}) });
       return true;
     } catch (err) {
       this.logger.error(`Không tạo được job ${jobName}: ${describeError(err)}`);
