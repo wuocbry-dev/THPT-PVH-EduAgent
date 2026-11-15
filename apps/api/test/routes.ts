@@ -25,7 +25,7 @@ export const ROUTES: Record<string, Access> = {
   'PUT /me/notify-email': 'self', // gửi link xác minh (5 link/ngày/người)
   'DELETE /me/notify-email': 'self',
   'POST /me/notify-email/resend': 'self',
-  'POST /me/login-email/verify': STAFF, // học sinh dùng email nhận thông báo riêng → 403
+  'POST /me/login-email/verify': 'self', // email đăng nhập do trường cấp (cả học sinh); chưa có email → 400
   'PUT /me/notify-email/login': STAFF, // bật/tắt đăng nhập bằng email cá nhân đã xác minh (nhập lại mật khẩu); học sinh → 403
   'PUT /users/:id/notify-email-login': ['user:manage'], // quản trị bật/tắt hộ cho nhân sự (bàn giao tài khoản)
   'GET /me/notification-preferences': 'self',

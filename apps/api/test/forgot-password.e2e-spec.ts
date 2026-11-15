@@ -181,7 +181,7 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     await forgot({ identifier: personal }).expect(202);
     expect(mail.sent.map((m) => m.to).sort()).toEqual([login, personal].sort());
 
-    // Chưa xác minh, hoặc của học sinh: không gửi gì, phản hồi như email lạ.
+    // Chưa xác minh, hoặc của học sinh vừa xác minh (chưa qua 72 giờ): không gửi gì, phản hồi như email lạ.
     mail.sent.length = 0;
     const a = await forgot({ identifier: pending }).expect(202);
     const b = await forgot({ identifier: parent }).expect(202);
@@ -259,9 +259,86 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
 
     // Đổi email cá nhân → thôi dùng để đăng nhập cho tới khi xác minh và bật lại.
     await agent.post('/auth/login').send({ identifier: login, password: PASSWORD }).expect(200);
-    const changed = await agent.put('/me/notify-email').send({ email: `${TAG}.moi@example.com` }).expect(200);
+    const changed = await agent.put('/me/notify-email').send({ email: `${TAG}.moi@example.com`, password: PASSWORD }).expect(200);
     expect(changed.body.notifyLogin).toBe(false);
     await signIn(personal).expect(401);
+    await resetLimits(app, ['login']);
+  });
+
+  it('học sinh: email nhận thông báo đã xác minh dùng được cho quên mật khẩu sau 72 giờ; đổi/xoá email và đổi mật khẩu đều được báo', async () => {
+    const studentRole = await prisma.role.findUniqueOrThrow({ where: { code: 'STUDENT' } });
+    const code = `${TAG}HSE`.toUpperCase().slice(-20);
+    const personal = `${TAG}.hsemail@example.com`;
+    const next = `${TAG}.hsmoi@example.com`;
+    const school = `${TAG}.hs@truong.edu.vn`;
+    const NEW_PASSWORD = 'MatKhauHs@43';
+    const st = await prisma.user.create({
+      data: {
+        fullName: `${TAG} HS email`,
+        passwordHash: await hashPassword(PASSWORD),
+        status: 'ACTIVE',
+        notifyEmail: personal,
+        notifyEmailVerifiedAt: new Date(),
+        studentProfile: { create: { studentCode: code } },
+        roles: { create: { roleId: studentRole.id } },
+      },
+    });
+    tempUsers.push(st.id);
+    for (const id of [personal, school]) await limits.reset('forgot-id', id);
+
+    // Vừa xác minh: chưa nhận link (phản hồi như mọi email khác).
+    await forgot({ identifier: personal }).expect(202);
+    expect(mail.sent).toHaveLength(0);
+
+    // Qua 72 giờ: link tới đúng email đó, đặt lại được.
+    await prisma.user.update({ where: { id: st.id }, data: { notifyEmailVerifiedAt: new Date(Date.now() - 73 * 3600_000) } });
+    await limits.reset('forgot-id', personal);
+    await forgot({ identifier: personal }).expect(202);
+    expect(mail.sent.map((m) => m.to)).toEqual([personal]);
+    const token = tokenOf(mail.sent[0].text)!;
+    mail.sent.length = 0;
+    await request(app.getHttpServer()).post('/auth/reset-password').send({ token, newPassword: NEW_PASSWORD }).expect(204);
+
+    // Đổi mật khẩu: thư báo (lời khuyên cho học sinh) + thông báo trên cổng.
+    expect(mail.sent.map((m) => m.to)).toEqual([personal]);
+    expect(mail.sent[0].text).toContain('giáo viên chủ nhiệm');
+    expect(mail.sent[0].text).not.toMatch(/token=/);
+    const pwdNote = await prisma.notification.findFirst({ where: { userId: st.id, title: 'Mật khẩu vừa được đổi' } });
+    expect(pwdNote?.channel).toBe('web');
+
+    // Đổi email (nhập lại mật khẩu): địa chỉ cũ nhận thư báo không link, địa chỉ mới nhận link xác minh.
+    await resetLimits(app, ['login']);
+    const agent = request.agent(app.getHttpServer());
+    await agent.post('/auth/login').send({ identifier: code, password: NEW_PASSWORD }).expect(200);
+    mail.sent.length = 0;
+    await agent.put('/me/notify-email').send({ email: next, password: 'sai-mat-khau' }).expect(400);
+    await agent.put('/me/notify-email').send({ email: next, password: NEW_PASSWORD }).expect(200);
+    const toOld = mail.sent.filter((m) => m.to === personal);
+    expect(toOld).toHaveLength(1);
+    expect(toOld[0].subject).toContain('vừa được đổi');
+    expect(toOld[0].text).not.toContain(next);
+    expect(toOld[0].text).not.toMatch(/token=/);
+    expect(mail.sent.some((m) => m.to === next && m.subject.includes('Xác minh'))).toBe(true);
+    // Địa chỉ cũ thôi nhận link quên mật khẩu.
+    mail.sent.length = 0;
+    await limits.reset('forgot-id', personal);
+    await forgot({ identifier: personal }).expect(202);
+    expect(mail.sent).toHaveLength(0);
+
+    // Xoá email: phải nhập lại mật khẩu; địa chỉ chưa xác minh không nhận thư; luôn có thông báo trên cổng.
+    await agent.delete('/me/notify-email').send({}).expect(400);
+    await agent.delete('/me/notify-email').send({ password: NEW_PASSWORD }).expect(200);
+    expect(mail.sent).toHaveLength(0);
+    expect(await prisma.notification.count({ where: { userId: st.id, channel: 'web', title: { startsWith: 'Email nhận thông báo vừa' } } })).toBe(2);
+
+    // Học sinh được trường cấp email đăng nhập: nhận link quên mật khẩu ngay, xác minh được để nhận thông báo.
+    await prisma.user.update({ where: { id: st.id }, data: { email: school } });
+    await forgot({ identifier: school }).expect(202);
+    expect(mail.sent.map((m) => m.to)).toEqual([school]);
+    mail.sent.length = 0;
+    await agent.post('/me/login-email/verify').expect(200);
+    expect(mail.sent.map((m) => m.to)).toEqual([school]);
+    expect(mail.sent[0].subject).toContain('Xác minh');
     await resetLimits(app, ['login']);
   });
 

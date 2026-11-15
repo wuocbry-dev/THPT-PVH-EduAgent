@@ -156,7 +156,11 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
 
   it('học sinh thêm email → link xác minh một lần; chưa xác minh thì trạng thái "đang chờ"', async () => {
     mail.sent.length = 0;
-    const pending = (await saAgent.put('/me/notify-email').send({ email: sa.notify }).expect(200)).body as NotifyEmailDto;
+    // Thêm/đổi/xoá email phải nhập lại mật khẩu hiện tại.
+    await saAgent.put('/me/notify-email').send({ email: sa.notify }).expect(400);
+    await saAgent.put('/me/notify-email').send({ email: sa.notify, password: 'sai-mat-khau' }).expect(400);
+    expect(sentTo(sa.notify)).toHaveLength(0);
+    const pending = (await saAgent.put('/me/notify-email').send({ email: sa.notify, password: PASSWORD }).expect(200)).body as NotifyEmailDto;
     expect(pending.state).toBe('pending');
     const msg = sentTo(sa.notify).at(-1)!;
     expect(msg.subject).toContain('Xác minh');
@@ -168,13 +172,17 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
 
     await request(app.getHttpServer()).post('/public/email/verify').send({ token }).expect(200);
     await request(app.getHttpServer()).post('/public/email/verify').send({ token }).expect(400);
-    expect(((await saAgent.get('/me/notify-email').expect(200)).body as NotifyEmailDto).state).toBe('verified');
+    const verified = (await saAgent.get('/me/notify-email').expect(200)).body as NotifyEmailDto;
+    expect(verified.state).toBe('verified');
+    // Học sinh: vừa xác minh thì chưa nhận link quên mật khẩu (chờ 72 giờ).
+    expect(verified.resetUsable).toBe(false);
+    expect(Date.parse(verified.resetReadyAt!)).toBeGreaterThan(Date.now() + 71 * HOUR);
 
     // Học sinh thứ hai chỉ thêm, không xác minh.
     const a2 = await loginAs(sa2.email);
-    expect(((await a2.put('/me/notify-email').send({ email: sa2.notify }).expect(200)).body as NotifyEmailDto).state).toBe('pending');
-    // Học sinh không dùng email đăng nhập để nhận tin.
-    await saAgent.post('/me/login-email/verify').expect(403);
+    expect(((await a2.put('/me/notify-email').send({ email: sa2.notify, password: PASSWORD }).expect(200)).body as NotifyEmailDto).state).toBe('pending');
+    // Học sinh không có email đăng nhập do trường cấp: không có gì để xác minh.
+    await saAgent.post('/me/login-email/verify').expect(400);
   });
 
   describe('nhắc sự kiện', () => {

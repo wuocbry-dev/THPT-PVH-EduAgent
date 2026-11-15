@@ -183,6 +183,33 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
       expect(await prisma.studentProfile.count({ where: { studentCode: { startsWith: `E${RUN}` } } })).toBe(3);
     });
 
+    it('cột Email (tuỳ chọn) của học sinh: lưu làm email đăng nhập, sai/trùng thì báo lỗi; kích hoạt được bằng email đó', async () => {
+      const header = [...STUDENT_HEADER, 'Email'];
+      const mailOf = (s: string) => `e14.${RUN}.${s}@truong.edu.vn`;
+      const preview = (
+        await upload(
+          admin,
+          'student',
+          await xlsx([
+            header,
+            [code('M1'), 'Có Email', CLASS_A, '', '', mailOf('m1').toUpperCase()],
+            [code('M2'), 'Không Email', CLASS_A, '', '', ''],
+            [code('M3'), 'Email Sai', CLASS_A, '', '', 'khong-hop-le'],
+            [code('M4'), 'Email Trùng GV', CLASS_A, '', '', 'gv.toan@pvh.edu.vn'],
+          ]),
+        ).expect(200)
+      ).body as RosterPreviewDto;
+      expect(preview).toMatchObject({ ok: 2, errors: 2 });
+      expect(preview.rows.find((r) => r.row === 4)!.messages).toContain('Email không hợp lệ');
+      expect(preview.rows.find((r) => r.row === 5)!.messages).toContain('Email đã được dùng cho tài khoản khác');
+      const confirmed = (await admin.post(`/roster/import/${preview.previewId}/confirm`).expect(200)).body as RosterConfirmDto;
+      const slip = confirmed.slips.find((s) => s.loginId === code('M1'))!;
+      expect(slip.email).toBe(mailOf('m1'));
+      expect(confirmed.slips.find((s) => s.loginId === code('M2'))!.email).toBeNull();
+      await activate(mailOf('m1'), slip.activationCode).expect(200);
+      await loginAs(mailOf('m1'), NEW_PASSWORD);
+    });
+
     it('chỉ lưu bản băm của mã kích hoạt; nhật ký nhập chỉ có số lượng, không có danh sách học sinh', async () => {
       const slip = (await importStudents([[code('H'), 'Hoàng Băm Mã', CLASS_A]])).confirmed.slips[0]!;
       const raw = slip.activationCode.replace('-', '');
