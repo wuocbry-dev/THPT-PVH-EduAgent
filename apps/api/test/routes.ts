@@ -20,6 +20,19 @@ export const ROUTES: Record<string, Access> = {
   'POST /auth/forgot-password': 'public',
   'POST /auth/reset-password': 'public',
 
+  // Bước 43: email nhận thông báo (đã xác minh mới gửi), cài đặt nhận tin của chính mình; link xác minh/huỷ nhận là token mờ.
+  'GET /me/notify-email': 'self',
+  'PUT /me/notify-email': 'self', // gửi link xác minh (5 link/ngày/người)
+  'DELETE /me/notify-email': 'self',
+  'POST /me/notify-email/resend': 'self',
+  'POST /me/login-email/verify': STAFF, // học sinh dùng email nhận thông báo riêng → 403
+  'GET /me/notification-preferences': 'self',
+  'PUT /me/notification-preferences': 'self',
+  'POST /public/email/verify': 'public', // token một lần 24 giờ, mọi lỗi cùng một câu; giới hạn theo IP
+  'POST /public/email/unsubscribe': 'public', // token huỷ nhận (mã hoá, không chứa địa chỉ); GET không đổi gì
+  'POST /email-verification/bulk': ['user:manage'], // gửi link xác minh email đăng nhập hàng loạt, giãn theo hàng đợi
+  'GET /monitoring/email': ['system:read'],
+
   'GET /academic/me': 'self', // chỉ thông tin học vụ của chính mình
   'GET /academic/school-years': ['academic:manage'],
   'POST /academic/school-years': ['academic:manage'],
@@ -297,6 +310,7 @@ export const ROUTES: Record<string, Access> = {
   'POST /announcements/inbox/read': 'self', // chỉ mục mình thấy / của chính mình
   'GET /announcements/targets': ['announcement:send'],
   'GET /announcements/sent': ['announcement:send'],
+  'POST /announcements/important-preview': ['announcement:send'], // bước 43: lượt "quan trọng" còn lại + số người nhận email
   'POST /announcements': ['announcement:send|announcement:manage'], // giáo viên: lớp mình dạy/chủ nhiệm; announcement:manage: mọi đối tượng
   'DELETE /announcements/:id': ['announcement:send|announcement:manage'], // người gửi hoặc announcement:manage
   'PATCH /announcements/:id': ['announcement:send'], // bước 37: người gửi trong 24 giờ, BGH lúc nào cũng được; không đổi đối tượng sau khi gửi

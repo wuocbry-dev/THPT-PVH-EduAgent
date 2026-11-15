@@ -307,11 +307,13 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
         .filter(
           (f) =>
             f.endsWith('.agent-tools.ts') ||
-            /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources|study|public-assistant|page-context)[\\/]/.test(f) ||
+            /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources|study|public-assistant|page-context|email-notify)[\\/]/.test(f) ||
+            // Bước 43: email thông báo (email-notify, hàng đợi email trong notifications) cũng không đụng điểm/tổng kết.
+            /^notifications[\\/](email-dispatch|audience-recipients|important-quota)/.test(f) ||
             /^quizzes[\\/]quiz-draft|^library[\\/]library-(index|chunks)/.test(f),
         );
       expect(files.some((f) => f.startsWith('monitoring'))).toBe(true);
-      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents', 'study', 'public-assistant', 'page-context']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
+      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents', 'study', 'public-assistant', 'page-context', 'email-notify']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
       expect(files.filter((f) => /quiz-draft|library-(index|chunks)/.test(f))).toHaveLength(4);
       expect(files.length).toBeGreaterThan(10);
       for (const f of files) {
@@ -320,6 +322,16 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
         expect(code, f).not.toMatch(
           /conductRatings?\b|conductHistory|conductReopens?\b|termResults?\b|termResultHistory|ConductService|TermResultsService|term-results\/|yearRollovers?\b|RolloverService|adjustmentReopens?\b/,
         );
+        // Bước 43: không tool AI hay mã của agent nào tự gửi email (email chỉ đi qua hàng đợi thông báo của service).
+        if (f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|agent-plans|documents|study|public-assistant|page-context|routines)[\\/]/.test(f)) {
+          expect(code, f).not.toMatch(/MailService|infrastructure\/mail|EmailSenderService/);
+        }
+      }
+      // Bước 43: module điểm, rèn luyện, tổng kết không bao giờ tạo email.
+      const gradeFiles = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && /^(scores|term-results)[\\/]/.test(f));
+      expect(gradeFiles.length).toBeGreaterThan(3);
+      for (const f of gradeFiles) {
+        expect(readFileSync(join(src, f), 'utf8'), f).not.toMatch(/MailService|EmailDispatchService|queueEmails|category: '/);
       }
     });
 

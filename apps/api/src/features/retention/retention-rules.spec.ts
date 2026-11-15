@@ -25,7 +25,7 @@ describe('lưu giữ dữ liệu (bước 37)', () => {
   });
 
   it('mỗi loại dữ liệu có khoá cấu hình với giá trị mặc định đúng yêu cầu', () => {
-    const defaults = Object.fromEntries(PURGE_SPECS.map((s) => [s.kind, Number(SETTING_META[s.setting].defaultValue)]));
+    const defaults = Object.fromEntries(PURGE_SPECS.map((s) => [s.kind, s.setting ? Number(SETTING_META[s.setting].defaultValue) : s.fixedDays]));
     expect(defaults).toEqual({
       audit_logs: 730,
       audit_logs_sensitive: 1825,
@@ -34,6 +34,9 @@ describe('lưu giữ dữ liệu (bước 37)', () => {
       library_views: 365,
       quiz_attempts: 730,
       agent_actions: 180,
+      email_deliveries: 180,
+      event_reminders: 30,
+      email_tokens: 30,
     });
   });
 

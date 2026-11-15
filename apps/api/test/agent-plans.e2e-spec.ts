@@ -198,7 +198,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       expect(out.dropped).toEqual([]);
       expect(action!.steps!.map((s) => s.selected)).toEqual([true, true, true]);
       const [d1, d2, d3] = action!.steps!.map((s) => s.description);
-      expect(d1).toMatch(new RegExp(`^Tạo sự kiện "${title}" – đối tượng: Khối 10 – từ \\d\\d:\\d\\d \\d\\d/\\d\\d/\\d{4} đến .* – tại Hội trường A$`));
+      expect(d1).toMatch(new RegExp(`^Tạo sự kiện "${title}" – đối tượng: Khối 10 – từ \\d\\d:\\d\\d \\d\\d/\\d\\d/\\d{4} đến .* – tại Hội trường A – nhắc trước 1 ngày$`));
       expect(d2).toMatch(new RegExp(`Gửi thông báo "Mời dự ${title}" tới Lớp Z${RUN} \\(1 người nhận\\) – gửi ngay khi bạn bấm Thực hiện`));
       expect(d2).toContain('«tiêu đề của bước 1»');
       expect(d3).toMatch(/^Giao việc "Chuẩn bị phòng cho «tiêu đề của bước 1»" cho 1 người chọn riêng \(1 người nhận\) – hạn /);
