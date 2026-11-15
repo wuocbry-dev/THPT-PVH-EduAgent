@@ -27,7 +27,8 @@ import type {
 import { deviceOf } from '../../common/utils/device.js';
 import { LoginRateLimiter } from './login-rate-limiter.js';
 import { hashPassword, verifyPassword } from './password.js';
-import { passwordChangedEmail, resetEmail, resetTelegramText } from './reset-message.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { notMeAdvice, passwordChangedEmail, passwordChangedText, resetEmail, resetTelegramText } from './reset-message.js';
 import {
   RESET_TOKEN_TTL_SECONDS,
   TokenService,
@@ -68,6 +69,7 @@ export class AuthService {
     private readonly mail: MailService,
     private readonly settings: SettingsService,
     private readonly telegram: TelegramBotService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async login(input: LoginInput, meta: ClientMeta): Promise<AuthResult> {
@@ -333,15 +335,20 @@ export class AuthService {
     await this.notifyPasswordChanged(cred.id, 'reset');
   }
 
-  // Bước 43 (bổ sung): sau khi đổi/đặt lại mật khẩu, báo tới mọi địa chỉ bảo mật (không link, không mã). Lỗi chỉ ghi log.
+  // Bước 43 (bổ sung): sau khi đổi/đặt lại mật khẩu, báo tới mọi địa chỉ bảo mật (không link, không mã) và vào hộp thông báo
+  // trên cổng (kênh web), để chủ tài khoản kịp xử lý nếu không phải mình đổi. Lỗi chỉ ghi log.
   private async notifyPasswordChanged(userId: string, how: 'change' | 'reset'): Promise<void> {
     try {
       const account = await this.users.securityContacts(userId);
-      if (!account?.active || account.addresses.length === 0) return;
+      if (!account?.active) return;
       const schoolName = await this.settings.effective('school.name');
       const at = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric', hour12: false }).format(new Date());
+      await this.notifications.notify(
+        [{ userId, title: 'Mật khẩu vừa được đổi', body: `${passwordChangedText(schoolName, at, how, account.student)} ${notMeAdvice(account.student)}` }],
+        'web',
+      );
       for (const to of account.addresses) {
-        await this.mail.send(passwordChangedEmail({ to, fullName: account.fullName, schoolName, at, how }));
+        await this.mail.send(passwordChangedEmail({ to, fullName: account.fullName, schoolName, at, how, student: account.student }));
       }
     } catch (err) {
       this.logger.error(`Không gửi được thư báo đổi mật khẩu cho tài khoản ${userId}: ${sanitizeErrorMessage(String(err))}`);

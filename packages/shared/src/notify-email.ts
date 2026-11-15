@@ -208,6 +208,34 @@ export const IMPORTANT_EMAIL_TTL_HOURS = 72;
 export const VERIFY_LINKS_PER_DAY = 5;
 export const VERIFY_TOKEN_HOURS = 24;
 
+// Thư bảo mật (link quên mật khẩu, báo mật khẩu/email vừa đổi). Email đăng nhập luôn nhận. Email nhận thông báo đã xác minh:
+// - nhân sự: dùng ngay;
+// - học sinh: báo tin ngay, nhưng chỉ nhận link quên mật khẩu sau STUDENT_RESET_WAIT_HOURS kể từ lúc xác minh (người mượn
+//   được máy đang đăng nhập không thể gắn email của mình rồi chiếm tài khoản ngay).
+export const STUDENT_RESET_WAIT_HOURS = 72;
+
+export interface SecurityAddressFacts {
+  email: string | null;
+  notifyEmail: string | null;
+  notifyEmailVerifiedAt: Date | null;
+  student: boolean;
+}
+
+// Lúc email nhận thông báo của học sinh bắt đầu nhận được link quên mật khẩu (null: chưa xác minh).
+export function studentResetReadyAt(verifiedAt: Date | null): Date | null {
+  return verifiedAt ? new Date(verifiedAt.getTime() + STUDENT_RESET_WAIT_HOURS * 3600_000) : null;
+}
+
+export function securityAddresses(u: SecurityAddressFacts, purpose: 'reset' | 'notice', now = new Date()): string[] {
+  const list: string[] = [];
+  if (u.email) list.push(u.email);
+  if (u.notifyEmail && u.notifyEmailVerifiedAt) {
+    const ready = purpose === 'notice' || !u.student || studentResetReadyAt(u.notifyEmailVerifiedAt)!.getTime() <= now.getTime();
+    if (ready) list.push(u.notifyEmail);
+  }
+  return [...new Map(list.map((a) => [a.trim().toLowerCase(), a])).values()];
+}
+
 // Lỗi SMTP: 5xx (hộp thư không tồn tại, bị từ chối) là VĨNH VIỄN; còn lại (4xx, mất kết nối, hết giờ) là TẠM THỜI.
 export function smtpFailureKind(err: { responseCode?: number; code?: string } | null | undefined): 'permanent' | 'temporary' {
   const code = err?.responseCode;
@@ -229,7 +257,7 @@ export interface NotifyEmailDto {
   // Email nhận thông báo riêng (đầy đủ, chỉ chính người đó thấy) và trạng thái.
   notifyEmail: string | null;
   notifyEmailVerified: boolean;
-  // Nhân sự: email đăng nhập có chưa xác minh (học sinh không dùng email đăng nhập để nhận tin).
+  // Email đăng nhập do nhà trường cấp (nhân sự, hoặc học sinh được nhập kèm email) và đã xác minh chưa.
   loginEmail: string | null;
   loginEmailVerified: boolean;
   canUseLoginEmail: boolean;
@@ -237,6 +265,9 @@ export interface NotifyEmailDto {
   // Bổ sung bước 43: nhân sự dùng email nhận thông báo đã xác minh để đăng nhập (song song với tài khoản cấp sẵn).
   notifyLogin: boolean;
   canUseNotifyForLogin: boolean;
+  // Email nhận thông báo đã nhận được link quên mật khẩu chưa; học sinh phải chờ sau khi xác minh (ISO, null = không chờ).
+  resetUsable: boolean;
+  resetReadyAt: string | null;
 }
 
 export interface NotificationPreferenceDto {

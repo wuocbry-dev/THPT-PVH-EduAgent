@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Permission, Role } from '@pvh/shared';
+import { securityAddresses, type Permission, type Role } from '@pvh/shared';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Prisma, UserStatus } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
@@ -32,12 +32,14 @@ export function normalizeLoginId(identifier: string): { email: string } | { code
 }
 
 // Bước 43 (bổ sung): thư bảo mật (link đặt lại mật khẩu, báo đã đổi mật khẩu) đi tới email đăng nhập VÀ email nhận thông
-// báo đã xác minh của nhân sự (khi bàn giao tài khoản, email xác minh mới là hộp thư người dùng cầm). Học sinh: không.
+// báo đã xác minh (khi bàn giao tài khoản, email xác minh mới là hộp thư người dùng cầm). Học sinh: email nhận thông báo
+// nhận thư báo ngay, nhưng chỉ nhận link quên mật khẩu sau STUDENT_RESET_WAIT_HOURS kể từ lúc xác minh (`securityAddresses`).
 export interface ResetAccount {
   id: string;
   fullName: string;
   telegramChatId: string | null;
   active: boolean;
+  student: boolean;
   addresses: string[];
 }
 
@@ -61,11 +63,10 @@ function toResetAccount(u: {
   notifyEmail: string | null;
   notifyEmailVerifiedAt: Date | null;
   roles: { role: { code: string } }[];
-}): ResetAccount {
-  const staff = u.roles.some((r) => r.role.code !== 'STUDENT');
-  const list = [u.email, staff && u.notifyEmailVerifiedAt ? u.notifyEmail : null].filter((a): a is string => !!a);
-  const addresses = [...new Map(list.map((a) => [a.trim().toLowerCase(), a])).values()];
-  return { id: u.id.toString(), fullName: u.fullName, telegramChatId: u.telegramChatId, active: u.status === 'ACTIVE', addresses };
+}, purpose: 'reset' | 'notice', now = new Date()): ResetAccount {
+  const student = !u.roles.some((r) => r.role.code !== 'STUDENT');
+  const addresses = securityAddresses({ email: u.email, notifyEmail: u.notifyEmail, notifyEmailVerifiedAt: u.notifyEmailVerifiedAt, student }, purpose, now);
+  return { id: u.id.toString(), fullName: u.fullName, telegramChatId: u.telegramChatId, active: u.status === 'ACTIVE', student, addresses };
 }
 
 @Injectable()
@@ -93,28 +94,29 @@ export class UsersService {
   // Bước 32 (quên mật khẩu bằng mã): chỉ tra mã GIÁO VIÊN, không bao giờ tra bảng học sinh.
   async findTeacherForReset(code: string): Promise<ResetAccount | null> {
     const user = await this.prisma.user.findFirst({ where: { teacherProfile: { teacherCode: code } }, select: RESET_SELECT });
-    return user ? toResetAccount(user) : null;
+    return user ? toResetAccount(user, 'reset') : null;
   }
 
-  // Bước 43 (bổ sung): email gõ vào "Quên mật khẩu" là email đăng nhập, HOẶC email nhận thông báo ĐÃ XÁC MINH của nhân sự
-  // (email người dùng thật sự cầm khi tài khoản được bàn giao). `notify_email` không UNIQUE nên có thể ra vài tài khoản
-  // (tối đa 5); học sinh không bao giờ được tra theo email nhận thông báo (học sinh nhờ giáo viên chủ nhiệm).
+  // Bước 43 (bổ sung): email gõ vào "Quên mật khẩu" là email đăng nhập, HOẶC email nhận thông báo ĐÃ XÁC MINH (email người
+  // dùng thật sự cầm). `notify_email` không UNIQUE (anh chị em dùng chung email gia đình) nên có thể ra vài tài khoản (tối
+  // đa 5). Học sinh chỉ được tra theo email nhận thông báo khi đã qua thời gian chờ sau xác minh (`securityAddresses`).
   async findForReset(email: string): Promise<ResetAccount[]> {
     const byLogin = await this.prisma.user.findUnique({ where: { email }, select: RESET_SELECT });
-    if (byLogin) return [toResetAccount(byLogin)];
+    if (byLogin) return [toResetAccount(byLogin, 'reset')];
     const byNotify = await this.prisma.user.findMany({
-      where: { notifyEmail: email, notifyEmailVerifiedAt: { not: null }, roles: { some: { role: { code: { not: 'STUDENT' } } } } },
+      where: { notifyEmail: email, notifyEmailVerifiedAt: { not: null } },
       select: RESET_SELECT,
       orderBy: { id: 'asc' },
       take: 5,
     });
-    return byNotify.map(toResetAccount);
+    const typed = email.trim().toLowerCase();
+    return byNotify.map((u) => toResetAccount(u, 'reset')).filter((a) => a.addresses.some((x) => x.trim().toLowerCase() === typed));
   }
 
-  // Địa chỉ nhận thư bảo mật (đặt lại/đã đổi mật khẩu) của một tài khoản: như `ResetAccount.addresses`.
+  // Địa chỉ nhận thư BÁO (mật khẩu/email vừa đổi, không link): email đăng nhập + email nhận thông báo đã xác minh (không chờ).
   async securityContacts(id: string): Promise<ResetAccount | null> {
     const user = await this.prisma.user.findUnique({ where: { id: BigInt(id) }, select: RESET_SELECT });
-    return user ? toResetAccount(user) : null;
+    return user ? toResetAccount(user, 'notice') : null;
   }
 
   async findCredentials(

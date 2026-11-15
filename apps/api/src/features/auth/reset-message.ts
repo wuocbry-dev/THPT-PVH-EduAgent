@@ -38,15 +38,22 @@ export function resetTelegramText(input: { schoolName: string; url: string; minu
 }
 
 // Bước 43 (bổ sung): báo mật khẩu vừa được đổi (không có link hay mã), gửi tới mọi địa chỉ bảo mật của tài khoản.
-export function passwordChangedEmail(input: { to: string; fullName: string; schoolName: string; at: string; how: 'change' | 'reset' }): MailMessage {
-  const { to, fullName, schoolName, at, how } = input;
-  const subject = `${schoolName} – Mật khẩu tài khoản vừa được đổi`;
+// Câu "nếu không phải bạn/em" dùng chung cho thư báo và thông báo trên cổng (học sinh: báo giáo viên chủ nhiệm).
+export function notMeAdvice(student: boolean): string {
+  return student
+    ? 'Nếu KHÔNG phải em: báo ngay giáo viên chủ nhiệm để được khoá tài khoản và cấp lại mã kích hoạt.'
+    : 'Nếu KHÔNG phải bạn: vào trang đăng nhập, chọn "Quên mật khẩu" để đặt lại ngay, rồi báo quản trị hệ thống của trường.';
+}
+
+export function passwordChangedText(schoolName: string, at: string, how: 'change' | 'reset', student: boolean): string {
   const what = how === 'reset' ? 'được đặt lại bằng link quên mật khẩu' : 'được đổi trong trang Tài khoản';
-  const lines = [
-    `Mật khẩu tài khoản của bạn trên hệ thống ${schoolName} vừa ${what} lúc ${at} (giờ Việt Nam). Mọi phiên đăng nhập cũ đã bị đăng xuất.`,
-    'Nếu đúng là bạn thì không cần làm gì thêm.',
-    'Nếu KHÔNG phải bạn: vào trang đăng nhập, chọn "Quên mật khẩu" để đặt lại ngay, rồi báo quản trị hệ thống của trường.',
-  ];
+  return `Mật khẩu tài khoản của ${student ? 'em' : 'bạn'} trên hệ thống ${schoolName} vừa ${what} lúc ${at} (giờ Việt Nam). Mọi phiên đăng nhập cũ đã bị đăng xuất.`;
+}
+
+export function passwordChangedEmail(input: { to: string; fullName: string; schoolName: string; at: string; how: 'change' | 'reset'; student?: boolean }): MailMessage {
+  const { to, fullName, schoolName, at, how, student = false } = input;
+  const subject = `${schoolName} – Mật khẩu tài khoản vừa được đổi`;
+  const lines = [passwordChangedText(schoolName, at, how, student), `Nếu đúng là ${student ? 'em' : 'bạn'} thì không cần làm gì thêm.`, notMeAdvice(student)];
   const text = [`Chào ${fullName},`, '', ...lines].join('\n');
   const html = [`<p>Chào ${escapeHtml(fullName)},</p>`, ...lines.map((l) => `<p>${escapeHtml(l)}</p>`)].join('\n');
   return { to, subject, text, html };

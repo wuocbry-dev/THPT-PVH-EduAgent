@@ -9,7 +9,10 @@ import {
   portalLinkFor,
   quietHoursSendAt,
   retryDelayMinutes,
+  securityAddresses,
   smtpFailureKind,
+  STUDENT_RESET_WAIT_HOURS,
+  studentResetReadyAt,
 } from '@pvh/shared';
 import { addressHash, maskEmail, newOpaqueToken, readUnsubscribeToken, tokenHash, unsubscribeToken } from './email-crypto.js';
 import { renderNotificationEmail, renderVerifyEmail } from './email-template.js';
@@ -187,5 +190,27 @@ describe('email thông báo (bước 43) – token', () => {
     expect(maskEmail('nguyenvana@gmail.com')).toBe('ng***@gmail.com');
     expect(maskEmail('a@x.vn')).toBe('a***@x.vn');
     expect(maskEmail('khong-hop-le')).toBe('***');
+  });
+});
+
+describe('địa chỉ nhận thư bảo mật (link quên mật khẩu, thư báo)', () => {
+  const now = at('2026-11-20T00:00:00Z');
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3600_000);
+  const base = { email: null, notifyEmail: 'em@gmail.com', notifyEmailVerifiedAt: hoursAgo(1), student: true };
+
+  it('học sinh: email nhận thông báo vừa xác minh nhận thư báo ngay, link quên mật khẩu chỉ sau 72 giờ', () => {
+    expect(securityAddresses(base, 'notice', now)).toEqual(['em@gmail.com']);
+    expect(securityAddresses(base, 'reset', now)).toEqual([]);
+    expect(securityAddresses({ ...base, notifyEmailVerifiedAt: hoursAgo(STUDENT_RESET_WAIT_HOURS - 0.1) }, 'reset', now)).toEqual([]);
+    expect(securityAddresses({ ...base, notifyEmailVerifiedAt: hoursAgo(STUDENT_RESET_WAIT_HOURS) }, 'reset', now)).toEqual(['em@gmail.com']);
+    expect(studentResetReadyAt(hoursAgo(1))!.toISOString()).toBe(new Date(now.getTime() + (STUDENT_RESET_WAIT_HOURS - 1) * 3600_000).toISOString());
+    expect(studentResetReadyAt(null)).toBeNull();
+  });
+
+  it('nhân sự dùng ngay; chưa xác minh thì không bao giờ; email đăng nhập luôn nhận; không lặp địa chỉ', () => {
+    expect(securityAddresses({ ...base, student: false }, 'reset', now)).toEqual(['em@gmail.com']);
+    expect(securityAddresses({ ...base, notifyEmailVerifiedAt: null }, 'notice', now)).toEqual([]);
+    expect(securityAddresses({ ...base, email: 'hs@truong.edu.vn' }, 'reset', now)).toEqual(['hs@truong.edu.vn']);
+    expect(securityAddresses({ ...base, email: 'EM@gmail.com', notifyEmailVerifiedAt: hoursAgo(100) }, 'reset', now)).toHaveLength(1);
   });
 });
