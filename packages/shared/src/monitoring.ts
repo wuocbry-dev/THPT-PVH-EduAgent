@@ -1,5 +1,7 @@
 // Trung tâm giám sát hệ thống (bước 26): kiểm tra sức khoẻ định kỳ, nhật ký lỗi, cảnh báo, bảo vệ tài khoản.
 import type { QueueStatusDto } from './admin.js';
+import type { LibraryScoutStatsDto } from './library-scout.js';
+import type { AgentUserGroup } from './proactive.js';
 
 export const MONITOR_SERVICES = ['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude', 'backup', 'mail'] as const;
 export type MonitorService = (typeof MONITOR_SERVICES)[number];
@@ -202,7 +204,7 @@ export interface BulkUserActionResultDto {
 // ───────────── Giám sát AI Agent (bước 27) ─────────────
 // Chỉ số lượng và tên tool: không bao giờ có nội dung lệnh, câu trả lời hay kết quả tool.
 
-export const AGENT_SWITCH_KEYS = ['agent.enabled', 'agent.sensitive_tools', 'telegram.bot_enabled', 'agent.students_enabled', 'agent.public_enabled'] as const;
+export const AGENT_SWITCH_KEYS = ['agent.enabled', 'agent.sensitive_tools', 'telegram.bot_enabled', 'agent.students_enabled', 'agent.public_enabled', 'library.scout_enabled'] as const;
 export type AgentSwitchKey = (typeof AGENT_SWITCH_KEYS)[number];
 // Đủ ngần này lần bị từ chối vì thiếu quyền trong 1 giờ / tin nghi tiêm lệnh trong 1 ngày thì báo ADMIN.
 export const AGENT_DENIED_ALERT = 5;
@@ -239,7 +241,7 @@ export interface AgentSourceStatDto {
 // Bước 41: số liệu theo nhóm người dùng (nhân sự / học sinh / khách trên website). `blocked` = lượt bị chặn trước khi gọi
 // Claude (công tắc tắt, hết hạn mức, chạm trần chi phí, học sinh đang làm trắc nghiệm).
 export interface AgentGroupStatDto {
-  group: 'staff' | 'student' | 'public';
+  group: AgentUserGroup;
   runs: number;
   errors: number;
   blocked: number;
@@ -277,6 +279,8 @@ export interface AgentStatsDto {
   routines: { total: number; enabled: number; owners: number };
   groups: AgentGroupStatDto[];
   feedback: AgentFeedbackStatsDto;
+  // Bước 44: trợ lý tìm tài liệu (số lượt, chi phí, đề xuất theo trạng thái, tỉ lệ duyệt, số bị bỏ vì sai trích dẫn).
+  libraryScout: LibraryScoutStatsDto;
 }
 
 // ───────────── Sao lưu CSDL (bước 32) ─────────────

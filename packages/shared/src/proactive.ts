@@ -3,7 +3,8 @@
 // Nguồn chạy của một lượt agent: người dùng nhắn, bản tin sáng, chẩn đoán cảnh báo, tác vụ định kỳ.
 // followup (bước 39): lời nhắc việc do Trợ lý AI viết khi người giao bấm "Nhắc" trong bản tin tuần.
 // Bước 41: quiz_draft (giáo viên nhờ tạo nháp câu hỏi), study (học sinh hỏi bài), public (khách hỏi trên website).
-export const AGENT_RUN_SOURCES = ['chat', 'brief', 'ops', 'routine', 'followup', 'quiz_draft', 'study', 'public'] as const;
+// Bước 44: library_scout (trợ lý tìm tài liệu cho Thư viện số, chạy nền, không chat).
+export const AGENT_RUN_SOURCES = ['chat', 'brief', 'ops', 'routine', 'followup', 'quiz_draft', 'study', 'public', 'library_scout'] as const;
 export type AgentRunSource = (typeof AGENT_RUN_SOURCES)[number];
 export const AGENT_RUN_SOURCE_NAMES: Record<AgentRunSource, string> = {
   chat: 'Trò chuyện',
@@ -14,20 +15,23 @@ export const AGENT_RUN_SOURCE_NAMES: Record<AgentRunSource, string> = {
   quiz_draft: 'Nháp câu hỏi trắc nghiệm',
   study: 'Học sinh hỏi bài',
   public: 'Hỏi đáp trên website',
+  library_scout: 'Trợ lý tìm tài liệu',
 };
 // Lượt chạy tự động (không do người dùng gõ): tính vào trần chi phí riêng `agent.proactive_daily_cost_usd`.
 export const PROACTIVE_RUN_SOURCES: readonly AgentRunSource[] = ['brief', 'ops', 'routine', 'followup'];
 
 // Bước 41: nhóm người dùng của Trợ lý AI. Học sinh và khách có công tắc, hạn mức và trần chi phí riêng, tách khỏi nhân sự.
-export const AGENT_USER_GROUPS = ['staff', 'student', 'public'] as const;
+// Bước 44: library = trợ lý tìm tài liệu (tác nhân hệ thống, không vai trò), trần chi phí riêng.
+export const AGENT_USER_GROUPS = ['staff', 'student', 'public', 'library'] as const;
 export type AgentUserGroup = (typeof AGENT_USER_GROUPS)[number];
 export const AGENT_USER_GROUP_NAMES: Record<AgentUserGroup, string> = {
   staff: 'Nhân sự',
   student: 'Học sinh',
   public: 'Khách trên website',
+  library: 'Trợ lý thư viện',
 };
 export const agentSourceGroup = (source: AgentRunSource): AgentUserGroup =>
-  source === 'study' ? 'student' : source === 'public' ? 'public' : 'staff';
+  source === 'study' ? 'student' : source === 'public' ? 'public' : source === 'library_scout' ? 'library' : 'staff';
 
 // Kênh gửi: auto = Telegram nếu đã liên kết, không thì hộp thông báo web.
 // Bước 43: email = hộp thông báo web + một email (bản gạch đầu dòng ngắn) tới địa chỉ nhận thông báo đã xác minh.

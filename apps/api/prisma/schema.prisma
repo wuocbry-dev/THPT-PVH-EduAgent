@@ -51,60 +51,60 @@ enum UserStatus {
 }
 
 model User {
-  id                 BigInt     @id @default(autoincrement())
+  id                    BigInt     @id @default(autoincrement())
   // Học sinh có thể không có email (đăng nhập bằng mã học sinh); vẫn duy nhất khi có.
-  email              String?    @unique @db.VarChar(150)
-  passwordHash       String     @map("password_hash") @db.VarChar(255)
-  fullName           String     @map("full_name") @db.VarChar(120)
-  phone              String?    @db.VarChar(20)
-  telegramChatId     String?    @unique @map("telegram_chat_id") @db.VarChar(50)
-  status             UserStatus @default(ACTIVE)
+  email                 String?    @unique @db.VarChar(150)
+  passwordHash          String     @map("password_hash") @db.VarChar(255)
+  fullName              String     @map("full_name") @db.VarChar(120)
+  phone                 String?    @db.VarChar(20)
+  telegramChatId        String?    @unique @map("telegram_chat_id") @db.VarChar(50)
+  status                UserStatus @default(ACTIVE)
   // Bước 36: quản trị đặt mật khẩu hộ thì bật; người dùng tự đổi mật khẩu (hoặc kích hoạt, đặt lại qua quên mật khẩu) thì tắt.
   // Khi bật, mọi API trừ /auth/me, /auth/change-password (và logout/refresh) trả 403 PASSWORD_CHANGE_REQUIRED.
-  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  mustChangePassword    Boolean    @default(false) @map("must_change_password")
   // Bước 43 – email thông báo. Email đăng nhập (`email`) giữ nguyên vai trò (đăng nhập, quên mật khẩu); `notify_email` là
   // địa chỉ nhận thông báo riêng (nhân sự: còn nhận thư mật khẩu, và đăng nhập được khi bật notify_login), không UNIQUE (anh chị em có thể dùng chung
   // email gia đình). Chưa xác minh thì không bao giờ nhận thư. Hỏng nhiều lần thì tạm ngừng (`email_paused_at`).
-  emailVerifiedAt       DateTime? @map("email_verified_at") @db.Timestamptz
-  notifyEmail           String?   @map("notify_email") @db.VarChar(150)
-  notifyEmailVerifiedAt DateTime? @map("notify_email_verified_at") @db.Timestamptz
-  emailPausedAt         DateTime? @map("email_paused_at") @db.Timestamptz
-  emailFailCount        Int       @default(0) @map("email_fail_count")
+  emailVerifiedAt       DateTime?  @map("email_verified_at") @db.Timestamptz
+  notifyEmail           String?    @map("notify_email") @db.VarChar(150)
+  notifyEmailVerifiedAt DateTime?  @map("notify_email_verified_at") @db.Timestamptz
+  emailPausedAt         DateTime?  @map("email_paused_at") @db.Timestamptz
+  emailFailCount        Int        @default(0) @map("email_fail_count")
   // Cài đặt chung: nhận cả tin thường qua email dù đã liên kết Telegram; giờ yên lặng riêng (HH:mm, giờ VN).
-  notifyAlsoRegular     Boolean   @default(false) @map("notify_also_regular")
-  notifyQuietStart      String?   @map("notify_quiet_start") @db.VarChar(5)
-  notifyQuietEnd        String?   @map("notify_quiet_end") @db.VarChar(5)
+  notifyAlsoRegular     Boolean    @default(false) @map("notify_also_regular")
+  notifyQuietStart      String?    @map("notify_quiet_start") @db.VarChar(5)
+  notifyQuietEnd        String?    @map("notify_quiet_end") @db.VarChar(5)
   // Bổ sung bước 43: nhân sự dùng email nhận thông báo ĐÃ XÁC MINH để đăng nhập (tài khoản cấp sẵn vẫn dùng được). Duy nhất
   // trong các địa chỉ đang bật (index một phần ở migration), CHECK chỉ bật khi đã xác minh.
-  notifyLogin           Boolean   @default(false) @map("notify_login")
-  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  notifyLogin           Boolean    @default(false) @map("notify_login")
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  roles          UserRole[]
-  authoredPosts  Post[]          @relation("PostAuthor")
-  reviewedPosts  Post[]          @relation("PostReviewer")
-  createdTasks   Task[]          @relation("TaskCreator")
-  assignedTasks  Task[]          @relation("TaskAssignee")
+  roles                UserRole[]
+  authoredPosts        Post[]                   @relation("PostAuthor")
+  reviewedPosts        Post[]                   @relation("PostReviewer")
+  createdTasks         Task[]                   @relation("TaskCreator")
+  assignedTasks        Task[]                   @relation("TaskAssignee")
   // Bước 37: người nhận của việc giao nhiều người, bình luận, tệp trong kho riêng tư.
-  taskAssignments      TaskAssignee[] @relation("TaskAssigneeUser")
-  removedTaskAssignees TaskAssignee[] @relation("TaskAssigneeRemover")
+  taskAssignments      TaskAssignee[]           @relation("TaskAssigneeUser")
+  removedTaskAssignees TaskAssignee[]           @relation("TaskAssigneeRemover")
   taskComments         TaskComment[]
   privateFiles         PrivateFile[]
   contactReplies       ContactReply[]
-  events         Event[]
-  media          Media[]
-  notifications  Notification[]
+  events               Event[]
+  media                Media[]
+  notifications        Notification[]
   emailTokens          EmailToken[]
   emailDeliveries      EmailDelivery[]
   eventReminders       EventReminder[]
   notificationPrefs    NotificationPreference[]
-  agentActions   AgentAction[]
+  agentActions         AgentAction[]
   // Bước 38: bản tin sáng (cài đặt từng người) và tác vụ định kỳ do người dùng đặt qua Trợ lý AI.
-  agentPreferences AgentPreference[]
-  agentRoutines    AgentRoutine[]
-  auditLogs      AuditLog[]
-  systemSettings SystemSetting[]
-  refreshTokens  RefreshToken[]
+  agentPreferences     AgentPreference[]
+  agentRoutines        AgentRoutine[]
+  auditLogs            AuditLog[]
+  systemSettings       SystemSetting[]
+  refreshTokens        RefreshToken[]
 
   teacherProfile      TeacherProfile?
   studentProfile      StudentProfile?
@@ -113,17 +113,17 @@ model User {
   activationCodes     ActivationCode[]     @relation("ActivationTarget")
   teachingAssignments TeachingAssignment[]
 
-  timetableSlots      TimetableSlot[]
-  unavailability      TeacherUnavailability[]
-  createdTimetables   Timetable[]             @relation("TimetableCreator")
-  publishedTimetables Timetable[]             @relation("TimetablePublisher")
+  timetableSlots        TimetableSlot[]
+  unavailability        TeacherUnavailability[]
+  createdTimetables     Timetable[]             @relation("TimetableCreator")
+  publishedTimetables   Timetable[]             @relation("TimetablePublisher")
   // Bước 40: gợi ý xếp lịch, giáo viên nghỉ, dạy thay theo ngày.
-  timetableSuggestions   TimetableSuggestion[]   @relation("SuggestionCreator")
-  absences               TeacherAbsence[]        @relation("AbsenceTeacher")
-  absencesCreated        TeacherAbsence[]        @relation("AbsenceCreator")
-  substitutionsOriginal  TimetableSubstitution[] @relation("SubstitutionOriginal")
-  substitutionsTaken     TimetableSubstitution[] @relation("SubstitutionTeacher")
-  substitutionsCreated   TimetableSubstitution[] @relation("SubstitutionCreator")
+  timetableSuggestions  TimetableSuggestion[]   @relation("SuggestionCreator")
+  absences              TeacherAbsence[]        @relation("AbsenceTeacher")
+  absencesCreated       TeacherAbsence[]        @relation("AbsenceCreator")
+  substitutionsOriginal TimetableSubstitution[] @relation("SubstitutionOriginal")
+  substitutionsTaken    TimetableSubstitution[] @relation("SubstitutionTeacher")
+  substitutionsCreated  TimetableSubstitution[] @relation("SubstitutionCreator")
 
   createdAssessments   Assessment[]      @relation("AssessmentCreator")
   publishedAssessments AssessmentClass[] @relation("AssessmentPublisher")
@@ -139,14 +139,16 @@ model User {
   requestedAdjustments ScoreAdjustment[] @relation("ScoreAdjustmentRequester")
   reviewedAdjustments  ScoreAdjustment[] @relation("ScoreAdjustmentReviewer")
 
-  announcements     Announcement[]     @relation("AnnouncementCreator")
+  announcements     Announcement[]         @relation("AnnouncementCreator")
   announcementReads AnnouncementRead[]
   announcementEdits AnnouncementRevision[]
 
-  submittedLibraryItems LibraryItem[]            @relation("LibraryItemSubmitter")
-  reviewedLibraryItems  LibraryItem[]            @relation("LibraryItemReviewer")
-  libraryFavorites      LibraryFavorite[]
-  libraryProgress       LibraryReadingProgress[]
+  submittedLibraryItems     LibraryItem[]            @relation("LibraryItemSubmitter")
+  reviewedLibraryItems      LibraryItem[]            @relation("LibraryItemReviewer")
+  reviewedLibraryCandidates LibraryCandidate[]       @relation("LibraryCandidateReviewer")
+  libraryReports            LibraryReport[]
+  libraryFavorites          LibraryFavorite[]
+  libraryProgress           LibraryReadingProgress[]
 
   createdQuizzes Quiz[]        @relation("QuizCreator")
   quizAttempts   QuizAttempt[] @relation("QuizAttemptStudent")
@@ -342,25 +344,25 @@ model Media {
 }
 
 model Event {
-  id         BigInt       @id @default(autoincrement())
-  createdBy  BigInt       @map("created_by")
-  title      String       @db.VarChar(255)
-  location   String?      @db.VarChar(255)
-  startAt    DateTime     @map("start_at") @db.Timestamptz
-  endAt      DateTime     @map("end_at") @db.Timestamptz
+  id                 BigInt          @id @default(autoincrement())
+  createdBy          BigInt          @map("created_by")
+  title              String          @db.VarChar(255)
+  location           String?         @db.VarChar(255)
+  startAt            DateTime        @map("start_at") @db.Timestamptz
+  endAt              DateTime        @map("end_at") @db.Timestamptz
   // Bước 20: sự kiện theo khối/lớp/chỉ nhân sự chỉ hiện trong cổng; trang công khai chỉ có SCHOOL.
-  audience   Audience     @default(SCHOOL)
-  gradeLevel Int?         @map("grade_level")
-  classId    BigInt?      @map("class_id")
+  audience           Audience        @default(SCHOOL)
+  gradeLevel         Int?            @map("grade_level")
+  classId            BigInt?         @map("class_id")
   // Bước 43: nhắc trước giờ (phút, tối đa 2 mốc trong 60/180/1440/2880/10080 – CHECK) và đánh dấu quan trọng. Đổi giờ sau
   // khi đã nhắc: ghi giờ cũ + hạn gộp (10 phút) để gửi MỘT thư "Sự kiện đổi giờ" cho người đã được nhắc.
-  remindOffsets      Int[]        @default([]) @map("remind_offsets")
-  important          Boolean      @default(false)
-  rescheduledFrom    DateTime?    @map("rescheduled_from") @db.Timestamptz
-  rescheduleNoticeAt DateTime?    @map("reschedule_notice_at") @db.Timestamptz
-  creator    User         @relation(fields: [createdBy], references: [id])
-  class      SchoolClass? @relation(fields: [classId], references: [id], onDelete: Cascade)
-  reminders  EventReminder[]
+  remindOffsets      Int[]           @default([]) @map("remind_offsets")
+  important          Boolean         @default(false)
+  rescheduledFrom    DateTime?       @map("rescheduled_from") @db.Timestamptz
+  rescheduleNoticeAt DateTime?       @map("reschedule_notice_at") @db.Timestamptz
+  creator            User            @relation(fields: [createdBy], references: [id])
+  class              SchoolClass?    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  reminders          EventReminder[]
 
   @@index([startAt])
   @@map("events")
@@ -388,14 +390,14 @@ enum ContactStatus {
 }
 
 model Contact {
-  id        BigInt        @id @default(autoincrement())
-  fullName  String        @map("full_name") @db.VarChar(120)
-  email     String?       @db.VarChar(150)
-  phone     String?       @db.VarChar(20)
-  subject   String        @db.VarChar(200)
+  id        BigInt         @id @default(autoincrement())
+  fullName  String         @map("full_name") @db.VarChar(120)
+  email     String?        @db.VarChar(150)
+  phone     String?        @db.VarChar(20)
+  subject   String         @db.VarChar(200)
   message   String
-  status    ContactStatus @default(NEW)
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  status    ContactStatus  @default(NEW)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz
   replies   ContactReply[]
 
   @@index([status, createdAt])
@@ -626,16 +628,16 @@ enum Audience {
 }
 
 model Announcement {
-  id         BigInt    @id @default(autoincrement())
-  title      String    @db.VarChar(200)
-  content    String // HTML đã làm sạch bằng sanitizeContent (chỉ ảnh/video thuộc kho của hệ thống)
-  audience   Audience
-  gradeLevel Int?      @map("grade_level")
-  classId    BigInt?   @map("class_id")
-  pinned     Boolean   @default(false)
-  expiresAt  DateTime? @map("expires_at") @db.Timestamptz
-  createdBy  BigInt    @map("created_by")
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id          BigInt    @id @default(autoincrement())
+  title       String    @db.VarChar(200)
+  content     String // HTML đã làm sạch bằng sanitizeContent (chỉ ảnh/video thuộc kho của hệ thống)
+  audience    Audience
+  gradeLevel  Int?      @map("grade_level")
+  classId     BigInt?   @map("class_id")
+  pinned      Boolean   @default(false)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz
+  createdBy   BigInt    @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
   // Bước 37: hẹn giờ gửi. Người nhận chỉ thấy khi publish_at <= hiện tại và chưa huỷ hẹn (tính lúc truy vấn nên luôn đúng giờ);
   // published_at do bộ lập lịch ghi khi "kích hoạt" (hoặc ngay lúc gửi nếu không hẹn). edited_at: lần sửa gần nhất sau khi gửi.
   publishAt   DateTime  @default(now()) @map("publish_at") @db.Timestamptz
@@ -809,16 +811,16 @@ model AgentRoutine {
 }
 
 model AuditLog {
-  id         BigInt   @id @default(autoincrement())
-  userId     BigInt?  @map("user_id")
-  channel    String   @db.VarChar(20)
-  action     String   @db.VarChar(80)
-  targetType String?  @map("target_type") @db.VarChar(50)
-  targetId   BigInt?  @map("target_id")
+  id         BigInt          @id @default(autoincrement())
+  userId     BigInt?         @map("user_id")
+  channel    String          @db.VarChar(20)
+  action     String          @db.VarChar(80)
+  targetType String?         @map("target_type") @db.VarChar(50)
+  targetId   BigInt?         @map("target_id")
   payload    Json?
-  ip         String?  @db.Inet
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
-  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ip         String?         @db.Inet
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  user       User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
   feedback   AgentFeedback[]
 
   @@index([createdAt])
@@ -896,8 +898,8 @@ model Semester {
   schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id], onDelete: Cascade)
   teachingAssignments TeachingAssignment[]
 
-  timetables  Timetable[]
-  assessments Assessment[]
+  timetables           Timetable[]
+  assessments          Assessment[]
   timetableSuggestions TimetableSuggestion[]
 
   scoreDeadlines ScoreDeadline[]
@@ -936,16 +938,16 @@ enum GradingType {
 }
 
 model Subject {
-  id           BigInt      @id @default(autoincrement())
-  code         String      @unique @db.VarChar(20)
-  name         String      @db.VarChar(100)
-  departmentId BigInt?     @map("department_id")
-  gradingType  GradingType @default(SCORE) @map("grading_type")
+  id            BigInt      @id @default(autoincrement())
+  code          String      @unique @db.VarChar(20)
+  name          String      @db.VarChar(100)
+  departmentId  BigInt?     @map("department_id")
+  gradingType   GradingType @default(SCORE) @map("grading_type")
   // Môn lựa chọn theo GDPT 2018 (Địa lí, Vật lí, Tin học…): dùng khi rà soát học sinh theo tổ hợp lúc chuyển năm học (bước 35).
-  isElective   Boolean     @default(false) @map("is_elective")
+  isElective    Boolean     @default(false) @map("is_elective")
   // Bước 40 (gợi ý xếp lịch): mọi tiết của môn cần một phòng loại này (khớp rooms.kind); ưu tiên xếp tiết đôi.
-  roomKind      String?    @map("room_kind") @db.VarChar(50)
-  prefersDouble Boolean    @default(false) @map("prefers_double")
+  roomKind      String?     @map("room_kind") @db.VarChar(50)
+  prefersDouble Boolean     @default(false) @map("prefers_double")
 
   department          Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   periodQuotas        SubjectPeriodQuota[]
@@ -953,6 +955,7 @@ model Subject {
   teachingAssignments TeachingAssignment[]
   assessments         Assessment[]
   libraryItems        LibraryItem[]
+  libraryCandidates   LibraryCandidate[]
   quizzes             Quiz[]
 
   @@map("subjects")
@@ -990,7 +993,7 @@ model SchoolClass {
   timetableSlots TimetableSlot[]
   substitutions  TimetableSubstitution[]
   // Lớp học buổi nào (thời khoá biểu): mặc định cả sáng lẫn chiều.
-  sessions       ClassSessions   @default(BOTH)
+  sessions       ClassSessions           @default(BOTH)
 
   assessmentClasses AssessmentClass[]
   scores            Score[]
@@ -1199,10 +1202,10 @@ model Timetable {
   publishedBy   BigInt?         @map("published_by")
   publishedAt   DateTime?       @map("published_at") @db.Timestamptz
 
-  semester  Semester        @relation(fields: [semesterId], references: [id])
-  creator   User            @relation("TimetableCreator", fields: [createdBy], references: [id])
-  publisher User?           @relation("TimetablePublisher", fields: [publishedBy], references: [id])
-  slots     TimetableSlot[]
+  semester          Semester              @relation(fields: [semesterId], references: [id])
+  creator           User                  @relation("TimetableCreator", fields: [createdBy], references: [id])
+  publisher         User?                 @relation("TimetablePublisher", fields: [publishedBy], references: [id])
+  slots             TimetableSlot[]
   suggestionsFrom   TimetableSuggestion[] @relation("SuggestionBase")
   suggestionsResult TimetableSuggestion[] @relation("SuggestionResult")
 
@@ -1760,6 +1763,158 @@ enum LibraryKind {
   PDF
   AUDIO
   VIDEO
+  LINK // bước 44: liên kết ngoài (không có tệp, không lập chỉ mục)
+}
+
+// ───────────── Trợ lý tìm tài liệu (bước 44) ─────────────
+
+enum LibraryOrigin {
+  MANUAL
+  AI_SCOUT
+}
+
+enum LibrarySourceKind {
+  GOVERNMENT
+  OPEN_LICENSE
+  PUBLIC_DOMAIN
+}
+
+enum LibraryStoreLevel {
+  FILE
+  LINK
+}
+
+enum LibraryCandidateType {
+  EXAM
+  READING
+  LEARNING
+  GUIDANCE
+}
+
+enum LibraryCandidateStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  DISCARDED
+}
+
+enum LibraryAnswerKey {
+  OFFICIAL
+  NONE
+}
+
+enum LibraryHiddenReason {
+  DEAD_LINK
+  SOURCE_CHANGED
+  SUPERSEDED
+  REPORTS
+}
+
+enum LibraryReportReason {
+  WRONG_CONTENT
+  NOT_AGE_APPROPRIATE
+  BROKEN_LINK
+  COPYRIGHT
+  OTHER
+}
+
+// Nguồn được phép của trợ lý tìm tài liệu: khớp đúng tên miền hoặc tên miền con (không khớp chuỗi con). Mức lưu tối đa:
+// FILE (được lưu tệp vào kho riêng tư) hoặc LINK (chỉ liên kết). Sửa: library:manage. Danh sách seed là MẪU cần đối chiếu.
+model LibraryAllowedSource {
+  id          BigInt            @id @default(autoincrement())
+  domain      String            @unique @db.VarChar(253)
+  name        String            @db.VarChar(120)
+  kind        LibrarySourceKind
+  maxLevel    LibraryStoreLevel @map("max_level")
+  license     String            @db.VarChar(500)
+  // Trang danh mục cho scout đọc khi không có tìm kiếm web (https, thuộc đúng tên miền).
+  catalogUrls String[]          @default([]) @map("catalog_urls")
+  enabled     Boolean           @default(true)
+  note        String?           @db.VarChar(500)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  candidates LibraryCandidate[]
+  items      LibraryItem[]
+
+  @@map("library_sources")
+}
+
+// Đề xuất của trợ lý: tệp (nếu mức FILE) và ảnh bìa dự kiến nằm trong KHO RIÊNG TƯ; chưa duyệt thì không bao giờ có ảnh
+// công khai hay hiện trong thư viện. `points`: [{ text, page, quote }] đã qua verifyCitations ở máy chủ.
+// Không trùng theo SHA-256 và theo URL nguồn (index duy nhất một phần, trừ đề xuất bị bỏ – trong migration).
+model LibraryCandidate {
+  id            BigInt                 @id @default(autoincrement())
+  status        LibraryCandidateStatus @default(PENDING)
+  level         LibraryStoreLevel
+  sourceId      BigInt                 @map("source_id")
+  sourceUrl     String                 @map("source_url") @db.VarChar(1000)
+  // Trang nguồn mô tả tài liệu (người duyệt mở để đối chiếu; mức LINK thì trùng source_url).
+  pageUrl       String                 @map("page_url") @db.VarChar(1000)
+  fetchedAt     DateTime               @default(now()) @map("fetched_at") @db.Timestamptz
+  sha256        String?                @db.Char(64)
+  fileKey       String?                @unique @map("file_key") @db.VarChar(120)
+  fileMime      String?                @map("file_mime") @db.VarChar(80)
+  fileSize      Int?                   @map("file_size")
+  pages         Int?
+  scanned       Boolean                @default(false)
+  coverKey      String?                @unique @map("cover_key") @db.VarChar(120)
+  title         String                 @db.VarChar(200)
+  author        String?                @db.VarChar(200)
+  publisher     String?                @db.VarChar(200)
+  publishYear   Int?                   @map("publish_year")
+  type          LibraryCandidateType
+  subjectId     BigInt?                @map("subject_id")
+  gradeLevel    Int?                   @map("grade_level")
+  audience      LibraryAudience        @default(ALL)
+  gradeLevels   Int[]                  @default([]) @map("grade_levels")
+  license       String                 @db.VarChar(500)
+  points        Json                   @default("[]")
+  ageScore      Int                    @map("age_score")
+  ageReason     String                 @map("age_reason") @db.VarChar(300)
+  examName      String?                @map("exam_name") @db.VarChar(200)
+  examYear      Int?                   @map("exam_year")
+  answerKey     LibraryAnswerKey       @default(NONE) @map("answer_key")
+  answerUrl     String?                @map("answer_url") @db.VarChar(1000)
+  answerFileKey String?                @unique @map("answer_file_key") @db.VarChar(120)
+  answerSha256  String?                @map("answer_sha256") @db.Char(64)
+  // Số ý mô tả bị bỏ vì sai trích dẫn (thống kê trang Giám sát AI).
+  droppedPoints Int                    @default(0) @map("dropped_points")
+  rejectReason  String?                @map("reject_reason") @db.VarChar(500)
+  reviewedBy    BigInt?                @map("reviewed_by")
+  reviewedAt    DateTime?              @map("reviewed_at") @db.Timestamptz
+  libraryItemId BigInt?                @unique @map("library_item_id")
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  source      LibraryAllowedSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  subject     Subject?             @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  reviewer    User?                @relation("LibraryCandidateReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  libraryItem LibraryItem?         @relation(fields: [libraryItemId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([sourceId])
+  @@map("library_candidates")
+}
+
+// Báo tài liệu có vấn đề: mỗi người một lần mỗi tài liệu, không lưu IP; ghi chú chỉ người có library:manage xem.
+// Tài liệu bị xoá thì item_id rỗng (job dọn dữ liệu xoá dòng sau).
+model LibraryReport {
+  id         BigInt              @id @default(autoincrement())
+  itemId     BigInt?             @map("item_id")
+  reporterId BigInt              @map("reporter_id")
+  reason     LibraryReportReason
+  note       String?             @db.VarChar(300)
+  staff      Boolean             @default(false)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz
+
+  item     LibraryItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  reporter User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, reporterId])
+  @@index([createdAt])
+  @@map("library_reports")
 }
 
 enum LibraryStatus {
@@ -1788,13 +1943,13 @@ enum LibraryIndexStatus {
 // Bước 41 – đoạn chữ của tài liệu PDF (chia theo trang, gối đầu `overlap_chars` ký tự lặp từ đoạn trước) cho Trợ lý học tập
 // và nháp câu hỏi trắc nghiệm. Tìm không dấu bằng `search_text` (normalizeSearch) + index pg_trgm; không dùng embedding.
 model LibraryItemChunk {
-  id            BigInt  @id @default(autoincrement())
-  libraryItemId BigInt  @map("library_item_id")
+  id            BigInt @id @default(autoincrement())
+  libraryItemId BigInt @map("library_item_id")
   seq           Int
   page          Int?
-  overlapChars  Int     @default(0) @map("overlap_chars")
+  overlapChars  Int    @default(0) @map("overlap_chars")
   text          String
-  searchText    String  @map("search_text")
+  searchText    String @map("search_text")
 
   item LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
 
@@ -1828,58 +1983,76 @@ model LibraryCategory {
 // File tài liệu nằm trong KHO RIÊNG TƯ (file_key), không có URL công khai: chỉ cấp URL đọc hết hạn ngắn sau khi kiểm tra
 // quyền. Ảnh bìa ở kho công khai (cover_url, qua bảng media). Nguồn và giấy phép bắt buộc (CHECK trong migration).
 model LibraryItem {
-  id            BigInt          @id @default(autoincrement())
-  title         String          @db.VarChar(200)
-  slug          String          @unique @db.VarChar(220)
-  author        String?         @db.VarChar(200)
-  publisher     String?         @db.VarChar(200)
-  publishYear   Int?            @map("publish_year")
-  description   String?
-  coverUrl      String?         @map("cover_url") @db.VarChar(500)
-  kind          LibraryKind
-  categoryId    BigInt          @map("category_id")
-  subjectId     BigInt?         @map("subject_id")
-  gradeLevel    Int?            @map("grade_level") // khối liên quan (để lọc), khác đối tượng xem
-  source        LibrarySource
-  license       String          @db.VarChar(500) // ghi chú giấy phép / xuất xứ
-  allowDownload Boolean         @default(false) @map("allow_download")
-  audience      LibraryAudience @default(ALL)
-  gradeLevels   Int[]           @default([]) @map("grade_levels") // đối tượng GRADE
-  status        LibraryStatus   @default(DRAFT)
-  rejectReason  String?         @map("reject_reason") @db.VarChar(500)
-  submittedBy   BigInt          @map("submitted_by")
-  reviewedBy    BigInt?         @map("reviewed_by")
-  reviewedAt    DateTime?       @map("reviewed_at") @db.Timestamptz
-  publishedAt   DateTime?       @map("published_at") @db.Timestamptz
+  id                BigInt                @id @default(autoincrement())
+  title             String                @db.VarChar(200)
+  slug              String                @unique @db.VarChar(220)
+  author            String?               @db.VarChar(200)
+  publisher         String?               @db.VarChar(200)
+  publishYear       Int?                  @map("publish_year")
+  description       String?
+  coverUrl          String?               @map("cover_url") @db.VarChar(500)
+  kind              LibraryKind
+  categoryId        BigInt                @map("category_id")
+  subjectId         BigInt?               @map("subject_id")
+  gradeLevel        Int?                  @map("grade_level") // khối liên quan (để lọc), khác đối tượng xem
+  source            LibrarySource
+  license           String                @db.VarChar(500) // ghi chú giấy phép / xuất xứ
+  allowDownload     Boolean               @default(false) @map("allow_download")
+  audience          LibraryAudience       @default(ALL)
+  gradeLevels       Int[]                 @default([]) @map("grade_levels") // đối tượng GRADE
+  status            LibraryStatus         @default(DRAFT)
+  rejectReason      String?               @map("reject_reason") @db.VarChar(500)
+  submittedBy       BigInt                @map("submitted_by")
+  reviewedBy        BigInt?               @map("reviewed_by")
+  reviewedAt        DateTime?             @map("reviewed_at") @db.Timestamptz
+  publishedAt       DateTime?             @map("published_at") @db.Timestamptz
   // File đã kiểm tra (magic bytes) trong kho riêng tư.
-  fileKey       String?         @unique @map("file_key") @db.VarChar(120)
-  fileMime      String?         @map("file_mime") @db.VarChar(80)
-  fileSize      Int?            @map("file_size")
+  fileKey           String?               @unique @map("file_key") @db.VarChar(120)
+  fileMime          String?               @map("file_mime") @db.VarChar(80)
+  fileSize          Int?                  @map("file_size")
   // File đang tải lên (presign → PUT → complete); thay file cũ khi hoàn tất.
-  pendingKey    String?         @unique @map("pending_key") @db.VarChar(120)
-  pendingMime   String?         @map("pending_mime") @db.VarChar(80)
-  pendingSize   Int?            @map("pending_size")
+  pendingKey        String?               @unique @map("pending_key") @db.VarChar(120)
+  pendingMime       String?               @map("pending_mime") @db.VarChar(80)
+  pendingSize       Int?                  @map("pending_size")
   // Chuỗi bỏ dấu (tiêu đề, tác giả, NXB, mô tả) để tìm không dấu; index pg_trgm trong migration.
-  searchText    String          @default("") @map("search_text")
-  viewCount     Int             @default(0) @map("view_count")
+  searchText        String                @default("") @map("search_text")
+  viewCount         Int                   @default(0) @map("view_count")
   // Bước 41: chỉ mục chữ cho Trợ lý học tập (chỉ PDF). Tìm kiếm luôn lọc đối tượng/trạng thái bằng publishedWhere trước,
   // nên ngừng đăng hay đổi đối tượng không cần lập chỉ mục lại.
-  indexStatus   LibraryIndexStatus @default(NONE) @map("index_status")
-  indexedAt     DateTime?       @map("indexed_at") @db.Timestamptz
-  indexPages    Int?            @map("index_pages")
-  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+  indexStatus       LibraryIndexStatus    @default(NONE) @map("index_status")
+  indexedAt         DateTime?             @map("indexed_at") @db.Timestamptz
+  indexPages        Int?                  @map("index_pages")
+  // Bước 44: liên kết ngoài (LINK ⇔ có external_url, không có file_key – CHECK trong migration); tài liệu do trợ lý tìm
+  // (origin, nguồn, URL + băm tệp ở nguồn để theo dõi); tự ẩn = ARCHIVED + lý do, không xoá tệp hay bản ghi.
+  externalUrl       String?               @map("external_url") @db.VarChar(1000)
+  origin            LibraryOrigin         @default(MANUAL)
+  scoutSourceId     BigInt?               @map("scout_source_id")
+  scoutType         LibraryCandidateType? @map("scout_type")
+  sourceUrl         String?               @map("source_url") @db.VarChar(1000)
+  sourcePageUrl     String?               @map("source_page_url") @db.VarChar(1000)
+  sourceSha256      String?               @map("source_sha256") @db.Char(64)
+  sourceCheckedAt   DateTime?             @map("source_checked_at") @db.Timestamptz
+  linkFailCount     Int                   @default(0) @map("link_fail_count")
+  linkFailedAt      DateTime?             @map("link_failed_at") @db.Timestamptz
+  guidanceCheckedAt DateTime?             @map("guidance_checked_at") @db.Timestamptz
+  hiddenReason      LibraryHiddenReason?  @map("hidden_reason")
+  hiddenAt          DateTime?             @map("hidden_at") @db.Timestamptz
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz
 
-  category  LibraryCategory          @relation(fields: [categoryId], references: [id])
-  chunks    LibraryItemChunk[]
-  subject   Subject?                 @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  submitter User                     @relation("LibraryItemSubmitter", fields: [submittedBy], references: [id])
-  reviewer  User?                    @relation("LibraryItemReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
-  classes   LibraryItemClass[]
-  favorites LibraryFavorite[]
-  progress  LibraryReadingProgress[]
-  views     LibraryViewDaily[]
-  quizzes   Quiz[]
+  scoutSource LibraryAllowedSource?    @relation(fields: [scoutSourceId], references: [id], onDelete: SetNull)
+  candidate   LibraryCandidate?
+  reports     LibraryReport[]
+  category    LibraryCategory          @relation(fields: [categoryId], references: [id])
+  chunks      LibraryItemChunk[]
+  subject     Subject?                 @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  submitter   User                     @relation("LibraryItemSubmitter", fields: [submittedBy], references: [id])
+  reviewer    User?                    @relation("LibraryItemReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  classes     LibraryItemClass[]
+  favorites   LibraryFavorite[]
+  progress    LibraryReadingProgress[]
+  views       LibraryViewDaily[]
+  quizzes     Quiz[]
 
   @@index([status, publishedAt])
   @@index([categoryId])
@@ -2116,15 +2289,15 @@ model SystemError {
 
 // Cảnh báo đã gửi. `key` chống mở trùng: mỗi key chỉ một cảnh báo đang mở (index duy nhất một phần trong migration).
 model SystemAlert {
-  id         BigInt    @id @default(autoincrement())
-  kind       String    @db.VarChar(40)
-  key        String    @db.VarChar(160)
-  title      String    @db.VarChar(200)
-  detail     String?   @db.VarChar(1000)
-  openedAt   DateTime  @default(now()) @map("opened_at") @db.Timestamptz
-  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz
-  resolvedBy BigInt?   @map("resolved_by")
-  resolver   User?     @relation("SystemAlertResolver", fields: [resolvedBy], references: [id], onDelete: SetNull)
+  id          BigInt    @id @default(autoincrement())
+  kind        String    @db.VarChar(40)
+  key         String    @db.VarChar(160)
+  title       String    @db.VarChar(200)
+  detail      String?   @db.VarChar(1000)
+  openedAt    DateTime  @default(now()) @map("opened_at") @db.Timestamptz
+  resolvedAt  DateTime? @map("resolved_at") @db.Timestamptz
+  resolvedBy  BigInt?   @map("resolved_by")
+  resolver    User?     @relation("SystemAlertResolver", fields: [resolvedBy], references: [id], onDelete: SetNull)
   // Bước 38: chẩn đoán + gợi ý xử lý do Trợ lý AI viết (đã làm sạch), xem lại ở trang Lỗi và hàng đợi.
   diagnosis   String?   @db.VarChar(2000)
   diagnosedAt DateTime? @map("diagnosed_at") @db.Timestamptz
@@ -2269,4 +2442,3 @@ model NotificationPreference {
   @@id([userId, category])
   @@map("notification_preferences")
 }
-

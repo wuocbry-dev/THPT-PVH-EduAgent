@@ -388,6 +388,8 @@ async function seedContent(users: Map<Role, bigint>) {
           ['agent.students_enabled', 'true'],
           ['agent.public_enabled', 'true'],
           ['mail.notify_enabled', 'true'],
+          // Bước 44: trợ lý tìm tài liệu (CSDL test giữ tắt; vẫn chỉ chạy khi có key Claude và nguồn đang bật).
+          ['library.scout_enabled', 'true'],
         ];
   for (const [key, value] of [
     ['school.name', 'Trường THPT Phan Văn Hớn'],
@@ -445,9 +447,27 @@ const LIBRARY_CATEGORIES: [slug: string, name: string][] = [
   ['ky-nang-song', 'Kỹ năng sống'],
 ];
 
+// Bước 44: nguồn MẪU của trợ lý tìm tài liệu. Nhà trường phải đối chiếu giấy phép/điều khoản từng nguồn trước khi dùng;
+// trang danh mục là trang chủ (thay bằng trang danh mục văn bản/đề thi cụ thể nếu muốn).
+const SAMPLE_NOTE = 'MẪU – nhà trường cần đối chiếu giấy phép, điều khoản sử dụng của nguồn trước khi dùng.';
+const LIBRARY_SOURCES = [
+  { domain: 'moet.gov.vn', name: 'Bộ Giáo dục và Đào tạo', kind: 'GOVERNMENT', maxLevel: 'FILE', license: 'Văn bản, đề thi và đề minh hoạ chính thức do Bộ GD&ĐT công bố công khai' },
+  { domain: 'hcm.edu.vn', name: 'Sở Giáo dục và Đào tạo TP.HCM', kind: 'GOVERNMENT', maxLevel: 'FILE', license: 'Văn bản chỉ đạo và đề thi do Sở GD&ĐT TP.HCM công bố công khai' },
+  { domain: 'vanban.chinhphu.vn', name: 'Hệ thống văn bản Chính phủ', kind: 'GOVERNMENT', maxLevel: 'FILE', license: 'Văn bản quy phạm pháp luật công bố công khai (không thuộc đối tượng bảo hộ quyền tác giả)' },
+  { domain: 'hoclieu.vn', name: 'Học liệu số – NXB Giáo dục Việt Nam', kind: 'OPEN_LICENSE', maxLevel: 'LINK', license: 'Sách giáo khoa điện tử trên trang chính thức: chỉ liên kết, không sao chép tệp' },
+  { domain: 'vi.wikisource.org', name: 'Wikisource tiếng Việt', kind: 'PUBLIC_DOMAIN', maxLevel: 'FILE', license: 'Tác phẩm đã hết thời hạn bảo hộ hoặc phát hành theo giấy phép mở (kiểm trang thảo luận của từng tác phẩm)' },
+] as const;
+
 async function seedLibrary() {
   for (const [i, [slug, name]] of LIBRARY_CATEGORIES.entries()) {
     await prisma.libraryCategory.upsert({ where: { slug }, update: {}, create: { slug, name, sortOrder: i } });
+  }
+  for (const s of LIBRARY_SOURCES) {
+    await prisma.libraryAllowedSource.upsert({
+      where: { domain: s.domain },
+      update: {},
+      create: { ...s, catalogUrls: [`https://${s.domain}/`], note: SAMPLE_NOTE },
+    });
   }
 }
 

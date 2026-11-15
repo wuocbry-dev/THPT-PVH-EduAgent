@@ -102,6 +102,15 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .trim()
     .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 1 hoặc 0.5 (tối đa 2 chữ số thập phân)')
     .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
+  'agent.library_scout_daily_cost_usd': z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 1 hoặc 0.5 (tối đa 2 chữ số thập phân)')
+    .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
+  'library.scout_enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'library.scout_daily_max': intIn(1, 10),
+  'library.scout_time': z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ dạng HH:mm (00:00–23:59)'),
+  'library.report_hide_threshold': intIn(1, 20),
   'agent.routines_per_user': z
     .string()
     .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 0 đến 50')

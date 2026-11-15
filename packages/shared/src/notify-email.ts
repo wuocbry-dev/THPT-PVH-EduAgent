@@ -16,6 +16,9 @@ export const EMAIL_CATEGORY_KEYS = [
   'system_alert',
   'brief',
   'task_digest',
+  // Bước 44: đề xuất mới của trợ lý tìm tài liệu (gộp một tin/ngày) và tài liệu tự ẩn.
+  'library_candidates',
+  'library_flag',
 ] as const;
 export type EmailCategory = (typeof EMAIL_CATEGORY_KEYS)[number];
 
@@ -43,6 +46,8 @@ export const EMAIL_CATEGORIES: Record<EmailCategory, EmailCategoryInfo> = {
   system_alert: { name: 'Cảnh báo hệ thống', reason: 'bạn là quản trị hệ thống', optOut: false, permissions: ['setting:manage'] },
   brief: { name: 'Bản tin sáng', reason: 'bạn đã chọn nhận bản tin sáng qua email', optOut: true, managedByAgentPreferences: true },
   task_digest: { name: 'Bản tin tuần giao việc', reason: 'bạn đã chọn nhận bản tin tuần qua email', optOut: true, managedByAgentPreferences: true, permissions: ['task:assign'] },
+  library_candidates: { name: 'Đề xuất tài liệu mới của trợ lý thư viện', reason: 'bạn duyệt tài liệu cho Thư viện số', optOut: true, permissions: ['library:manage'] },
+  library_flag: { name: 'Tài liệu thư viện tự ẩn vì có vấn đề', reason: 'bạn duyệt tài liệu cho Thư viện số', optOut: true, permissions: ['library:manage'] },
 };
 
 export const isEmailCategory = (value: string): value is EmailCategory => (EMAIL_CATEGORY_KEYS as readonly string[]).includes(value);
@@ -66,6 +71,8 @@ const CATEGORY_SLUGS: Record<EmailCategory, readonly string[]> = {
   system_alert: ['loi-he-thong'],
   brief: [''],
   task_digest: ['cong-viec'],
+  library_candidates: ['de-xuat-thu-vien', 'thu-vien-so'],
+  library_flag: ['kho-tai-lieu', 'thu-vien-so'],
 };
 
 // Đường dẫn (bắt đầu bằng "/") trong cổng chính của người nhận; trang yêu cầu đăng nhập. Không có cổng → trang chủ.

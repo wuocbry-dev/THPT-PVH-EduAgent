@@ -1,19 +1,23 @@
 // Thư viện số (bước 21): tài liệu PDF, sách nói (MP3), video bài giảng lưu trong kho riêng tư.
+import type { LibraryHiddenReason, LibraryOrigin, LibraryReportReason } from './library-scout.js';
 
-export const LIBRARY_KINDS = ['PDF', 'AUDIO', 'VIDEO'] as const;
+// Bước 44: LINK = liên kết ngoài (không có tệp trong kho, chỉ nút "Mở trang gốc", không lập chỉ mục chữ).
+export const LIBRARY_KINDS = ['PDF', 'AUDIO', 'VIDEO', 'LINK'] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
-export const LIBRARY_KIND_NAMES: Record<LibraryKind, string> = { PDF: 'Sách, tài liệu (PDF)', AUDIO: 'Sách nói', VIDEO: 'Video' };
+export const LIBRARY_KIND_NAMES: Record<LibraryKind, string> = { PDF: 'Sách, tài liệu (PDF)', AUDIO: 'Sách nói', VIDEO: 'Video', LINK: 'Liên kết ngoài' };
 
 // Loại file được nhận cho từng loại tài liệu (nhận dạng lại bằng magic bytes ở server) và dung lượng tối đa.
 export const LIBRARY_MIME_TYPES: Record<LibraryKind, readonly string[]> = {
   PDF: ['application/pdf'],
   AUDIO: ['audio/mpeg'],
   VIDEO: ['video/mp4', 'video/webm'],
+  LINK: [],
 };
 export const LIBRARY_MAX_BYTES: Record<LibraryKind, number> = {
   PDF: 50 * 1024 * 1024,
   AUDIO: 100 * 1024 * 1024,
   VIDEO: 100 * 1024 * 1024, // bằng giới hạn video của bước 11 (MEDIA_VIDEO_MAX_BYTES)
+  LINK: 0,
 };
 export const libraryKindOfMime = (mime: string): LibraryKind | null =>
   LIBRARY_KINDS.find((k) => LIBRARY_MIME_TYPES[k].includes(mime)) ?? null;
@@ -115,6 +119,13 @@ export interface LibraryItemDto extends LibraryCardDto {
   rejectReason: string | null;
   indexStatus: LibraryIndexStatus;
   indexPages: number | null;
+  // Bước 44: liên kết ngoài (LINK), nguồn của tài liệu do trợ lý tìm, lý do tự ẩn (chỉ người quản lý thấy).
+  externalUrl: string | null;
+  origin: LibraryOrigin;
+  scoutSourceName: string | null;
+  hiddenReason: LibraryHiddenReason | null;
+  hiddenAt: string | null;
+  reportCount: number;
   submittedById: string;
   submittedByName: string;
   reviewedByName: string | null;
@@ -170,6 +181,15 @@ export interface LibraryFormOptionsDto {
   grades: number[];
   classes: { id: string; name: string; gradeLevel: number }[];
   canManage: boolean;
+}
+
+// Bước 44: báo tài liệu có vấn đề (ghi chú chỉ người quản lý xem).
+export interface LibraryReportDto {
+  id: string;
+  reason: LibraryReportReason;
+  note: string | null;
+  staff: boolean;
+  createdAt: string;
 }
 
 export interface LibraryStatsDto {

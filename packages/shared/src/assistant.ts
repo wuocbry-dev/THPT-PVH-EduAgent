@@ -93,6 +93,13 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
   ops_health: 'Đang kiểm tra sức khoẻ hệ thống…',
   ops_last_backup: 'Đang xem bản sao lưu gần nhất…',
   ops_config: 'Đang xem cấu hình…',
+  // Bước 44: trợ lý tìm tài liệu (chỉ chạy nền).
+  WebSearch: 'Đang tìm trên các nguồn được phép…',
+  fetch_source_page: 'Đang đọc trang nguồn…',
+  list_library_gaps: 'Đang xem môn, khối còn thiếu tài liệu…',
+  check_duplicate: 'Đang kiểm tài liệu trùng…',
+  propose_candidate: 'Đang gửi đề xuất cho thủ thư…',
+  report_superseded: 'Đang báo văn bản hết hiệu lực…',
 };
 export const agentToolLabel = (name: string): string => AGENT_TOOL_LABELS[name] ?? 'Đang xử lý…';
 
