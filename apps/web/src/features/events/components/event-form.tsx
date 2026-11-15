@@ -1,11 +1,14 @@
 "use client";
 
-import { AUDIENCE_NAMES, AUDIENCES, type Audience, type EventDto } from "@pvh/shared";
+import { AUDIENCE_NAMES, AUDIENCES, EVENT_REMIND_NAMES, EVENT_REMIND_OPTIONS, type Audience, type EventDto, type EventRemindOffset } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { fromDateTimeLocal, toDateTimeLocal } from "@/shared/lib/format";
 import { createEvent, deleteEvent, getEventTargets, updateEvent } from "../api/events-api";
-import { Button, DateTimeInput, errorClass, Input, Select, useConfirm } from "@/shared/ui";
+import { Button, Checkbox, DateTimeInput, errorClass, Input, Select, useConfirm } from "@/shared/ui";
+
+// Bước 43: mốc nhắc mặc định khi thêm sự kiện mới (khớp `notify.event_default_offsets` mặc định "1440").
+const DEFAULT_REMIND: number[] = [1440];
 
 interface Props {
   // Có `event` thì là sửa, không thì là thêm mới với giờ gợi ý `defaultStart` (datetime-local).
@@ -33,6 +36,9 @@ export function EventForm({ event, defaultStart, onSaved, onCancel }: Props) {
       audience,
       gradeLevel: audience === "GRADE" ? Number(form.get("gradeLevel")) : null,
       classId: audience === "CLASS" ? String(form.get("classId")) : null,
+      // Bước 43: tối đa 2 mốc nhắc (bỏ trùng, bỏ "Không nhắc"); [] = không nhắc.
+      remindOffsets: [...new Set([form.get("remind1"), form.get("remind2")].map(Number).filter((n) => n > 0))],
+      important: form.get("important") === "on",
     };
     setPending(true);
     setError(null);
@@ -118,6 +124,30 @@ export function EventForm({ event, defaultStart, onSaved, onCancel }: Props) {
           <DateTimeInput name="endAt" aria-label="Kết thúc" defaultValue={event ? toDateTimeLocal(event.endAt) : undefined} required />
         </label>
       </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {[0, 1].map((i) => (
+          <label key={i} className="block space-y-1 text-sm">
+            <span>{i === 0 ? "Nhắc người tham dự" : "Nhắc thêm lần nữa"}</span>
+            <Select name={`remind${i + 1}`} defaultValue={String((event ? event.remindOffsets : DEFAULT_REMIND)[i] ?? "")} className="w-auto">
+              <option value="">{i === 0 ? "Không nhắc" : "Không"}</option>
+              {EVENT_REMIND_OPTIONS.map((m) => (
+                <option key={m} value={m}>
+                  {EVENT_REMIND_NAMES[m as EventRemindOffset]}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-muted">
+        Nhắc qua Telegram (nếu đã liên kết) hoặc hộp thông báo và email đã xác minh của đúng đối tượng. Mốc đã qua lúc lưu sẽ bỏ qua; đổi giờ thì người đã được nhắc nhận thêm tin báo đổi giờ.
+      </p>
+      <Checkbox
+        name="important"
+        label="Đánh dấu quan trọng"
+        description="Nhắc qua email cả với người đã liên kết Telegram. Dùng chung giới hạn tuần với thông báo quan trọng."
+        defaultChecked={event?.important}
+      />
       {error && <p className={errorClass}>{error}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending}>

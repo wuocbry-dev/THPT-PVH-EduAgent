@@ -11,7 +11,8 @@ import {
   type Audience,
   type AudienceTargetsDto,
 } from "@pvh/shared";
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { importantPreview, type ImportantPreview } from "@/features/notify-email";
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal } from "@/shared/lib/format";
 import { formatBytes, uploadPrivateFile } from "@/shared/lib/private-upload";
 import { errorText, useData } from "@/shared/lib/use-data";
@@ -92,6 +93,35 @@ function AnnouncementForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const audiences: Audience[] = t.manageAll ? ["SCHOOL", "GRADE", "CLASS", "TEACHERS"] : ["CLASS"];
+  // Bước 43: "Quan trọng" → email (và Telegram) cho người nhận; xem trước số lượt còn lại trong tuần và số người nhận email.
+  const formRef = useRef<HTMLFormElement>(null);
+  const [important, setImportant] = useState(editing?.important ?? false);
+  const [preview, setPreview] = useState<ImportantPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const refreshPreview = useCallback(async () => {
+    const form = formRef.current;
+    if (!important || !form) return;
+    const data = new FormData(form);
+    try {
+      setPreview(
+        await importantPreview({
+          audience: sent && editing ? editing.audience : audience,
+          gradeLevel: (sent && editing ? editing.audience : audience) === "GRADE" ? Number(data.get("gradeLevel") ?? editing?.gradeLevel) : null,
+          classId: (sent && editing ? editing.audience : audience) === "CLASS" ? String(data.get("classId") ?? editing?.classId ?? "") : null,
+        }),
+      );
+      setPreviewError(null);
+    } catch (err) {
+      setPreview(null);
+      setPreviewError(errorText(err));
+    }
+  }, [important, audience, sent, editing]);
+  useEffect(() => {
+    if (!important) return;
+    // Đọc lựa chọn lớp/khối sau khi ô chọn vừa hiện ra.
+    const timer = setTimeout(() => void refreshPreview(), 0);
+    return () => clearTimeout(timer);
+  }, [important, refreshPreview]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -113,6 +143,7 @@ function AnnouncementForm({
         title: String(data.get("title")).trim(),
         content: toHtml(String(data.get("content"))),
         pinned: data.get("pinned") === "on",
+        important,
         expiresAt: expires ? `${expires}T23:59:59+07:00` : null,
         attachmentIds: [...keep, ...uploaded],
       };
@@ -143,7 +174,16 @@ function AnnouncementForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="max-w-2xl space-y-3" aria-label={editing ? "Sửa thông báo" : "Gửi thông báo"}>
+    <form
+      ref={formRef}
+      onSubmit={onSubmit}
+      onChange={(e) => {
+        const name = e.target instanceof HTMLSelectElement ? e.target.name : "";
+        if (important && (name === "classId" || name === "gradeLevel")) void refreshPreview();
+      }}
+      className="max-w-2xl space-y-3"
+      aria-label={editing ? "Sửa thông báo" : "Gửi thông báo"}
+    >
       {editing && (
         <p className="text-sm text-muted">
           Đang sửa “{editing.title}”.{" "}
@@ -233,6 +273,26 @@ function AnnouncementForm({
           <DateInput name="expiresAt" className="w-auto" defaultValue={editing?.expiresAt ? toDateTimeLocal(editing.expiresAt).slice(0, 10) : ""} />
         </label>
         <Checkbox name="pinned" label="Ghim lên đầu" defaultChecked={editing?.pinned} className="pb-1" />
+      </div>
+      <div className="space-y-1 text-sm">
+        <Checkbox
+          label="Đánh dấu quan trọng"
+          description="Gửi thêm email (và Telegram cho người đã liên kết) tới người nhận, nổi lên đầu hộp thông báo. Chỉ dùng cho việc cần biết ngay."
+          checked={important}
+          disabled={!!editing?.important && sent}
+          onChange={(e) => {
+            setImportant(e.target.checked);
+            if (!e.target.checked) setPreview(null);
+          }}
+        />
+        {important && preview && (
+          <p className={preview.unlimited || preview.remaining > 0 ? "text-muted" : "text-danger"}>
+            Sẽ gửi email cho {preview.emailRecipients}/{preview.recipients} người nhận (người đã xác minh email).{" "}
+            {preview.unlimited ? "" : preview.remaining > 0 ? `Bạn còn ${preview.remaining}/${preview.limit} lần đánh dấu quan trọng trong tuần.` : `Bạn đã dùng hết ${preview.limit} lần đánh dấu quan trọng trong tuần.`}
+            {editing?.important ? " Sửa thông báo không gửi email lần nữa." : ""}
+          </p>
+        )}
+        {important && previewError && <p className={errorClass}>{previewError}</p>}
       </div>
       {error && <p className={errorClass}>{error}</p>}
       <FormActions>
@@ -334,6 +394,7 @@ export function AnnouncementComposer() {
                   {a.audienceLabel} · {a.state === "SENT" ? formatDateTime(a.publishAt) : `tạo ${formatDateTime(a.createdAt)}`} · {a.createdByName}
                   {a.state === "SENT" && ` · ${a.readCount} người đã đọc`}
                   {a.pinned && " · ghim"}
+                  {a.important && " · quan trọng"}
                   {a.expiresAt && ` · hiện đến ${formatDateTime(a.expiresAt)}`}
                   {a.editedAt && ` · đã sửa lúc ${formatDateTime(a.editedAt)}`}
                 </span>

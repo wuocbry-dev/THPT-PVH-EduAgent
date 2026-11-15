@@ -29,6 +29,7 @@ function InboxEntry({ item, onOpen }: { item: InboxItemDto; onOpen: (item: Inbox
       >
         <span className="flex flex-wrap items-center gap-2">
           {!item.read && <Badge tone="primary">Mới</Badge>}
+          {item.important && <Badge tone="danger">Quan trọng</Badge>}
           {item.pinned && <Badge tone="warning">Ghim</Badge>}
           <strong className="text-base text-foreground">{item.title}</strong>
         </span>
