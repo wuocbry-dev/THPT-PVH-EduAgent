@@ -54,7 +54,16 @@ function DigestForm({ pref, onSaved }: { pref: TaskDigestPreferenceDto; onSaved:
         nội dung bài nộp.{pref.isDefault && " Bạn đang dùng cài đặt mặc định (bật)."}
       </p>
       <Checkbox label="Nhận bản tin việc hằng tuần" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-      <Field label="Nhận ở" hint={pref.telegramLinked ? undefined : "Chưa liên kết Telegram: bản tin vào hộp thông báo trên web."}>
+      <Field
+          label="Nhận ở"
+          hint={
+            channel === "email"
+              ? "Email chỉ có số lượng từng mục và liên kết vào cổng, gửi tới email nhận thông báo đã xác minh (mục Nhận thông báo qua email)."
+              : pref.telegramLinked
+                ? undefined
+                : "Chưa liên kết Telegram: bản tin vào hộp thông báo trên web."
+          }
+        >
         {(p) => (
           <Select {...p} value={channel} onChange={(e) => setChannel(e.target.value as DeliveryChannel)} disabled={!enabled}>
             {DELIVERY_CHANNELS.map((c) => (

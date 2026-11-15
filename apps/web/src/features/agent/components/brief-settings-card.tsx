@@ -74,7 +74,16 @@ function BriefForm({ pref, onSaved }: { pref: BriefPreferenceDto; onSaved: () =>
         <Field label="Giờ gửi" hint="Giờ Việt Nam, 24 giờ">
           {(p) => <TimeInput {...p} value={time} onValueChange={setTime} disabled={!enabled} />}
         </Field>
-        <Field label="Nhận ở" hint={pref.telegramLinked ? undefined : "Chưa liên kết Telegram: bản tin vào hộp thông báo trên web."}>
+        <Field
+          label="Nhận ở"
+          hint={
+            channel === "email"
+              ? "Email chỉ có số lượng từng mục và liên kết vào cổng, gửi tới email nhận thông báo đã xác minh (mục Nhận thông báo qua email)."
+              : pref.telegramLinked
+                ? undefined
+                : "Chưa liên kết Telegram: bản tin vào hộp thông báo trên web."
+          }
+        >
           {(p) => (
             <Select {...p} value={channel} onChange={(e) => setChannel(e.target.value as DeliveryChannel)} disabled={!enabled}>
               {DELIVERY_CHANNELS.map((c) => (

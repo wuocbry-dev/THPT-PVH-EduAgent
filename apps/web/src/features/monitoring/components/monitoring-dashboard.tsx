@@ -9,6 +9,7 @@ import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { checkNow, getOverview, getTableSizes } from "../api/monitoring-api";
 import { HourBars, StatusBadge } from "./charts";
 import { Button, EmptyState, errorClass, ErrorState, Skeleton, Table } from "@/shared/ui";
+import { EmailStatsSection } from "@/features/notify-email";
 
 const REFRESH_MS = 30_000;
 
@@ -251,6 +252,8 @@ function Overview({
           </Table>
         )}
       </section>
+
+      <EmailStatsSection />
 
       <TableSizes />
 

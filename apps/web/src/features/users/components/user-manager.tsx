@@ -25,6 +25,7 @@ import {
 } from "../api/users-api";
 import { UserForm } from "./user-form";
 import { Button, buttonStyles, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, useConfirm, usePrompt, useToast } from "@/shared/ui";
+import { BulkVerifyButton } from "@/features/notify-email";
 
 type Editing = { mode: "create" } | { mode: "edit"; user: UserDto } | null;
 
@@ -160,13 +161,10 @@ export function UserManager() {
             Lọc
           </Button>
         </form>
-        <Button
-          
-          onClick={() => setEditing({ mode: "create" })}
-          
-        >
-          Thêm người dùng
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <BulkVerifyButton />
+          <Button onClick={() => setEditing({ mode: "create" })}>Thêm người dùng</Button>
+        </div>
       </div>
 
       {editing && (

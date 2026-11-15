@@ -25,7 +25,18 @@ const logging: NextConfig["logging"] = {
   incomingRequests:
     process.env.WEB_LOG_REQUESTS === "false"
       ? false
-      : { ignore: [/^\/_next\//, /^\/__nextjs/, /^\/\.well-known\//, /^\/favicon\.ico/, /^\/(robots\.txt|sitemap\.xml)$/] },
+      : {
+          ignore: [
+            /^\/_next\//,
+            /^\/__nextjs/,
+            /^\/\.well-known\//,
+            /^\/favicon\.ico/,
+            /^\/(robots\.txt|sitemap\.xml)$/,
+            // Bước 43: link xác minh/huỷ nhận email mang token trên URL → không bao giờ in ra log.
+            /^\/(xac-minh-email|huy-nhan-email)(\?|\/|$)/,
+            /^\/api\/public\/email\//,
+          ],
+        },
   browserToTerminal: browserLog === "error" || browserLog === "warn" ? browserLog : browserLog === "all" ? true : false,
 };
 

@@ -1,6 +1,7 @@
 import { PORTAL_INFO, type Portal } from "@pvh/shared";
 import { Suspense } from "react";
 import { BriefSettingsCard, TaskDigestCard } from "@/features/agent";
+import { NotifySettingsCard } from "@/features/notify-email";
 import { TelegramLinkCard } from "@/features/telegram";
 import { Alert, Card, PageHeader, Skeleton } from "@/shared/ui";
 import { getCurrentUser } from "../api/get-current-user";
@@ -11,12 +12,13 @@ import { ChangePasswordForm } from "./change-password-form";
 export function AccountPage({ portal }: { portal: Portal }) {
   return (
     <div className="space-y-8">
-      <PageHeader title="Tài khoản" description="Thông tin đăng nhập, liên kết với bot Telegram của trường và bản tin sáng." />
+      <PageHeader title="Tài khoản" description="Thông tin đăng nhập, liên kết với bot Telegram, nhận thông báo qua email và bản tin sáng." />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <Suspense fallback={<Skeleton lines={4} />}>
           <AccountInfo portal={portal} />
         </Suspense>
         <TelegramLinkCard />
+        <NotifySettingsCard student={portal === "hoc-sinh"} />
         {/* Bước 38: bản tin sáng chỉ cho nhân sự (học sinh không có). */}
         {portal !== "hoc-sinh" && <BriefSettingsCard />}
         {portal !== "hoc-sinh" && <TaskDigestCard />}
