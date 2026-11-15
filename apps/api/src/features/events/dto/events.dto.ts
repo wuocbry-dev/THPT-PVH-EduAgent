@@ -1,4 +1,4 @@
-import { AUDIENCES } from '@pvh/shared';
+import { AUDIENCES, EVENT_REMIND_MAX, EVENT_REMIND_OPTIONS } from '@pvh/shared';
 import { z } from 'zod';
 
 const isoDate = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
@@ -10,9 +10,18 @@ const audience = {
   gradeLevel: z.number().int().min(10).max(12).nullish(),
   classId: z.string().regex(/^\d{1,18}$/, 'Mã lớp không hợp lệ').nullish(),
 };
+// Bước 43: mốc nhắc (phút trước giờ bắt đầu, tối đa 2, trong danh sách lựa chọn; bỏ trống = mặc định của trường; [] = không
+// nhắc) và đánh dấu quan trọng (BGH; cùng giới hạn tuần với thông báo).
+const reminders = {
+  remindOffsets: z
+    .array(z.number().int().refine((v) => (EVENT_REMIND_OPTIONS as readonly number[]).includes(v), 'Mốc nhắc không hợp lệ'))
+    .max(EVENT_REMIND_MAX, `Tối đa ${EVENT_REMIND_MAX} mốc nhắc`)
+    .optional(),
+  important: z.boolean().optional(),
+};
 
 export const createEventSchema = z
-  .object({ title, location, startAt: isoDate, endAt: isoDate, ...audience })
+  .object({ title, location, startAt: isoDate, endAt: isoDate, ...audience, ...reminders })
   .refine((v) => v.endAt > v.startAt, {
     message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
     path: ['endAt'],
@@ -26,6 +35,7 @@ export const updateEventSchema = z.object({
   startAt: isoDate.optional(),
   endAt: isoDate.optional(),
   ...audience,
+  ...reminders,
 });
 export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 

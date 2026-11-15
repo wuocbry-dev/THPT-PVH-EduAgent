@@ -1,4 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { excerpt, type Audience, type ImportantQuotaDto } from '@pvh/shared';
+import { defang } from '../../common/utils/defang.js';
+import { audienceRecipients } from '../notifications/audience-recipients.js';
+import { EmailDispatchService } from '../notifications/email-dispatch.service.js';
+import { ImportantQuotaService } from '../notifications/important-quota.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import {
   ANNOUNCEMENT_EDIT_HOURS,
   ANNOUNCEMENT_MAX_FILES,
@@ -24,11 +30,13 @@ import { StorageService } from '../../infrastructure/storage/storage.service.js'
 import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
 import { PrivateFilesService, toPrivateFileDto } from '../private-files/private-files.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
-import { audienceTargets, resolveTarget, viewerScope, visibleWhere } from './audience.js';
+import { audienceTargets, resolveTarget, viewerScope, visibleWhere, type TargetInput } from './audience.js';
 import { matchAudience, type AudienceMatch } from './audience-match.js';
 import type { CreateAnnouncementInput, MarkReadInput, UpdateAnnouncementInput } from './dto/announcements.dto.js';
 
 const INBOX_LIMIT = 60;
+// Bước 43: dòng notifications là bản sao tin Telegram của thông báo quan trọng → không hiện/đếm trong hộp (null phải giữ lại).
+const NOT_ANNOUNCEMENT_COPY = { OR: [{ refType: null }, { refType: { not: 'announcement' } }] } satisfies Prisma.NotificationWhereInput;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FILE_READS_PER_MINUTE = 120;
@@ -56,6 +64,9 @@ export class AnnouncementsService {
     private readonly limits: RateLimitService,
     private readonly storage: StorageService,
     private readonly files: PrivateFilesService,
+    private readonly importantQuota: ImportantQuotaService,
+    private readonly notifications: NotificationsService,
+    private readonly email: EmailDispatchService,
   ) {}
 
   async inbox(user: AuthUser): Promise<InboxDto> {
@@ -68,7 +79,8 @@ export class AnnouncementsService {
         orderBy: [{ pinned: 'desc' }, { publishAt: 'desc' }, { id: 'desc' }],
         take: INBOX_LIMIT,
       }),
-      this.prisma.notification.findMany({ where: { userId: uid }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: INBOX_LIMIT }),
+      // Bước 43: tin Telegram của thông báo quan trọng (ref announcement) không hiện lại – chính thông báo đã có trong hộp.
+      this.prisma.notification.findMany({ where: { userId: uid, ...NOT_ANNOUNCEMENT_COPY }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: INBOX_LIMIT }),
       this.unreadCount(user, where),
     ]);
     const items: InboxItemDto[] = [
@@ -84,6 +96,7 @@ export class AnnouncementsService {
         senderName: a.creator.fullName,
         editedAt: a.editedAt?.toISOString() ?? null,
         attachments: a.attachments.map((x) => toPrivateFileDto(x.file)),
+        important: a.important,
       })),
       ...notifications.map((n) => ({
         kind: 'NOTIFICATION' as const,
@@ -97,9 +110,16 @@ export class AnnouncementsService {
         senderName: null,
         editedAt: null,
         attachments: [],
+        important: false,
       })),
     ]
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt))
+      // Bước 43: thông báo quan trọng chưa đọc nổi lên đầu, rồi tới mục ghim, rồi mới nhất trước.
+      .sort(
+        (a, b) =>
+          Number(b.important && !b.read) - Number(a.important && !a.read) ||
+          Number(b.pinned) - Number(a.pinned) ||
+          b.createdAt.localeCompare(a.createdAt),
+      )
       .slice(0, INBOX_LIMIT);
     return { items, unread };
   }
@@ -108,7 +128,7 @@ export class AnnouncementsService {
     const uid = BigInt(user.id);
     const [a, n] = await Promise.all([
       this.prisma.announcement.count({ where: { AND: [where ?? (await this.inboxWhere(user)), { reads: { none: { userId: uid } } }] } }),
-      this.prisma.notification.count({ where: { userId: uid, readAt: null } }),
+      this.prisma.notification.count({ where: { userId: uid, readAt: null, ...NOT_ANNOUNCEMENT_COPY } }),
     ]);
     return a + n;
   }
@@ -156,6 +176,8 @@ export class AnnouncementsService {
     assertPermission(user, 'announcement:send');
     const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
     const { title, content } = this.cleanText(input.title, input.content);
+    // Bước 43: giới hạn "quan trọng" kiểm trước khi lưu, chỉ trừ lượt khi lưu thành công.
+    if (input.important) await this.importantQuota.assertCanMark(user);
     const now = new Date();
     const publishAt = input.publishAt ? this.futurePublishAt(input.publishAt, now) : now;
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
@@ -180,6 +202,7 @@ export class AnnouncementsService {
         expiresAt,
         publishAt,
         publishedAt: scheduled ? null : now,
+        important: !!input.important,
         createdBy: BigInt(user.id),
         attachments: { create: files.map((f, i) => ({ fileId: f.id, position: i })) },
       },
@@ -190,9 +213,14 @@ export class AnnouncementsService {
       scheduled ? 'announcement.schedule' : 'announcement.create',
       row,
       ip,
-      { ...(scheduled ? { publishAt: publishAt.toISOString() } : {}), files: files.length || undefined },
+      { ...(scheduled ? { publishAt: publishAt.toISOString() } : {}), files: files.length || undefined, important: row.important || undefined },
       channel,
     );
+    if (row.important) {
+      await this.importantQuota.consume(user);
+      // Gửi ngay thì email/Telegram đi ngay; hẹn giờ thì khi tới giờ (activateDue).
+      if (!scheduled) await this.dispatchImportant(row);
+    }
     return this.toDto(row, user);
   }
 
@@ -202,10 +230,11 @@ export class AnnouncementsService {
     user: AuthUser,
     input: CreateAnnouncementInput,
     now = new Date(),
-  ): Promise<{ title: string; targetLabel: string; recipients: number; publishAt: string | null }> {
+  ): Promise<{ title: string; targetLabel: string; recipients: number; publishAt: string | null; important: boolean; emailRecipients: number }> {
     assertPermission(user, 'announcement:send');
     const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
     const { title } = this.cleanText(input.title, input.content);
+    if (input.important) await this.importantQuota.assertCanMark(user);
     const publishAt = input.publishAt ? this.futurePublishAt(input.publishAt, now) : null;
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= Math.max(now.getTime(), publishAt?.getTime() ?? 0)) {
@@ -216,7 +245,56 @@ export class AnnouncementsService {
       targetLabel: audienceLabel(target.audience, target.gradeLevel, target.className),
       recipients: await this.countRecipients(target),
       publishAt: publishAt?.toISOString() ?? null,
+      important: !!input.important,
+      emailRecipients: input.important ? await this.countEmailRecipients(target, BigInt(user.id)) : 0,
     };
+  }
+
+  // Bước 43: số lần đánh dấu quan trọng còn lại + số người sẽ nhận email (có địa chỉ đã xác minh, chưa tắt loại tin) cho
+  // đối tượng đang chọn trong form gửi.
+  async importantPreview(user: AuthUser, input: TargetInput): Promise<ImportantQuotaDto & { recipients: number; emailRecipients: number }> {
+    assertPermission(user, 'announcement:send');
+    const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
+    return {
+      ...(await this.importantQuota.quota(user)),
+      recipients: await this.countRecipients(target),
+      emailRecipients: await this.countEmailRecipients(target, BigInt(user.id)),
+    };
+  }
+
+  private async countEmailRecipients(target: { audience: Audience; gradeLevel: number | null; classId: bigint | null }, except: bigint): Promise<number> {
+    if (!(await this.email.enabled())) return 0;
+    const ids = await audienceRecipients(this.prisma, target, except);
+    if (ids.length === 0) return 0;
+    return this.prisma.user.count({
+      where: {
+        id: { in: ids },
+        emailPausedAt: null,
+        OR: [{ notifyEmailVerifiedAt: { not: null } }, { email: { not: null }, emailVerifiedAt: { not: null }, roles: { some: { role: { code: { not: 'STUDENT' } } } } }],
+        notificationPrefs: { none: { category: 'important_announcement', emailEnabled: false } },
+      },
+    });
+  }
+
+  // Bước 43 – thông báo quan trọng đúng lúc hiện ra: người đã liên kết Telegram nhận một tin Telegram (tiêu đề + trích ≤ 200 ký
+  // tự, văn bản thuần qua defang, nút xem trên cổng) và email; người chưa liên kết nhận email. Gọi lại không gửi trùng (tin
+  // Telegram kiểm theo ref, email duy nhất theo người–loại–nguồn). Hộp thông báo ẩn bản sao Telegram (ref announcement).
+  private async dispatchImportant(row: { id: bigint; title: string; content: string; audience: Audience; gradeLevel: number | null; classId: bigint | null; createdBy: bigint }) {
+    const recipients = await audienceRecipients(this.prisma, row, row.createdBy);
+    if (recipients.length === 0) return;
+    const linked = new Set(
+      (await this.prisma.user.findMany({ where: { id: { in: recipients }, telegramChatId: { not: null } }, select: { id: true } })).map((u) => u.id),
+    );
+    const already = new Set(
+      (await this.prisma.notification.findMany({ where: { refType: 'announcement', refId: row.id, userId: { in: [...linked] } }, select: { userId: true } })).map((n) => n.userId),
+    );
+    const title = defang(row.title);
+    const body = defang(excerpt(row.content));
+    const options = { category: 'important_announcement' as const, important: true, ref: { type: 'announcement', id: row.id } };
+    const telegram = [...linked].filter((id) => !already.has(id));
+    if (telegram.length) await this.notifications.notify(telegram.map((userId) => ({ userId, title, body })), 'telegram', options);
+    const others = recipients.filter((id) => !linked.has(id));
+    await this.email.queueEmails(others.map((userId) => ({ userId, title: row.title, body: row.content, ...options })));
   }
 
   // Bước 39: tìm đối tượng theo chữ người dùng gõ, chỉ trong phạm vi được gửi. Không chắc thì trả lựa chọn để hỏi lại.
@@ -290,6 +368,13 @@ export class AnnouncementsService {
       data.pinned = input.pinned;
       changed.push('pinned');
     }
+    // Bước 43: thường → quan trọng trừ một lượt (giáo viên) và gửi một lần cho người chưa nhận; quan trọng → thường không gửi gì.
+    const markImportant = input.important === true && !row.important;
+    if (input.important !== undefined && input.important !== row.important) {
+      if (markImportant) await this.importantQuota.assertCanMark(user);
+      data.important = input.important;
+      changed.push('important');
+    }
 
     let publishAt = row.publishAt;
     if (input.publishAt !== undefined) {
@@ -340,6 +425,12 @@ export class AnnouncementsService {
     });
     await this.files.purge(removedFiles);
     await this.record(user, 'announcement.update', updated, ip, { fields: changed, state });
+    if (markImportant) await this.importantQuota.consume(user);
+    // Sửa trong 24 giờ KHÔNG gửi email lần hai; chỉ gửi khi vừa chuyển sang quan trọng (đã hiện ra) hoặc vừa được gửi ngay.
+    const visibleNow = updated.publishedAt !== null && !updated.cancelledAt && updated.publishAt.getTime() <= now.getTime();
+    if (updated.important && visibleNow && (markImportant || (row.publishedAt === null && updated.publishedAt !== null))) {
+      await this.dispatchImportant(updated);
+    }
     return this.toDto(updated, user);
   }
 
@@ -408,6 +499,8 @@ export class AnnouncementsService {
       const { count } = await this.prisma.announcement.updateMany({ where: { id: row.id, publishedAt: null, cancelledAt: null }, data: { publishedAt: now } });
       if (count !== 1) continue;
       activated++;
+      // Bước 43: thông báo quan trọng hẹn giờ → email/Telegram đúng lúc hiện ra (đã huỷ hẹn thì không tới đây).
+      if (row.important) await this.dispatchImportant(row);
       await this.audit.record({
         userId: null,
         channel: 'scheduler',
@@ -490,6 +583,7 @@ export class AnnouncementsService {
       state: stateOf(a),
       editedAt: a.editedAt?.toISOString() ?? null,
       revisionCount: a._count.revisions,
+      important: a.important,
       attachments: a.attachments.map((x) => toPrivateFileDto(x.file)),
       canEdit: this.canEdit(viewer, a),
     };

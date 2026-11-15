@@ -1,4 +1,4 @@
-import { ABSENCE_SESSIONS, AUDIENCES, PLAN_MAX_STEPS_LIMIT, TASK_GROUPS, TASK_PRIORITIES, TASK_REMIND_MESSAGE_MAX, type PlanStepKind } from '@pvh/shared';
+import { ABSENCE_SESSIONS, AUDIENCES, EVENT_REMIND_MAX, EVENT_REMIND_OPTIONS, PLAN_MAX_STEPS_LIMIT, TASK_GROUPS, TASK_PRIORITIES, TASK_REMIND_MESSAGE_MAX, type PlanStepKind } from '@pvh/shared';
 import { z } from 'zod';
 import { newPostToolSchema } from '../posts/dto/create-post.dto.js';
 
@@ -27,6 +27,12 @@ export const PLAN_STEP_SCHEMAS = {
     endAt: iso('Giờ kết thúc'),
     ...audience,
     audience: audience.audience.optional().describe('Mặc định SCHOOL (hiện trên lịch công khai)'),
+    remindOffsets: z
+      .array(z.number().int().refine((v) => (EVENT_REMIND_OPTIONS as readonly number[]).includes(v), 'Mốc nhắc không hợp lệ'))
+      .max(EVENT_REMIND_MAX)
+      .optional()
+      .describe('Số phút nhắc trước giờ bắt đầu (60, 180, 1440 = 1 ngày, 2880, 10080), tối đa 2; bỏ trống = mặc định của trường; [] = không nhắc'),
+    important: z.boolean().optional().describe('Chỉ khi người dùng nói rõ là quan trọng'),
   }),
   send_announcement: z.object({
     kind: z.literal('send_announcement'),
@@ -35,6 +41,10 @@ export const PLAN_STEP_SCHEMAS = {
     ...audience,
     publishAt: iso('Giờ gửi').optional().describe('Bỏ trống = gửi ngay khi xác nhận; có giá trị = hẹn giờ gửi'),
     pinned: z.boolean().optional(),
+    important: z
+      .boolean()
+      .optional()
+      .describe('Chỉ khi người dùng nói rõ là quan trọng/khẩn: gửi thêm email (và Telegram) cho người nhận; giáo viên có giới hạn mỗi tuần'),
   }),
   create_task: z.object({
     kind: z.literal('create_task'),

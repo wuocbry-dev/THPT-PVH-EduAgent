@@ -6,9 +6,11 @@ import type { AuthUser } from '../../common/types/auth-user.js';
 import { AnnouncementsService } from './announcements.service.js';
 import {
   createAnnouncementSchema,
+  importantPreviewSchema,
   markReadSchema,
   updateAnnouncementSchema,
   type CreateAnnouncementInput,
+  type ImportantPreviewInput,
   type MarkReadInput,
   type UpdateAnnouncementInput,
 } from './dto/announcements.dto.js';
@@ -37,6 +39,12 @@ export class AnnouncementsController {
   @Get('targets')
   targets(@CurrentUser() user: AuthUser) {
     return this.announcements.targets(user);
+  }
+
+  @Post('important-preview')
+  @HttpCode(200)
+  importantPreview(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(importantPreviewSchema)) body: ImportantPreviewInput) {
+    return this.announcements.importantPreview(user, body);
   }
 
   @Get('sent')

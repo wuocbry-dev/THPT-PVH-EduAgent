@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException, HttpException, Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PLAN_MAX_STEPS_DEFAULT, PLAN_MAX_STEPS_LIMIT, PLAN_STEP_KIND_NAMES, portalSections, portalsFor, PORTAL_INFO, type AgentActionDto, type PlanStepKind } from '@pvh/shared';
+import { EVENT_REMIND_NAMES, PLAN_MAX_STEPS_DEFAULT, PLAN_MAX_STEPS_LIMIT, type EventRemindOffset, PLAN_STEP_KIND_NAMES, portalSections, portalsFor, PORTAL_INFO, type AgentActionDto, type PlanStepKind } from '@pvh/shared';
 import { z } from 'zod';
 import { assertPermission } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -171,14 +171,17 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
         const input = this.eventInput(step);
         const p = await this.events.previewCreate(user, input);
         return previewRefs(
-          `Tạo sự kiện "${oneLine(p.title, 120)}" – đối tượng: ${p.targetLabel} – từ ${vnDateTime(step.startAt)} đến ${vnDateTime(step.endAt)}${step.location ? ` – tại ${oneLine(step.location, 80)}` : ''}`,
+          `Tạo sự kiện "${oneLine(p.title, 120)}" – đối tượng: ${p.targetLabel} – từ ${vnDateTime(step.startAt)} đến ${vnDateTime(step.endAt)}${step.location ? ` – tại ${oneLine(step.location, 80)}` : ''}` +
+            // Bước 43: mốc nhắc và "quan trọng" phải hiện trong câu xác nhận.
+            ` – ${p.remindOffsets.length ? `nhắc ${p.remindOffsets.map((m) => (EVENT_REMIND_NAMES[m as EventRemindOffset] ?? `trước ${m} phút`).toLowerCase()).join(', ')}` : 'không nhắc'}` +
+            (p.important ? ' – đánh dấu quan trọng' : ''),
         );
       }
       case 'send_announcement': {
         const p = await this.announcements.previewCreate(user, this.announcementInput(step));
         const when = p.publishAt ? `hẹn gửi lúc ${vnDateTime(p.publishAt)}` : 'gửi ngay khi bạn bấm Thực hiện';
         return previewRefs(
-          `Gửi thông báo "${oneLine(p.title, 120)}" tới ${p.targetLabel} (${p.recipients} người nhận) – ${when}\n   Nội dung: ${oneLine(step.content, 200)}`,
+          `Gửi thông báo "${oneLine(p.title, 120)}" tới ${p.targetLabel} (${p.recipients} người nhận) – ${when}${p.important ? ` – đánh dấu quan trọng, gửi email cho ${p.emailRecipients} người` : ''}\n   Nội dung: ${oneLine(step.content, 200)}`,
         );
       }
       case 'create_task': {

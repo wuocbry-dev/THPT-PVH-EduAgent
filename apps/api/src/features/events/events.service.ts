@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { audienceLabel, type AudienceTargetsDto, type EventDto } from '@pvh/shared';
+import { audienceLabel, EVENT_RESCHEDULE_DEBOUNCE_MIN, type AudienceTargetsDto, type EventDto } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
@@ -13,6 +13,9 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RevalidateService } from '../../infrastructure/revalidate/revalidate.service.js';
 import { audienceTargets, resolveTarget, viewerScope, visibleWhere } from '../announcements/audience.js';
 import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
+import { upcomingOffsets } from '../email-notify/event-reminders.service.js';
+import { ImportantQuotaService } from '../notifications/important-quota.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import type {
   CreateEventInput,
   ListEventsQuery,
@@ -31,7 +34,18 @@ export class EventsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly revalidate: RevalidateService,
+    private readonly important: ImportantQuotaService,
+    private readonly settings: SettingsService,
   ) {}
+
+  // Bước 43: mốc nhắc mặc định của trường (`notify.event_default_offsets`, vd. "1440").
+  private async defaultOffsets(): Promise<number[]> {
+    const raw = await this.settings.effective('notify.event_default_offsets');
+    return raw
+      .split(',')
+      .map((x) => Number(x.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+  }
 
   async list(query: ListEventsQuery): Promise<EventDto[]> {
     return this.find(query, { audience: 'SCHOOL' });
@@ -71,12 +85,22 @@ export class EventsService {
   }
 
   // Bước 39: kiểm một sự kiện sẽ tạo (bước trong kế hoạch của Trợ lý AI) mà không ghi gì: quyền và đối tượng.
-  async previewCreate(user: AuthUser, input: CreateEventInput): Promise<{ title: string; targetLabel: string }> {
+  async previewCreate(
+    user: AuthUser,
+    input: CreateEventInput,
+    now = new Date(),
+  ): Promise<{ title: string; targetLabel: string; remindOffsets: number[]; important: boolean }> {
     assertPermission(user, 'post:approve');
     const t = resolveTarget({ ...input, audience: input.audience ?? 'SCHOOL' }, await audienceTargets(this.prisma, user, true));
     const title = stripHtml(input.title).trim();
     if (!title) throw new BadRequestException('Chưa nhập tên sự kiện');
-    return { title, targetLabel: audienceLabel(t.audience, t.gradeLevel, t.className) };
+    if (input.important) await this.important.assertCanMark(user);
+    return {
+      title,
+      targetLabel: audienceLabel(t.audience, t.gradeLevel, t.className),
+      remindOffsets: upcomingOffsets(input.remindOffsets ?? (await this.defaultOffsets()), input.startAt, now),
+      important: !!input.important,
+    };
   }
 
   // `channel` (bước 39): kế hoạch của Trợ lý AI xác nhận trên Telegram ghi audit kênh telegram.
@@ -87,6 +111,8 @@ export class EventsService {
     channel: AuditChannel = 'web',
   ): Promise<EventDto> {
     assertPermission(user, 'post:approve');
+    const target = await this.target(user, input);
+    if (input.important) await this.important.assertCanMark(user);
     const event = await this.prisma.event.create({
       data: {
         title: stripHtml(input.title),
@@ -94,11 +120,15 @@ export class EventsService {
         startAt: input.startAt,
         endAt: input.endAt,
         createdBy: BigInt(user.id),
-        ...(await this.target(user, input)),
+        ...target,
+        // Mốc đã qua lúc tạo bị bỏ (không gửi bù).
+        remindOffsets: upcomingOffsets(input.remindOffsets ?? (await this.defaultOffsets()), input.startAt, new Date()),
+        important: !!input.important,
       },
       include: WITH_CLASS,
     });
-    await this.record(user, 'create', event, ip, { title: event.title }, channel);
+    if (event.important) await this.important.consume(user);
+    await this.record(user, 'create', event, ip, { title: event.title, important: event.important || undefined, remind: event.remindOffsets }, channel);
     return toEventDto(event);
   }
 
@@ -117,9 +147,21 @@ export class EventsService {
         'Thời điểm kết thúc phải sau thời điểm bắt đầu',
       );
     }
+    const markImportant = input.important === true && !existing.important;
+    if (markImportant) await this.important.assertCanMark(user);
+    const now = new Date();
+    // Đổi giờ sau khi đã nhắc: ghi giờ cũ (giữ giờ của lần đổi đầu) + hạn gộp 10 phút → một thư "Sự kiện đổi giờ".
+    const moved = startAt.getTime() !== existing.startAt.getTime();
+    const reminded = moved ? await this.prisma.eventReminder.count({ where: { eventId: existing.id } }) : 0;
+    const offsets = input.remindOffsets !== undefined || moved ? upcomingOffsets(input.remindOffsets ?? existing.remindOffsets, startAt, now) : undefined;
     const event = await this.prisma.event.update({
       where: { id: existing.id },
       data: {
+        remindOffsets: offsets,
+        important: input.important === undefined ? undefined : input.important,
+        ...(reminded > 0
+          ? { rescheduledFrom: existing.rescheduledFrom ?? existing.startAt, rescheduleNoticeAt: new Date(now.getTime() + EVENT_RESCHEDULE_DEBOUNCE_MIN * 60_000) }
+          : {}),
         title: input.title === undefined ? undefined : stripHtml(input.title),
         location:
           input.location === undefined
@@ -133,6 +175,7 @@ export class EventsService {
       },
       include: WITH_CLASS,
     });
+    if (markImportant) await this.important.consume(user);
     await this.record(user, 'update', event, ip, { fields: Object.keys(input) });
     return toEventDto(event);
   }
@@ -141,6 +184,11 @@ export class EventsService {
     assertPermission(user, 'post:approve');
     const existing = await this.findOrThrow(id);
     await this.prisma.event.delete({ where: { id: existing.id } });
+    // Bước 43: email nhắc còn chờ của sự kiện đã xoá thì thôi gửi.
+    await this.prisma.emailDelivery.updateMany({
+      where: { refType: 'event', refId: existing.id, status: 'QUEUED' },
+      data: { status: 'SKIPPED', error: 'Sự kiện đã bị xoá' },
+    });
     await this.record(user, 'delete', existing, ip, { title: existing.title });
   }
 
@@ -186,5 +234,7 @@ function toEventDto(event: EventRow): EventDto {
     gradeLevel: event.gradeLevel,
     classId: event.classId?.toString() ?? null,
     className: event.class?.name ?? null,
+    remindOffsets: event.remindOffsets,
+    important: event.important,
   };
 }
