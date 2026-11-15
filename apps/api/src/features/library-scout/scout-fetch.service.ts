@@ -1,0 +1,88 @@
+import { createHash } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../../config/env.validation.js';
+import type { LibraryAllowedSource } from '../../generated/prisma/client.js';
+import { detectPrivateType, type PrivateFileType } from '../../infrastructure/storage/private-types.js';
+import { LibrarySourcesService } from './library-sources.service.js';
+import { FILE_MAX_BYTES, HTML_MAX_BYTES, safeFetch, SafeFetchError } from './safe-fetch.js';
+import { htmlToText, looksLikeFile } from './scout-rules.js';
+import { sourceFor } from './source-rules.js';
+
+// Giới hạn chữ trang nguồn đưa cho scout (khối DU_LIEU_TRANG_NGUON) và số liên kết.
+export const PAGE_TEXT_MAX = 20_000;
+const PAGE_LINKS_MAX = 80;
+
+export interface SourcePage {
+  url: string;
+  source: LibraryAllowedSource;
+  title: string;
+  // Toàn bộ chữ (để code kiểm trích dẫn); scout chỉ nhận PAGE_TEXT_MAX ký tự đầu.
+  text: string;
+  links: { url: string; text: string; file: boolean }[];
+}
+
+export interface SourceFile {
+  url: string;
+  source: LibraryAllowedSource;
+  type: PrivateFileType;
+  body: Buffer;
+  sha256: string;
+}
+
+export const sha256 = (body: Buffer) => createHash('sha256').update(body).digest('hex');
+
+// Bước 44 – mọi lần tải từ Internet của trợ lý tìm tài liệu và job theo dõi đi qua đây (safeFetch: danh sách nguồn + chống
+// SSRF). Kết quả là DỮ LIỆU của trang ngoài; nơi đưa cho Claude phải gói trong khối đánh dấu.
+@Injectable()
+export class ScoutFetchService {
+  private readonly testLoopback: boolean;
+
+  constructor(
+    private readonly sources: LibrarySourcesService,
+    config: ConfigService<Env, true>,
+  ) {
+    this.testLoopback = config.get('LIBRARY_FETCH_TEST_LOOPBACK', { infer: true });
+  }
+
+  // URL thuộc nguồn đang bật chưa (không tải gì).
+  async check(url: string) {
+    return sourceFor(url, await this.sources.all(), { testLoopback: this.testLoopback });
+  }
+
+  async page(url: string): Promise<SourcePage> {
+    const all = await this.sources.all();
+    const res = await safeFetch(url, { sources: all, maxBytes: HTML_MAX_BYTES, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', testLoopback: this.testLoopback });
+    if (res.status !== 200) throw new SafeFetchError('network', `trang trả mã ${res.status}`);
+    if (!/^(text\/html|application\/xhtml\+xml|text\/plain)$/.test(res.contentType)) {
+      throw new SafeFetchError('network', 'đây không phải trang HTML (có thể là tệp – dùng propose_candidate với fileUrl)');
+    }
+    const html = new TextDecoder('utf-8').decode(res.body);
+    const parsed = res.contentType === 'text/plain' ? { title: '', text: html, links: [] } : htmlToText(html, res.url);
+    const links = parsed.links
+      .filter((l) => sourceFor(l.url, all, { testLoopback: this.testLoopback }).ok)
+      .slice(0, PAGE_LINKS_MAX)
+      .map((l) => ({ ...l, file: looksLikeFile(l.url) }));
+    return { url: res.url, source: res.source, title: parsed.title, text: parsed.text, links };
+  }
+
+  // Tệp tài liệu: nhận dạng loại thật bằng magic bytes (PDF, MP3, MP4/WebM), băm SHA-256.
+  async file(url: string): Promise<SourceFile> {
+    const res = await safeFetch(url, { sources: await this.sources.all(), maxBytes: FILE_MAX_BYTES, testLoopback: this.testLoopback });
+    if (res.status !== 200) throw new SafeFetchError('network', `tệp trả mã ${res.status}`);
+    const type = detectPrivateType(res.body);
+    if (!type) throw new SafeFetchError('network', 'tệp không phải PDF, MP3, MP4 hoặc WebM');
+    return { url: res.url, source: res.source, type, body: res.body, sha256: sha256(res.body) };
+  }
+
+  // Theo dõi sau khi đăng: mã trạng thái và băm nội dung (lỗi mạng → 'error', không kết luận).
+  async probe(url: string): Promise<{ status: number | 'error'; sha256: string | null }> {
+    try {
+      const res = await safeFetch(url, { sources: await this.sources.all(), maxBytes: FILE_MAX_BYTES, testLoopback: this.testLoopback });
+      return { status: res.status, sha256: res.status === 200 ? sha256(res.body) : null };
+    } catch (err) {
+      // Nguồn bị gỡ khỏi danh sách/tắt không phải link chết: không kết luận.
+      return { status: err instanceof SafeFetchError && err.code === 'too_large' ? 200 : 'error', sha256: null };
+    }
+  }
+}

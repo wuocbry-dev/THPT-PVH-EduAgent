@@ -52,6 +52,9 @@ export default defineConfig({
       BACKUP_ENABLED: 'false',
       // Email chỉ giữ trong bộ nhớ (MailService.sent), không bao giờ gọi SMTP thật hay ghi ra thư mục.
       MAIL_DRIVER: 'memory',
+      // Bước 44: trợ lý tìm tài liệu chỉ tải từ máy chủ giả ở 127.0.0.1 (không bao giờ ra Internet), không tìm kiếm web.
+      LIBRARY_FETCH_TEST_LOOPBACK: 'true',
+      LIBRARY_SCOUT_WEB_SEARCH: 'false',
       BACKUP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
     },
     globalSetup: ['./test/global-setup.ts'],

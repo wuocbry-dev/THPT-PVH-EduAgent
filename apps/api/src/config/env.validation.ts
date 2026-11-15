@@ -160,6 +160,13 @@ const envSchema = z
   MAIL_PER_MINUTE: z.coerce.number().int().min(1).max(600).default(30),
   MAIL_DAILY_MAX: z.coerce.number().int().min(1).max(100_000).default(2000),
   MAIL_OUTBOX_DIR: z.string().trim().min(1).default('mail-outbox'),
+  // Bước 44: trợ lý tìm tài liệu cho Thư viện số. Trần CỨNG số đề xuất mỗi ngày (khoá library.scout_daily_max chỉ đặt thấp
+  // hơn); true = cho phép tool tìm kiếm web phía máy chủ (WebSearch, cần key/gateway hỗ trợ), false = chỉ đọc trang danh mục
+  // của các nguồn. Lịch chạy hằng ngày/tuần theo AGENT_PROACTIVE_ENABLED.
+  LIBRARY_SCOUT_MAX_PER_DAY: z.coerce.number().int().min(1).max(10).default(10),
+  LIBRARY_SCOUT_WEB_SEARCH: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
+  // CHỈ e2e: cho tải trang từ máy chủ giả ở 127.0.0.1 (http, cổng bất kỳ). Production từ chối khởi động nếu bật.
+  LIBRARY_FETCH_TEST_LOOPBACK: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
   })
   .superRefine((env, ctx) => {
     if (env.PRIVATE_UPLOAD_DIR === env.UPLOAD_DIR) {
@@ -216,5 +223,6 @@ export function productionProblems(env: Env): string[] {
     problems.push('R2_PRIVATE_BUCKET cần có: tài liệu thư viện số phải nằm trong bucket R2 riêng tư');
   }
   if (!env.REDIS_URL) problems.push('REDIS_URL cần có: giới hạn tần suất, OTP Telegram và bộ lập lịch dùng Redis');
+  if (env.LIBRARY_FETCH_TEST_LOOPBACK) problems.push('LIBRARY_FETCH_TEST_LOOPBACK phải là false (chỉ dùng cho e2e, cho tải trang từ máy nội bộ)');
   return problems;
 }
