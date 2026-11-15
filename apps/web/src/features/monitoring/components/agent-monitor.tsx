@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  AGENT_FEEDBACK_REASON_NAMES,
   AGENT_RUN_SOURCE_NAMES,
   AGENT_SWITCH_KEYS,
   AGENT_USER_GROUP_NAMES,
   ALERT_KIND_NAMES,
   ROLE_NAMES,
   SETTING_META,
+  type AgentFeedbackReason,
   type AgentRunSource,
   type AgentStatsDto,
   type AgentSwitchKey,
@@ -174,6 +176,43 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
           Học sinh (Hỏi bài) và khách trên website (Hỏi nhà trường) có công tắc, hạn mức và trần chi phí riêng, tách khỏi nhân sự. Bị chặn = lượt từ
           chối trước khi gọi Claude (đang tắt, hết lượt, chạm trần, học sinh đang làm trắc nghiệm dở). Không lưu nội dung câu hỏi.
         </p>
+      </section>
+
+      <section aria-labelledby="ai-danh-gia" className="space-y-2">
+        <h2 id="ai-danh-gia" className="text-lg font-semibold">
+          Đánh giá 👍/👎 ({data.feedback.days} ngày)
+        </h2>
+        {data.feedback.bySource.length === 0 ? (
+          <EmptyState>Chưa có đánh giá nào.</EmptyState>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            <SimpleTable
+              caption="Tỉ lệ hài lòng theo nguồn"
+              head={["Nguồn", "👍", "👎", "Hài lòng"]}
+              rows={data.feedback.bySource.map((r) => [AGENT_RUN_SOURCE_NAMES[r.source as AgentRunSource] ?? r.source, r.up, r.down, rate(r.up, r.down)])}
+            />
+            <SimpleTable
+              caption="Theo tool đã dùng trong lượt"
+              head={["Tool", "👍", "👎", "Hài lòng"]}
+              rows={data.feedback.byTool.map((r) => [r.tool, r.up, r.down, rate(r.up, r.down)])}
+            />
+            <SimpleTable
+              caption="Lý do 👎 nhiều nhất"
+              head={["Lý do", "Số lượt"]}
+              rows={data.feedback.reasons.map((r) => [AGENT_FEEDBACK_REASON_NAMES[r.reason as AgentFeedbackReason] ?? r.reason, r.count])}
+            />
+            <SimpleTable
+              caption="Lượt 👎 gần đây (để viết thêm ca cho bộ đánh giá agent)"
+              head={["Lúc", "Lý do", "Tool"]}
+              rows={data.feedback.recentDown.map((r) => [
+                formatDateTime(r.at),
+                r.reason ? (AGENT_FEEDBACK_REASON_NAMES[r.reason as AgentFeedbackReason] ?? r.reason) : "–",
+                r.tools.length ? r.tools.join(", ") : "(không)",
+              ])}
+            />
+          </div>
+        )}
+        <p className="text-xs text-muted">Chỉ số lượng, tên tool và lý do; câu hỏi và câu trả lời không bao giờ được lưu.</p>
       </section>
 
       <section aria-labelledby="ai-nguon" className="space-y-2">
@@ -357,28 +396,34 @@ function Meter({ label, used, limit, text }: { label: string; used: number; limi
   );
 }
 
-function SimpleTable({ caption, head, rows }: { caption: string; head: [string, string]; rows: (string | number)[][] }) {
+function SimpleTable({ caption, head, rows }: { caption: string; head: string[]; rows: (string | number)[][] }) {
   return (
     <Table maxHeight="none" label={caption}>
       <caption className="px-3 pt-2 text-left text-sm font-medium">{caption}</caption>
       <thead>
         <tr className="border-b border-border text-muted">
-          <th className={th}>{head[0]}</th>
-          <th className={`${th} text-right`}>{head[1]}</th>
+          {head.map((h, i) => (
+            <th key={h} className={i === 0 ? th : `${th} text-right`}>
+              {h}
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody>
         {rows.length === 0 ? (
           <tr>
-            <td colSpan={2} className="py-1 text-muted">
+            <td colSpan={head.length} className="py-1 text-muted">
               Chưa có số liệu.
             </td>
           </tr>
         ) : (
-          rows.map(([k, v]) => (
-            <tr key={String(k)} className="border-b border-border">
-              <td className="py-1 pr-3">{k}</td>
-              <td className="py-1 pr-3 text-right">{typeof v === "number" ? v.toLocaleString("vi-VN") : v}</td>
+          rows.map((row, r) => (
+            <tr key={r} className="border-b border-border">
+              {row.map((v, i) => (
+                <td key={i} className={i === 0 ? "py-1 pr-3" : "py-1 pr-3 text-right"}>
+                  {typeof v === "number" ? v.toLocaleString("vi-VN") : v}
+                </td>
+              ))}
             </tr>
           ))
         )}
@@ -386,3 +431,5 @@ function SimpleTable({ caption, head, rows }: { caption: string; head: [string, 
     </Table>
   );
 }
+
+const rate = (up: number, down: number) => (up + down ? `${Math.round((up / (up + down)) * 100)}%` : "–");

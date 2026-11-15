@@ -1,5 +1,6 @@
 import { apiBase } from "@/shared/config/env";
 import { PASSWORD_CHANGE_REQUIRED } from "@pvh/shared";
+import { clearChatStorage } from "./chat-storage";
 
 export class ApiError extends Error {
   constructor(
@@ -53,6 +54,8 @@ export function isSessionExpired(): boolean {
 function expireSession(): void {
   if (sessionExpired) return;
   sessionExpired = true;
+  // Bước 42: phiên hết thì xoá lịch sử chatbot của tab này (máy tính dùng chung ở trường).
+  clearChatStorage();
   const { pathname, search } = window.location;
   if (!PORTAL_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return;
   const url = new URL(LOGIN_PATH, window.location.origin);
@@ -64,6 +67,29 @@ function expireSession(): void {
 // Gọi API từ trình duyệt. Access token hết hạn (401) thì refresh một lần rồi thử lại. Refresh bị từ chối (401) nghĩa là
 // phiên đã hết: dừng mọi request và đưa về trang đăng nhập. Lỗi mạng/máy chủ khi refresh thì chỉ báo lỗi, không đăng xuất.
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
+  try {
+    return await parseResponse<T>(res);
+  } catch (err) {
+    if (typeof window !== "undefined" && err instanceof ApiError && err.status === 403 && err.code === PASSWORD_CHANGE_REQUIRED) toPasswordChange();
+    throw err;
+  }
+}
+
+// Bước 42: gọi API trả luồng (SSE) – cùng xử lý 401/hết phiên/buộc đổi mật khẩu như api(); lỗi (403, 423, 429…) ném ApiError
+// trước khi đọc luồng, thành công thì trả Response để người gọi đọc `body` từng phần.
+export async function apiStream(path: string, init?: RequestInit): Promise<Response> {
+  const res = await send(path, init);
+  if (res.ok) return res;
+  try {
+    return await parseResponse<Response>(res);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 403 && err.code === PASSWORD_CHANGE_REQUIRED) toPasswordChange();
+    throw err;
+  }
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const browser = typeof window !== "undefined";
   const entry = isAuthEntry(path);
   if (browser && sessionExpired && !entry) throw new ApiError(401, EXPIRED_MESSAGE);
@@ -82,12 +108,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
   if (browser && entry && res.ok && (path.startsWith("/auth/login") || path.startsWith("/auth/activate"))) sessionExpired = false;
-  try {
-    return await parseResponse<T>(res);
-  } catch (err) {
-    if (browser && err instanceof ApiError && err.status === 403 && err.code === PASSWORD_CHANGE_REQUIRED) toPasswordChange();
-    throw err;
-  }
+  return res;
 }
 
 // Bước 36: quản trị vừa đặt mật khẩu hộ → API trả 403 PASSWORD_CHANGE_REQUIRED; đang ở trong cổng thì chuyển tới trang đổi

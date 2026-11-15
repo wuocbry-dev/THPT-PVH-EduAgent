@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistantPageMark } from "@/shared/lib/assistant-page";
 import { TEACHING_SAMPLE_NOTE } from "@pvh/shared";
 import { useMemo, useState } from "react";
 import { useData } from "@/shared/lib/use-data";
@@ -73,6 +74,7 @@ export function TeachingManager({ readOnly = false }: { readOnly?: boolean }) {
 
   return (
     <div className="space-y-4">
+      <AssistantPageMark page={{ kind: "teaching" }} />
       <p className="max-w-3xl rounded-xl border border-warning/40 bg-warning-soft p-3 text-sm">
         <strong>Số liệu mẫu.</strong> {TEACHING_SAMPLE_NOTE}
         {readOnly && " Bạn chỉ có quyền xem; phân công là việc của Ban giám hiệu."}

@@ -2,6 +2,7 @@
 
 import { LogOut } from "lucide-react";
 import { useState } from "react";
+import { clearChatStorage } from "@/shared/lib/chat-storage";
 import { Button, Dialog } from "@/shared/ui";
 import { logout } from "../api/auth-api";
 import { LOGGED_OUT_PATH } from "../config";
@@ -18,6 +19,8 @@ export function LogoutButton() {
     // Tải lại toàn trang (không dùng router): với cacheComponents, Next giữ các trang đã mở ở dạng ẩn (<Activity>) kèm
     // trạng thái, nên sau đăng xuất dữ liệu và hộp thoại của người vừa thoát vẫn còn trong trình duyệt. Điều hướng cứng
     // xoá sạch mọi trạng thái phía client.
+    // Bước 42: lịch sử chatbot chỉ ở trình duyệt – xoá hết trước khi rời (máy tính dùng chung ở trường).
+    clearChatStorage();
     window.location.replace(LOGGED_OUT_PATH);
   }
 

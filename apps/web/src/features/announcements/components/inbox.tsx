@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistantPageMark } from "@/shared/lib/assistant-page";
 import type { InboxItemDto } from "@pvh/shared";
 import Link from "next/link";
 import { useState } from "react";
@@ -40,6 +41,7 @@ function InboxEntry({ item, onOpen }: { item: InboxItemDto; onOpen: (item: Inbox
           {item.attachments.length > 0 && ` · ${item.attachments.length} tệp/ảnh`}
         </span>
       </button>
+      {open && item.kind === "ANNOUNCEMENT" && <AssistantPageMark page={{ kind: "announcement", id: item.id, title: item.title }} />}
       {open &&
         (item.kind === "ANNOUNCEMENT" ? (
           // Nội dung đã được máy chủ làm sạch (sanitizeContent) trước khi lưu.

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { getAssistantViewer } from "@/features/assistant";
 import { getLibraryItem, getPublicLibraryItem, LibraryItemView } from "@/features/library";
+import { AssistantPageMark } from "@/shared/lib/assistant-page";
 import { Loading } from "@/features/site";
 import { mediaSrc } from "@/shared/lib/media-url";
 
@@ -39,5 +41,12 @@ async function ItemBySlug({ params }: Pick<PageProps<"/thu-vien/tai-lieu/[slug]"
       </p>
     );
   }
-  return <LibraryItemView item={item} />;
+  // Bước 42: người đã đăng nhập (học sinh, nhân sự) mở tài liệu → bong bóng dùng chế độ của họ, biết đang xem tài liệu này.
+  const viewer = await getAssistantViewer();
+  return (
+    <>
+      {viewer && <AssistantPageMark page={{ kind: "library_item", id: item.id, title: item.title }} viewer={viewer} />}
+      <LibraryItemView item={item} />
+    </>
+  );
 }

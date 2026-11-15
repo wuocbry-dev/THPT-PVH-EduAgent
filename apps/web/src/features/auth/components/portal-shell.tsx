@@ -1,7 +1,9 @@
 import { PORTAL_INFO, type Portal } from "@pvh/shared";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { PortalAssistant } from "@/features/assistant";
 import { LogoPlaceholder } from "@/features/site";
+import { AssistantPageProvider } from "@/shared/lib/assistant-page";
 import { Skeleton } from "@/shared/ui";
 import { PortalDot } from "./portal-dot";
 import { PortalFrame } from "./portal-frame";
@@ -17,6 +19,8 @@ export function PortalShell({ portal, children }: { portal: Portal; children: Re
   const info = PORTAL_INFO[portal];
 
   return (
+    // Bước 42: ngữ cảnh trang dùng chung giữa trang đang xem và bong bóng chat.
+    <AssistantPageProvider>
     <PortalFrame
       portal={portal}
       avatar={
@@ -67,6 +71,10 @@ export function PortalShell({ portal, children }: { portal: Portal; children: Re
         <PasswordChangeGuard portal={portal} />
       </Suspense>
       {children}
+      <Suspense fallback={null}>
+        <PortalAssistant portal={portal} />
+      </Suspense>
     </PortalFrame>
+    </AssistantPageProvider>
   );
 }

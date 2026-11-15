@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistantPageMark } from "@/shared/lib/assistant-page";
 import type { CreatePostRequest, PostAttachmentDto, PostDto } from "@pvh/shared";
 import { Eye } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -56,7 +57,13 @@ export function PostEditor({ postId }: { postId?: string }) {
     );
   }
   // key: nạp lại form khi bài đổi (vd. sau khi lưu hoặc chuyển trạng thái).
-  return <PostForm key={post ? `${post.id}-${post.status}` : "new"} post={post} onPost={setPost} />;
+  // Bước 42: chatbot biết đang xem bài này ("tóm tắt bài này").
+  return (
+    <>
+      {post && <AssistantPageMark page={{ kind: "post", id: post.id, title: post.title }} />}
+      <PostForm key={post ? `${post.id}-${post.status}` : "new"} post={post} onPost={setPost} />
+    </>
+  );
 }
 
 function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostDto) => void }) {

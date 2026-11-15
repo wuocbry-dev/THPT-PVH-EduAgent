@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistantPageMark } from "@/shared/lib/assistant-page";
 import {
   ABSENCE_SESSION_NAMES,
   ABSENCE_SESSIONS,
@@ -58,6 +59,7 @@ export function SubstitutionsPage() {
   if (!today) return <Skeleton variant="table" />;
   return (
     <div className="space-y-10">
+      <AssistantPageMark page={{ kind: "timetable", title: "Dạy thay" }} />
       <ArrangeSection today={today} onSaved={() => setReload((n) => n + 1)} />
       <ListSection key={`list-${reload}`} today={today} />
       <StatsSection key={`stats-${reload}`} today={today} />

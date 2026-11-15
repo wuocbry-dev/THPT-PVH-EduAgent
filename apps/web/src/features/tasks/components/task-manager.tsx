@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistantPageMark } from "@/shared/lib/assistant-page";
 import {
   SETTABLE_TASK_STATUSES,
   TASK_PRIORITY_NAMES,
@@ -40,6 +41,8 @@ export function TaskManager() {
   const [groups, setGroups] = useState<TaskAssigneeGroupsDto | null>(null);
   // Mở chi tiết theo id: luôn lấy bản mới nhất trong danh sách (sau khi đổi trạng thái, nộp kết quả…).
   const [detailId, setDetailId] = useState<string | null>(null);
+  // Bước 42: việc vừa xem giữ làm ngữ cảnh của chatbot sau khi đóng hộp chi tiết (hộp là modal, bong bóng không bấm được khi mở).
+  const [focusTask, setFocusTask] = useState<{ id: string; title: string } | null>(null);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [tasks, setTasks] = useState<TaskDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +123,8 @@ export function TaskManager() {
   }
 
   return (
+    <>
+    <AssistantPageMark page={focusTask ? { kind: "task", ...focusTask } : null} />
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-end gap-2">
@@ -249,7 +254,10 @@ export function TaskManager() {
                   </td>
                   <td className="py-2">
                     <div className="flex gap-3">
-                      <Button size="sm" variant="ghost" onClick={() => setDetailId(task.id)}>
+                      <Button size="sm" variant="ghost" onClick={() => {
+                          setDetailId(task.id);
+                          setFocusTask({ id: task.id, title: task.title });
+                        }}>
                         Chi tiết
                       </Button>
                       {canAssign && (
@@ -291,5 +299,6 @@ export function TaskManager() {
         />
       )}
     </div>
+    </>
   );
 }

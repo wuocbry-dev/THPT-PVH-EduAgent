@@ -1,9 +1,10 @@
 import { Suspense } from "react";
 import { PUBLIC_CONTAINER, PublicAskSlot, SiteFooter, SiteHeader } from "@/features/site";
+import { AssistantPageProvider } from "@/shared/lib/assistant-page";
 
 export default function PublicLayout({ children }: LayoutProps<"/">) {
   return (
-    <>
+    <AssistantPageProvider>
       <a
         href="#noi-dung"
         className="sr-only z-50 rounded-xl bg-surface p-3 text-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:ring-2 focus:ring-accent"
@@ -20,6 +21,6 @@ export default function PublicLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={null}>
         <PublicAskSlot />
       </Suspense>
-    </>
+    </AssistantPageProvider>
   );
 }

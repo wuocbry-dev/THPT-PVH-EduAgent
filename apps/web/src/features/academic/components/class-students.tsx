@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistantPageMark } from "@/shared/lib/assistant-page";
 import {
   ENROLLMENT_STATUS_NAMES,
   GENDER_NAMES,
@@ -98,6 +99,7 @@ export function ClassStudents({ classId, classes, onChanged }: { classId: string
   const list = students.data ?? [];
   return (
     <div className="space-y-3 rounded-xl border border-border p-3 text-sm">
+      <AssistantPageMark page={classId ? { kind: "class", id: classId, title: current?.name } : null} />
       <Tabs label="Lọc học sinh theo trạng thái" items={FILTER_TABS} value={filter} onChange={setFilter} />
       <DataState
         loading={!students.data}

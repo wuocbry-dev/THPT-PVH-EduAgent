@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistantPageMark } from "@/shared/lib/assistant-page";
 import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
 import { getFrame, listClasses, listRooms, listSemesters, listTeachers, listVersions } from "../api/timetable-api";
@@ -46,6 +47,7 @@ export function TimetableManager({ readOnly = false }: { readOnly?: boolean }) {
 
   return (
     <div className="space-y-4">
+      <AssistantPageMark page={{ kind: "timetable" }} />
       <div className="flex flex-wrap items-center gap-3 print:hidden">
         <label className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm font-medium sm:w-auto">
           <span className="shrink-0">Phiên bản đang xem</span>
