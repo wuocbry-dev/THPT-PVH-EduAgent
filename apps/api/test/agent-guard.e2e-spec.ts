@@ -228,6 +228,7 @@ describe('Giám sát AI Agent (bước 27, e2e)', () => {
         // Bước 41: Trợ lý học tập của học sinh và ô "Hỏi nhà trường".
         'agent.students_enabled': expect.any(Boolean),
         'agent.public_enabled': expect.any(Boolean),
+        'library.scout_enabled': expect.any(Boolean),
       });
       expect(stats.today.limits).toEqual({ perUser: 100, total: 1000, costUsd: 5, hourlyAlert: 40 });
       expect(stats.byRole.some((r) => r.role === 'TEACHER')).toBe(true);

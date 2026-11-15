@@ -513,7 +513,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
 
   it('Giám sát AI tách số liệu theo nhóm nhân sự / học sinh / khách, có lượt bị chặn và trần chi phí riêng', async () => {
     const stats = (await admin.get('/monitoring/agent?days=1').expect(200)).body as AgentStatsDto;
-    expect(stats.groups.map((g) => g.group)).toEqual(['staff', 'student', 'public']);
+    expect(stats.groups.map((g) => g.group)).toEqual(['staff', 'student', 'public', 'library']);
     const studentGroup = stats.groups.find((g) => g.group === 'student')!;
     const publicGroup = stats.groups.find((g) => g.group === 'public')!;
     expect(studentGroup.blocked).toBeGreaterThan(0);

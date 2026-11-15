@@ -349,6 +349,21 @@ export const ROUTES: Record<string, Access> = {
   'PATCH /library/categories/:id': ['library:manage'],
   'DELETE /library/categories/:id': ['library:manage'],
   'GET /library/stats': ['library:manage'],
+  // Bước 44: báo tài liệu có vấn đề (ai đọc được thì báo được), dựng bìa từ trang đầu PDF, trợ lý tìm tài liệu.
+  'POST /library/items/:id/report': 'self', // canRead trước, mỗi người một lần, giới hạn library-report
+  'GET /library/items/:id/reports': ['library:manage'],
+  'POST /library/items/:id/cover-from-pdf': ['library:submit'], // của mình khi nháp/bị từ chối; library:manage mọi lúc
+  'GET /library/sources': ['library:manage'],
+  'POST /library/sources': ['library:manage'],
+  'PATCH /library/sources/:id': ['library:manage'],
+  'DELETE /library/sources/:id': ['library:manage'],
+  'GET /library/candidates': ['library:manage'],
+  'GET /library/candidates/:id': ['library:manage'],
+  'POST /library/candidates/:id/preview': ['library:manage'], // URL ký sẵn 5 phút (tệp, bìa dự kiến, đáp án)
+  'POST /library/candidates/:id/approve': ['library:manage'], // danh sách kiểm bắt buộc; PENDING → APPROVED có điều kiện
+  'POST /library/candidates/:id/reject': ['library:manage'], // lý do bắt buộc
+  'POST /library/scout/run': ['setting:manage'], // chạy ngay một lượt (vẫn qua công tắc, trần chi phí, trần đề xuất)
+  'GET /library/candidate-files/:id': 'public', // chỉ driver local; token HMAC `get` 5 phút, cấp sau khi kiểm library:manage
 
   // Trắc nghiệm ôn tập (bước 22): không tính vào điểm. Học sinh làm bài đúng đối tượng; đề không có đáp án đúng.
   'GET /quizzes/available': 'student', // chỉ học sinh; quiz đang mở đúng đối tượng + các lần làm của chính mình

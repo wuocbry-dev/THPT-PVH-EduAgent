@@ -307,13 +307,13 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
         .filter(
           (f) =>
             f.endsWith('.agent-tools.ts') ||
-            /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources|study|public-assistant|page-context|email-notify)[\\/]/.test(f) ||
+            /^(agent|agent-actions|agent-plans|documents|telegram|monitoring|proactive|routines|brief-sources|study|public-assistant|page-context|email-notify|library-scout)[\\/]/.test(f) ||
             // Bước 43: email thông báo (email-notify, hàng đợi email trong notifications) cũng không đụng điểm/tổng kết.
             /^notifications[\\/](email-dispatch|audience-recipients|important-quota)/.test(f) ||
             /^quizzes[\\/]quiz-draft|^library[\\/]library-(index|chunks)/.test(f),
         );
       expect(files.some((f) => f.startsWith('monitoring'))).toBe(true);
-      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents', 'study', 'public-assistant', 'page-context', 'email-notify']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
+      for (const dir of ['proactive', 'routines', 'brief-sources', 'agent-plans', 'documents', 'study', 'public-assistant', 'page-context', 'email-notify', 'library-scout']) expect(files.some((f) => f.startsWith(dir)), dir).toBe(true);
       expect(files.filter((f) => /quiz-draft|library-(index|chunks)/.test(f))).toHaveLength(4);
       expect(files.length).toBeGreaterThan(10);
       for (const f of files) {
@@ -323,7 +323,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
           /conductRatings?\b|conductHistory|conductReopens?\b|termResults?\b|termResultHistory|ConductService|TermResultsService|term-results\/|yearRollovers?\b|RolloverService|adjustmentReopens?\b/,
         );
         // Bước 43: không tool AI hay mã của agent nào tự gửi email (email chỉ đi qua hàng đợi thông báo của service).
-        if (f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|agent-plans|documents|study|public-assistant|page-context|routines)[\\/]/.test(f)) {
+        if (f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|agent-plans|documents|study|public-assistant|page-context|routines|library-scout)[\\/]/.test(f)) {
           expect(code, f).not.toMatch(/MailService|infrastructure\/mail|EmailSenderService/);
         }
       }
@@ -332,6 +332,42 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       expect(gradeFiles.length).toBeGreaterThan(3);
       for (const f of gradeFiles) {
         expect(readFileSync(join(src, f), 'utf8'), f).not.toMatch(/MailService|EmailDispatchService|queueEmails|category: '/);
+      }
+    });
+
+    // Bước 44: chỉ trợ lý tìm tài liệu (features/library-scout) ra Internet; mọi AI khác vẫn chỉ dùng tool của dự án.
+    it('chỉ trợ lý tìm tài liệu có tool web và hàm tải ngoài; agent.service.ts vẫn tắt tool có sẵn', () => {
+      const root = fileURLToPath(new URL('../src', import.meta.url));
+      const all = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts') && !f.startsWith('generated'));
+      const scout = (f: string) => /^features[\\/]library-scout[\\/]/.test(f);
+      // agent.service.ts định nghĩa cổng kiểm WebSearch (webSearchGate), readonly-tools.ts liệt kê tên tool của scout.
+      const allowedOutside = new Set(['features/agent/agent.service.ts', 'features/agent/readonly-tools.ts', 'config/env.validation.ts']);
+      for (const f of all) {
+        const code = readFileSync(join(root, f), 'utf8');
+        const rel = f.replaceAll('\\', '/');
+        if (scout(f)) continue;
+        expect(code, rel).not.toMatch(/safeFetch|safe-fetch|ScoutFetchService|library-scout\.tools/);
+        if (rel !== 'features/agent/readonly-tools.ts') expect(code, rel).not.toMatch(/fetch_source_page/);
+        if (!allowedOutside.has(rel)) expect(code, rel).not.toMatch(/WebSearch|WebFetch['"]|webSearch\s*:/);
+        // Không lượt chạy agent nào ngoài scout truyền tuỳ chọn tìm kiếm web.
+        if (/\.chat\(|\.execute\(/.test(code) && !allowedOutside.has(rel)) expect(code, rel).not.toMatch(/webSearch/);
+      }
+      expect(all.filter(scout).length).toBeGreaterThan(6);
+      const agentService = readFileSync(join(root, 'features/agent/agent.service.ts'), 'utf8');
+      expect(agentService).toContain('tools: webSearch ? [WEB_SEARCH_TOOL] : []');
+      expect(agentService).toContain('strictMcpConfig: true');
+      expect(agentService).toContain('settingSources: []');
+      expect(agentService).not.toMatch(/['"]WebFetch['"]/);
+      // AgentModule không import module của scout (Trợ lý AI nhân sự, Hỏi bài, Hỏi nhà trường không gọi được tool của scout).
+      expect(readFileSync(join(root, 'features/agent/agent.module.ts'), 'utf8')).not.toMatch(/library-scout/);
+      for (const dir of ['study', 'public-assistant', 'page-context']) {
+        for (const f of readdirSync(join(root, 'features', dir)).filter((x) => x.endsWith('.ts'))) {
+          expect(readFileSync(join(root, 'features', dir, f), 'utf8'), `${dir}/${f}`).not.toMatch(/library-scout|LibraryScout|library_candidates|libraryCandidate/);
+        }
+      }
+      // Scout không đọc người dùng, điểm, thông báo: chỉ trang nguồn và số lượng tài liệu theo môn/khối.
+      for (const f of all.filter(scout)) {
+        expect(readFileSync(join(root, f), 'utf8'), f).not.toMatch(/prisma\.(user|notification|announcement|task|studentProfile|classEnrollment)\b/);
       }
     });
 
