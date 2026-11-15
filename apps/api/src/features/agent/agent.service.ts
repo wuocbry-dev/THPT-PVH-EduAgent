@@ -1,4 +1,4 @@
-import { createSdkMcpServer, query } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, query, type CanUseTool } from '@anthropic-ai/claude-agent-sdk';
 import {
   ForbiddenException,
   Inject,
@@ -38,6 +38,32 @@ export interface AgentRunOptions {
   systemPrompt?: string;
   // Bước 42: huỷ lượt giữa chừng (người dùng bấm Dừng, rớt kết nối, hỏi ở cửa sổ khác, quá thời gian).
   signal?: AbortSignal;
+  // Bước 44: CHỈ trợ lý tìm tài liệu (features/library-scout) truyền tuỳ chọn này – bật tool tìm kiếm web phía máy chủ của
+  // SDK giới hạn trong các tên miền được phép; `allows` kiểm lại tên miền ở MỖI lần gọi (canUseTool). Không bao giờ WebFetch.
+  webSearch?: WebSearchPolicy;
+  // Số lượt tối đa của lần chạy này (mặc định AGENT_MAX_TURNS); trợ lý tìm tài liệu cần nhiều lượt hơn một câu hỏi.
+  maxTurns?: number;
+}
+
+export interface WebSearchPolicy {
+  domains: string[];
+  allows: (domain: string) => boolean;
+}
+
+// Tool tìm kiếm web có sẵn của SDK (chạy phía máy chủ Anthropic). Chỉ trợ lý tìm tài liệu dùng.
+export const WEB_SEARCH_TOOL = 'WebSearch';
+
+// Mỗi lần Claude gọi WebSearch: chỉ nhận khi mọi tên miền yêu cầu nằm trong danh sách được phép; luôn ép allowed_domains về
+// đúng danh sách (Claude bỏ trống hay thêm tên miền lạ đều không có tác dụng). Tool khác (ngoài MCP đã cho phép) bị từ chối.
+export function webSearchGate(policy: WebSearchPolicy): CanUseTool {
+  return async (toolName, input) => {
+    if (toolName !== WEB_SEARCH_TOOL) return { behavior: 'deny', message: 'Tool này không được phép' };
+    const asked = Array.isArray(input.allowed_domains) ? input.allowed_domains.map(String) : [];
+    if (asked.some((d) => !policy.allows(d))) return { behavior: 'deny', message: 'Chỉ tìm trong các nguồn được phép của thư viện' };
+    const domains = asked.length > 0 ? asked : policy.domains;
+    if (domains.length === 0) return { behavior: 'deny', message: 'Chưa có nguồn nào đang bật' };
+    return { behavior: 'allow', updatedInput: { query: typeof input.query === 'string' ? input.query.slice(0, 300) : '', allowed_domains: domains } };
+  };
 }
 
 // Bước 42: lượt đã qua kiểm tra (pha 1), sẵn sàng gọi Claude (pha 2). Luồng chữ chạy kiểm xong rồi mới mở kết nối SSE.
@@ -137,6 +163,7 @@ export class AgentService {
 
     // Bộ tool được dựng theo từng người dùng: mỗi tool đã gắn sẵn user để kiểm tra quyền (tính tại lúc chạy).
     const tools = await this.buildTools(ctx, options.tools ?? 'all', options.extraTools ?? []);
+    const webSearch = options.webSearch && options.webSearch.domains.length > 0 ? options.webSearch : null;
 
     const conversation = query({
       prompt: message,
@@ -144,8 +171,8 @@ export class AgentService {
         model: this.config.get('AGENT_MODEL', { infer: true }),
         systemPrompt: options.systemPrompt ?? buildSystemPrompt(ctx),
         // Tắt toàn bộ tool có sẵn của Claude Code (Bash, Read, Edit, WebFetch...):
-        // agent chỉ được dùng các tool nghiệp vụ của hệ thống.
-        tools: [],
+        // agent chỉ được dùng các tool nghiệp vụ của hệ thống. Bước 44: riêng trợ lý tìm tài liệu có thêm WebSearch.
+        tools: webSearch ? [WEB_SEARCH_TOOL] : [],
         mcpServers: {
           [MCP_SERVER_NAME]: createSdkMcpServer({
             name: MCP_SERVER_NAME,
@@ -157,11 +184,13 @@ export class AgentService {
         strictMcpConfig: true,
         settings: { disableClaudeAiConnectors: true },
         allowedTools: tools.map((t) => `mcp__${MCP_SERVER_NAME}__${t.name}`),
-        permissionMode: 'dontAsk',
+        // WebSearch không nằm trong allowedTools: SDK hỏi canUseTool ở mỗi lần gọi (kiểm tên miền).
+        permissionMode: webSearch ? 'default' : 'dontAsk',
+        ...(webSearch ? { canUseTool: webSearchGate(webSearch) } : {}),
         // Không đọc ~/.claude hay CLAUDE.md trên máy chủ, không lưu phiên ra đĩa.
         settingSources: [],
         persistSession: false,
-        maxTurns: this.config.get('AGENT_MAX_TURNS', { infer: true }),
+        maxTurns: options.maxTurns ?? this.config.get('AGENT_MAX_TURNS', { infer: true }),
         maxBudgetUsd: this.config.get('AGENT_MAX_BUDGET_USD', { infer: true }),
         env: claudeEnv,
         abortController: abort,

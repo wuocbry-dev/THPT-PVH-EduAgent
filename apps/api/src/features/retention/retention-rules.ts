@@ -13,7 +13,9 @@ export type PurgeKind =
   | 'agent_actions'
   | 'email_deliveries'
   | 'event_reminders'
-  | 'email_tokens';
+  | 'email_tokens'
+  | 'library_candidates'
+  | 'library_reports';
 
 export interface PurgeSpec {
   kind: PurgeKind;
@@ -26,6 +28,10 @@ export interface PurgeSpec {
 
 // Bước 43: dấu đã nhắc sự kiện và mã xác minh email đã dùng/hết hạn giữ cố định 30 ngày.
 export const EMAIL_TECH_KEEP_DAYS = 30;
+// Bước 44: đề xuất của trợ lý thư viện đã từ chối/hết hạn/bị bỏ giữ 180 ngày (tệp đã xoá lúc xử lý); báo cáo của tài liệu
+// đã bị xoá (item_id rỗng) giữ 30 ngày.
+export const LIBRARY_CANDIDATE_KEEP_DAYS = 180;
+export const LIBRARY_ORPHAN_REPORT_KEEP_DAYS = 30;
 
 export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'audit_logs', table: 'audit_logs', setting: 'retention.audit_days', label: 'Nhật ký hoạt động thường' },
@@ -38,6 +44,14 @@ export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'email_deliveries', table: 'email_deliveries', setting: 'retention.email_deliveries_days', label: 'Nhật ký gửi email thông báo' },
   { kind: 'event_reminders', table: 'event_reminders', setting: null, fixedDays: EMAIL_TECH_KEEP_DAYS, label: 'Dấu đã nhắc của sự kiện đã qua' },
   { kind: 'email_tokens', table: 'email_tokens', setting: null, fixedDays: EMAIL_TECH_KEEP_DAYS, label: 'Mã xác minh email đã dùng hoặc hết hạn' },
+  {
+    kind: 'library_candidates',
+    table: 'library_candidates',
+    setting: null,
+    fixedDays: LIBRARY_CANDIDATE_KEEP_DAYS,
+    label: 'Đề xuất của trợ lý thư viện đã từ chối, hết hạn hoặc bị bỏ',
+  },
+  { kind: 'library_reports', table: 'library_reports', setting: null, fixedDays: LIBRARY_ORPHAN_REPORT_KEEP_DAYS, label: 'Báo cáo của tài liệu đã xoá' },
 ];
 
 // Bảng KHÔNG BAO GIỜ bị job lưu giữ xoá: điểm và lịch sử điểm, tổng kết, rèn luyện, xếp lớp, chuyển lớp, lịch sử sửa bài

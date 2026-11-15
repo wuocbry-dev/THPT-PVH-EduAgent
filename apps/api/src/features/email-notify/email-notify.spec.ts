@@ -53,7 +53,10 @@ describe('email thông báo (bước 43) – địa chỉ và kênh', () => {
       expect(key).not.toMatch(/score|grade|diem|conduct|term|adjust|activation|password/i);
       expect(EMAIL_CATEGORIES[key].name).not.toMatch(/điểm|rèn luyện|tổng kết|kích hoạt|mật khẩu/i);
     }
-    expect(EMAIL_CATEGORY_KEYS).toHaveLength(11);
+    // Bước 44: thêm đề xuất tài liệu mới và tài liệu tự ẩn của Thư viện số (chỉ library:manage).
+    expect(EMAIL_CATEGORY_KEYS).toHaveLength(13);
+    expect(categoryAllowed('library_candidates', ['library:submit'])).toBe(false);
+    expect(categoryAllowed('library_flag', ['library:manage'])).toBe(true);
   });
 
   it('loại tin theo vai trò chỉ dành cho người có quyền; cảnh báo hệ thống không tắt được', () => {

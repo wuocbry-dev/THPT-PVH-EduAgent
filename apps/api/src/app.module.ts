@@ -21,6 +21,7 @@ import { TermResultsModule } from './features/term-results/term-results.module.j
 import { RolloverModule } from './features/rollover/rollover.module.js';
 import { AnnouncementsModule } from './features/announcements/announcements.module.js';
 import { LibraryModule } from './features/library/library.module.js';
+import { LibraryScoutModule } from './features/library-scout/library-scout.module.js';
 import { QuizzesModule } from './features/quizzes/quizzes.module.js';
 import { RolesModule } from './features/roles/roles.module.js';
 import { SettingsModule } from './features/settings/settings.module.js';
@@ -73,6 +74,7 @@ import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.
     RolloverModule,
     AnnouncementsModule,
     LibraryModule,
+    LibraryScoutModule,
     QuizzesModule,
     PostsModule,
     CategoriesModule,

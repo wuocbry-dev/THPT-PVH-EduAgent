@@ -21,7 +21,7 @@ const HOUR_SEC = 60 * 60;
 const BLOCKED_WINDOW_SEC = (AGENT_STATS_MAX_DAYS + 2) * 24 * HOUR_SEC;
 
 export type AgentGuardEvent =
-  | { kind: 'quota'; scope: 'user' | 'total' | 'cost' | 'student_cost' | 'public_cost'; userId: string; day: string; value: number; limit: number }
+  | { kind: 'quota'; scope: 'user' | 'total' | 'cost' | 'student_cost' | 'public_cost' | 'library_scout_cost'; userId: string; day: string; value: number; limit: number }
   | { kind: 'abuse'; reason: 'burst' | 'denied' | 'injection'; userId: string; count: number; windowSec: number };
 
 export interface ChatTicket {
@@ -44,7 +44,9 @@ export type AgentBlockReason =
   | 'student_cost'
   | 'public_off'
   | 'public_ip'
-  | 'public_cost';
+  | 'public_cost'
+  | 'library_off'
+  | 'library_cost';
 export const AGENT_BLOCK_REASON_TEXT: Record<AgentBlockReason, string> = {
   disabled: 'Trợ lý AI đang tạm dừng',
   cost: 'Hết ngân sách Claude của hôm nay',
@@ -57,6 +59,8 @@ export const AGENT_BLOCK_REASON_TEXT: Record<AgentBlockReason, string> = {
   public_off: 'Hỏi đáp trên website đang tắt',
   public_ip: 'Một địa chỉ IP hỏi quá nhiều',
   public_cost: 'Chạm trần chi phí hỏi đáp trên website hôm nay',
+  library_off: 'Trợ lý tìm tài liệu đang tắt',
+  library_cost: 'Chạm trần chi phí của trợ lý tìm tài liệu hôm nay',
 };
 
 export class AgentBlockedException extends HttpException {
@@ -76,7 +80,12 @@ export const isProactive = (source: AgentRunSource) => PROACTIVE_RUN_SOURCES.inc
 const countsForUser = (source: AgentRunSource) => source === 'chat' || source === 'routine' || source === 'quiz_draft';
 
 // Bộ đếm chi phí theo nhóm: học sinh và khách có trần riêng, tách khỏi ngân sách của nhân sự (`agent.daily_cost_usd`).
-const COST_COUNTER: Record<AgentUserGroup, string> = { staff: 'agent-cost', student: 'agent-cost-study', public: 'agent-cost-public' };
+const COST_COUNTER: Record<AgentUserGroup, string> = {
+  staff: 'agent-cost',
+  student: 'agent-cost-study',
+  public: 'agent-cost-public',
+  library: 'agent-cost-library',
+};
 type NumberKey =
   | 'agent.daily_per_user'
   | 'agent.daily_total'
@@ -86,11 +95,13 @@ type NumberKey =
   | 'agent.student_daily_per_user'
   | 'agent.student_daily_cost_usd'
   | 'agent.public_hourly_per_ip'
-  | 'agent.public_daily_cost_usd';
+  | 'agent.public_daily_cost_usd'
+  | 'agent.library_scout_daily_cost_usd';
 const COST_LIMIT: Record<AgentUserGroup, NumberKey> = {
   staff: 'agent.daily_cost_usd',
   student: 'agent.student_daily_cost_usd',
   public: 'agent.public_daily_cost_usd',
+  library: 'agent.library_scout_daily_cost_usd',
 };
 
 // Khách bị chặn (tắt, quá giới hạn, hết trần) luôn được chỉ đường liên hệ trực tiếp (web hiện kèm nút tới form Liên hệ).
@@ -153,6 +164,7 @@ export class AgentGuardService {
       }
       if (group === 'student') return await this.beforeStudent(ctx, message, day);
       if (group === 'public') return await this.beforePublic(ctx, message, day);
+      if (group === 'library') return await this.beforeLibrary(day);
       return await this.beforeStaff(ctx, message, day, source);
     } catch (err) {
       if (err instanceof AgentBlockedException) await this.recordBlocked(group, now);
@@ -252,6 +264,21 @@ export class AgentGuardService {
     return { day, flagged, chars: message.length, source: 'public' };
   }
 
+  // Bước 44: trợ lý tìm tài liệu (tác nhân hệ thống, không vai trò): công tắc riêng + trần chi phí riêng, không trừ lệnh hay
+  // ngân sách của nhân sự/học sinh/khách.
+  private async beforeLibrary(day: string): Promise<ChatTicket> {
+    if ((await this.settings.effective('library.scout_enabled')) !== 'true') {
+      throw new AgentBlockedException('library_off', 'Trợ lý tìm tài liệu đang tắt.', HttpStatus.LOCKED);
+    }
+    const costUsd = await this.number('agent.library_scout_daily_cost_usd');
+    const cost = (await this.limits.peek(COST_COUNTER.library, day)).count;
+    if (cost >= toMicroUsd(costUsd)) {
+      this.emit({ kind: 'quota', scope: 'library_scout_cost', userId: '', day, value: fromMicroUsd(cost), limit: costUsd });
+      throw this.quotaError('library_cost', 'Trợ lý tìm tài liệu đã chạm trần chi phí của hôm nay.');
+    }
+    return { day, flagged: false, chars: 0, source: 'library_scout' };
+  }
+
   private async countBurst(userId: string, hourlyAlert: number): Promise<void> {
     const hour = await this.limits.increment('agent-hour-user', userId, HOUR_SEC);
     if (crosses(hour.count, hourlyAlert)) this.emit({ kind: 'abuse', reason: 'burst', userId, count: hour.count, windowSec: HOUR_SEC });
@@ -340,7 +367,7 @@ export class AgentGuardService {
 
   // Bước 41: số lượt bị chặn theo nhóm, cộng qua các ngày (YYYY-MM-DD giờ Việt Nam).
   async blockedCounts(days: string[]): Promise<Record<AgentUserGroup, number>> {
-    const out = { staff: 0, student: 0, public: 0 } as Record<AgentUserGroup, number>;
+    const out = { staff: 0, student: 0, public: 0, library: 0 } as Record<AgentUserGroup, number>;
     for (const g of AGENT_USER_GROUPS) {
       const counts = await Promise.all(days.map((d) => this.limits.peek('agent-blocked', `${d}:${g}`)));
       out[g] = counts.reduce((s, c) => s + c.count, 0);

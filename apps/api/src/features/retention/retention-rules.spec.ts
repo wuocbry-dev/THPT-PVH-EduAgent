@@ -37,6 +37,8 @@ describe('lưu giữ dữ liệu (bước 37)', () => {
       email_deliveries: 180,
       event_reminders: 30,
       email_tokens: 30,
+      library_candidates: 180,
+      library_reports: 30,
     });
   });
 

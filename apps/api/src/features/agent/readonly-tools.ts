@@ -51,6 +51,18 @@ export const ASSIST_TOOL_NAMES = {
   public: ['search_school_news', 'list_school_events', 'get_admission_info', 'get_school_contact'],
 } as const;
 
+// Bước 44: tool của trợ lý tìm tài liệu (chỉ chạy nền ở features/library-scout, không bao giờ vào bộ tool của nhân sự, học
+// sinh hay khách). WebSearch là tool phía máy chủ của SDK (giới hạn tên miền, kiểm ở canUseTool); không có WebFetch.
+// propose_candidate là thao tác tạo bản ghi duy nhất; report_superseded chỉ ẩn văn bản chỉ đạo khi code kiểm được câu trích.
+export const SCOUT_TOOL_NAMES = [
+  'WebSearch',
+  'fetch_source_page',
+  'list_library_gaps',
+  'check_duplicate',
+  'propose_candidate',
+  'report_superseded',
+] as const;
+
 export type AgentToolName = keyof typeof AGENT_TOOL_MODES;
 
 export const READONLY_TOOL_NAMES: readonly string[] = Object.entries(AGENT_TOOL_MODES)

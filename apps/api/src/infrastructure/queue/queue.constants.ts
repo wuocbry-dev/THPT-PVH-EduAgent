@@ -9,6 +9,7 @@ export const AGENT_QUEUE = 'agent'; // bước 38: agent chủ động (bản ti
 export const TIMETABLE_QUEUE = 'timetable'; // bước 40: gợi ý xếp thời khoá biểu (concurrency 1, bộ xếp chạy trong worker_threads)
 export const LIBRARY_INDEX_QUEUE = 'library-index'; // bước 41: lập chỉ mục chữ tài liệu PDF cho Trợ lý học tập (concurrency 1)
 export const MAIL_QUEUE = 'mail'; // bước 43: gửi dần email thông báo (concurrency 1, theo trần phút/ngày)
+export const LIBRARY_SCOUT_QUEUE = 'library-scout'; // bước 44: trợ lý tìm tài liệu, theo dõi tài liệu đã đăng (concurrency 1)
 
 export const QUEUE_NAMES = [
   PUBLISH_QUEUE,
@@ -21,6 +22,7 @@ export const QUEUE_NAMES = [
   TIMETABLE_QUEUE,
   LIBRARY_INDEX_QUEUE,
   MAIL_QUEUE,
+  LIBRARY_SCOUT_QUEUE,
 ] as const;
 export type QueueName = (typeof QUEUE_NAMES)[number];
 
@@ -47,6 +49,16 @@ export const JOB_SUGGEST = 'suggest'; // bước 40: một lần gợi ý xếp 
 export const JOB_LIBRARY_INDEX = 'index'; // bước 41: lập chỉ mục một tài liệu, data { itemId }
 export const JOB_MAIL_SEND = 'send'; // bước 43: gửi các email đã tới giờ (theo trần), một lượt
 export const JOB_MAIL_ADDRESS = 'address'; // bước 43: email xác minh địa chỉ, data { userId, purpose, token }
+// Bước 44 (hàng đợi library-scout): lượt tìm hằng ngày theo library.scout_time, dọn đề xuất quá hạn mỗi ngày, theo dõi link
+// và tệp ở nguồn của tài liệu đã đăng mỗi tuần.
+export const JOB_LIBRARY_SCOUT = 'scout';
+export const JOB_LIBRARY_SCOUT_CLEANUP = 'cleanup';
+export const JOB_LIBRARY_WATCH = 'watch';
+export const SCHEDULER_LIBRARY_SCOUT = 'library-scout-daily';
+export const SCHEDULER_LIBRARY_SCOUT_CLEANUP = 'library-scout-cleanup';
+export const LIBRARY_SCOUT_CLEANUP_CRON = '10 3 * * *'; // 03:10 giờ Việt Nam
+export const SCHEDULER_LIBRARY_WATCH = 'library-watch-weekly';
+export const LIBRARY_WATCH_CRON = '0 4 * * 0'; // 04:00 Chủ nhật giờ Việt Nam
 export const SCHEDULER_MAIL_SWEEP = 'mail-sweep'; // bước 43: mỗi phút gửi tiếp thư đang chờ (dời vì giờ yên lặng, trần, thử lại)
 
 // Mã bộ lập lịch lặp (job scheduler) trong Redis.

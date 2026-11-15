@@ -110,6 +110,16 @@ export class RetentionService {
           DELETE FROM "email_tokens" WHERE "id" IN (
             SELECT "id" FROM "email_tokens"
             WHERE ("used_at" IS NOT NULL AND "used_at" < ${cutoff}) OR "expires_at" < ${cutoff} LIMIT ${limit})`);
+      case 'library_candidates':
+        // Đề xuất chờ duyệt và đã duyệt (gắn với tài liệu) không bao giờ bị xoá ở đây.
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "library_candidates" WHERE "id" IN (
+            SELECT "id" FROM "library_candidates"
+            WHERE "status" IN ('REJECTED', 'EXPIRED', 'DISCARDED') AND "updated_at" < ${cutoff} LIMIT ${limit})`);
+      case 'library_reports':
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "library_reports" WHERE "id" IN (
+            SELECT "id" FROM "library_reports" WHERE "item_id" IS NULL AND "created_at" < ${cutoff} LIMIT ${limit})`);
     }
   }
 }

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  CANDIDATE_STATUSES,
   AGENT_RUN_SOURCES,
   AGENT_STATS_MAX_DAYS,
   AGENT_SWITCH_KEYS,
@@ -10,6 +11,8 @@ import {
   type AgentSourceStatDto,
   type AgentStatsDto,
   type AgentSwitchKey,
+  type CandidateStatus,
+  type LibraryScoutStatsDto,
 } from '@pvh/shared';
 import { assertPermission } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -127,6 +130,7 @@ export class AgentStatsService {
       };
     });
     const feedback = await this.feedbackStats();
+    const libraryScout = await this.libraryScoutStats(since, bySource.find((s) => s.source === 'library_scout'), groupsToday.library);
     return {
       days: dayList.map((day) => {
         const rows = perDay.filter((r) => r.day === day);
@@ -151,6 +155,30 @@ export class AgentStatsService {
       routines: routines[0] ?? { total: 0, enabled: 0, owners: 0 },
       groups,
       feedback,
+      libraryScout,
+    };
+  }
+
+  // Bước 44: trợ lý tìm tài liệu – số lượt và chi phí (từ nhật ký agent.chat), đề xuất theo trạng thái trong khoảng, tỉ lệ
+  // duyệt (đã duyệt / đã xử lý), số ý bị bỏ vì sai trích dẫn. Chỉ số lượng.
+  private async libraryScoutStats(
+    since: Date,
+    source: AgentSourceStatDto | undefined,
+    today: { costUsd: number; limitUsd: number },
+  ): Promise<LibraryScoutStatsDto> {
+    const [groups, dropped] = await Promise.all([
+      this.prisma.libraryCandidate.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
+      this.prisma.libraryCandidate.aggregate({ where: { createdAt: { gte: since } }, _sum: { droppedPoints: true } }),
+    ]);
+    const byStatus = Object.fromEntries(CANDIDATE_STATUSES.map((s) => [s, groups.find((g) => g.status === s)?._count._all ?? 0])) as Record<CandidateStatus, number>;
+    const decided = byStatus.APPROVED + byStatus.REJECTED;
+    return {
+      runs: source?.runs ?? 0,
+      costUsd: source?.costUsd ?? 0,
+      limitUsd: today.limitUsd,
+      byStatus,
+      approvalRate: decided > 0 ? Math.round((byStatus.APPROVED / decided) * 100) / 100 : null,
+      discardedCitations: dropped._sum.droppedPoints ?? 0,
     };
   }
 
