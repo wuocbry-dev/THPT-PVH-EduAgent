@@ -1,6 +1,8 @@
-import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import {
   LIBRARY_ACCESS_PER_MINUTE,
+  LIBRARY_REPORTS_PER_HOUR,
+  type LibraryReportDto,
   normalizeSearch,
   type LibraryAccessDto,
   type LibraryCardDto,
@@ -15,14 +17,18 @@ import {
 import { assertPermission } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
+import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import { LocalPrivateStorageService } from '../../infrastructure/storage/local-private-storage.service.js';
 import { contentDisposition, PrivateStorageService } from '../../infrastructure/storage/private-storage.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { reportsHide } from '../library-scout/scout-rules.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { addDays, vnToday } from '../timetable/timetable-dates.js';
-import type { ListQuery } from './dto/library.dto.js';
+import type { ListQuery, ReportInput } from './dto/library.dto.js';
+import { LibraryHideService } from './library-hide.service.js';
 import { canRead, libraryViewer, publishedWhere, type LibraryViewer } from './library-audience.js';
 import { ITEM_INCLUDE, toCard, toItem, type ItemRow } from './library-mappers.js';
 
@@ -41,6 +47,8 @@ export class LibraryService {
     private readonly audit: AuditLogService,
     private readonly limits: RateLimitService,
     private readonly files: PrivateStorageService,
+    private readonly hide: LibraryHideService,
+    private readonly settings: SettingsService,
   ) {}
 
   viewer(user: AuthUser | null): Promise<LibraryViewer> {
@@ -111,7 +119,8 @@ export class LibraryService {
     const viewer = await this.viewer(user);
     const row = await this.prisma.libraryItem.findFirst({ where: { AND: [{ slug }, publishedWhere(viewer)] }, include: ITEM_INCLUDE });
     if (!row) throw new NotFoundException('Không tìm thấy tài liệu');
-    const dto = toItem(row);
+    // Bước 44: số báo cáo có vấn đề chỉ người quản lý thấy.
+    const dto = { ...toItem(row), reportCount: viewer.manage ? row._count.reports : 0 };
     // Khách không cần biết ai gửi/duyệt; dữ liệu này cũng nằm trong cache công khai của web.
     if (!user) return { ...dto, submittedById: '', submittedByName: '', reviewedByName: null, rejectReason: null };
     const uid = BigInt(user.id);
@@ -157,6 +166,51 @@ export class LibraryService {
       });
     }
     return { url: signed.url, expiresAt: signed.expiresAt.toISOString(), mimeType: row.fileMime, kind: row.kind, position: progress?.position ?? null };
+  }
+
+  // Bước 44: báo tài liệu có vấn đề – ai đọc được tài liệu (canRead) thì báo được, mỗi người một lần mỗi tài liệu, giới hạn
+  // library-report. Không lưu IP; audit không ghi ghi chú. Đủ ngưỡng (library.report_hide_threshold người khác nhau, hoặc một
+  // nhân sự báo vi phạm bản quyền) thì tài liệu đang đăng tự ẩn và người duyệt được báo.
+  async report(user: AuthUser, id: string, input: ReportInput, ip?: string): Promise<{ hidden: boolean }> {
+    const row = await this.readable(user, id);
+    const { count, retryAfterSec } = await this.limits.increment('library-report', user.id, 3600);
+    if (count > LIBRARY_REPORTS_PER_HOUR) {
+      throw new HttpException(`Bạn đã báo nhiều tài liệu, vui lòng thử lại sau ${Math.ceil(retryAfterSec / 60)} phút`, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const staff = user.roles.some((r) => r !== 'STUDENT');
+    try {
+      await this.prisma.libraryReport.create({
+        data: { itemId: row.id, reporterId: BigInt(user.id), reason: input.reason, note: input.note, staff },
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictException('Bạn đã báo tài liệu này rồi. Cảm ơn bạn, thư viện sẽ kiểm tra.');
+      throw err;
+    }
+    await this.audit.record({
+      userId: user.id,
+      channel: 'web',
+      action: 'library.report',
+      targetType: 'library_item',
+      targetId: row.id.toString(),
+      params: { reason: input.reason },
+      ok: true,
+      ip,
+    });
+    if (row.status !== 'PUBLISHED') return { hidden: false };
+    const [reports, threshold] = await Promise.all([
+      this.prisma.libraryReport.findMany({ where: { itemId: row.id }, select: { reporterId: true, reason: true, staff: true } }),
+      this.settings.effective('library.report_hide_threshold').then(Number),
+    ]);
+    const list = reports.map((r) => ({ reporterId: r.reporterId.toString(), reason: r.reason, staff: r.staff }));
+    if (!reportsHide(list, threshold)) return { hidden: false };
+    return { hidden: await this.hide.hide(row.id, 'REPORTS', { reports: list.length }) };
+  }
+
+  // Báo cáo của một tài liệu (kèm ghi chú): chỉ thủ thư, BGH. Không có tên người báo.
+  async reports(user: AuthUser, id: string): Promise<LibraryReportDto[]> {
+    assertPermission(user, 'library:manage');
+    const rows = await this.prisma.libraryReport.findMany({ where: { itemId: parseId(id) }, orderBy: { createdAt: 'desc' }, take: 200 });
+    return rows.map((r) => ({ id: r.id.toString(), reason: r.reason, note: r.note, staff: r.staff, createdAt: r.createdAt.toISOString() }));
   }
 
   async saveProgress(user: AuthUser, id: string, position: number): Promise<void> {

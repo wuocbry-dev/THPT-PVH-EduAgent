@@ -7,6 +7,9 @@ export const ITEM_INCLUDE = {
   classes: { select: { classId: true, class: { select: { name: true } } } },
   submitter: { select: { fullName: true } },
   reviewer: { select: { fullName: true } },
+  // Bước 44: tên nguồn của tài liệu do trợ lý tìm, số báo cáo có vấn đề.
+  scoutSource: { select: { name: true } },
+  _count: { select: { reports: true } },
 } satisfies Prisma.LibraryItemInclude;
 
 export type ItemRow = Prisma.LibraryItemGetPayload<{ include: typeof ITEM_INCLUDE }>;
@@ -54,6 +57,12 @@ export function toItem(row: ItemRow): LibraryItemDto {
     rejectReason: row.rejectReason,
     indexStatus: row.indexStatus,
     indexPages: row.indexPages,
+    externalUrl: row.externalUrl,
+    origin: row.origin,
+    scoutSourceName: row.scoutSource?.name ?? null,
+    hiddenReason: row.hiddenReason,
+    hiddenAt: row.hiddenAt?.toISOString() ?? null,
+    reportCount: row._count.reports,
     submittedById: row.submittedBy.toString(),
     submittedByName: row.submitter.fullName,
     reviewedByName: row.reviewer?.fullName ?? null,

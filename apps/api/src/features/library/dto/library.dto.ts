@@ -3,6 +3,8 @@ import {
   LIBRARY_DESCRIPTION_MAX,
   LIBRARY_KINDS,
   LIBRARY_LICENSE_MIN,
+  LIBRARY_REPORT_NOTE_MAX,
+  LIBRARY_REPORT_REASONS,
   LIBRARY_SOURCES,
   LIBRARY_STATUSES,
   LIBRARY_TITLE_MAX,
@@ -39,7 +41,24 @@ const itemFields = {
   audience: z.enum(LIBRARY_AUDIENCES).default('ALL'),
   gradeLevels: z.array(z.number().int().min(10).max(12)).max(3).default([]),
   classIds: z.array(id).max(100).default([]),
+  // Bước 44: tài liệu "Liên kết ngoài" (kind LINK): địa chỉ https của trang gốc; loại khác bỏ qua trường này.
+  externalUrl: z
+    .string()
+    .trim()
+    .max(1000)
+    .nullish()
+    .transform((v) => v || null)
+    .refine((v) => v === null || isHttpsUrl(v), 'Liên kết ngoài phải là địa chỉ https:// hợp lệ'),
 };
+
+function isHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && !!url.hostname;
+  } catch {
+    return false;
+  }
+}
 
 export const createItemSchema = z.object(itemFields);
 export type CreateItemInput = z.infer<typeof createItemSchema>;
@@ -64,6 +83,8 @@ export const submissionsQuerySchema = z.object({
   scope: z.enum(['mine', 'all']).default('mine'),
   status: z.enum(LIBRARY_STATUSES).optional(),
   q: z.string().trim().max(100).optional(),
+  // Bước 44: chỉ tài liệu bị tự ẩn (link chết, nguồn đổi tệp, hết hiệu lực, nhiều người báo).
+  hidden: z.enum(['true', 'false']).optional(),
 });
 export type SubmissionsQuery = z.infer<typeof submissionsQuerySchema>;
 
@@ -86,6 +107,13 @@ export const reviewSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 export type ReviewInput = z.infer<typeof reviewSchema>;
+
+// Bước 44: báo tài liệu có vấn đề.
+export const reportSchema = z.object({
+  reason: z.enum(LIBRARY_REPORT_REASONS, { error: 'Chưa chọn lý do' }),
+  note: optionalText(LIBRARY_REPORT_NOTE_MAX),
+});
+export type ReportInput = z.infer<typeof reportSchema>;
 
 export const accessSchema = z.object({ download: z.boolean().default(false) });
 export type AccessInput = z.infer<typeof accessSchema>;

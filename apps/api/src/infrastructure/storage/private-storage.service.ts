@@ -18,7 +18,8 @@ export interface PresignedRead {
 }
 
 // Route của driver local: mỗi loại tệp đọc/tải lên qua controller riêng (token loại này không đọc được tệp loại kia).
-export type PrivateRoute = 'library' | 'backup' | 'files';
+// Bước 44: `candidate` = tệp/ảnh bìa xem trước của đề xuất từ trợ lý tìm tài liệu (chỉ người có library:manage).
+export type PrivateRoute = 'library' | 'backup' | 'files' | 'candidate';
 
 export const READ_TTL_SEC = LIBRARY_READ_URL_TTL_SEC;
 

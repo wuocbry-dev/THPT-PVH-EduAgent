@@ -25,6 +25,7 @@ import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../../common/utils/prisma-errors.js';
+import { renderPdfCover } from '../../common/utils/pdf-cover.js';
 import { readLimitedBody } from '../../common/utils/read-limited-body.js';
 import { slugify } from '../../common/utils/slugify.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -37,14 +38,15 @@ import { PrivateStorageService } from '../../infrastructure/storage/private-stor
 import { detectPrivateType, newPrivateKey, privateTypeByMime } from '../../infrastructure/storage/private-types.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { MediaService } from '../media/media.service.js';
-import type {
-  CategoryInput,
-  CompleteUploadInput,
-  CreateItemInput,
-  ReviewInput,
-  SubmissionsQuery,
-  UpdateItemInput,
-  UploadInput,
+import {
+  createItemSchema,
+  type CategoryInput,
+  type CompleteUploadInput,
+  type CreateItemInput,
+  type ReviewInput,
+  type SubmissionsQuery,
+  type UpdateItemInput,
+  type UploadInput,
 } from './dto/library.dto.js';
 import { LibraryIndexService } from './library-index.service.js';
 import { ITEM_INCLUDE, toItem, type ItemRow } from './library-mappers.js';
@@ -96,6 +98,7 @@ export class LibraryItemsService {
     const and: Prisma.LibraryItemWhereInput[] = [];
     if (query.scope === 'mine') and.push({ submittedBy: BigInt(user.id) });
     if (query.status) and.push({ status: query.status });
+    if (query.hidden === 'true') and.push({ hiddenReason: { not: null } });
     for (const word of normalizeSearch(query.q ?? '').split(' ').filter(Boolean).slice(0, 8)) and.push({ searchText: { contains: word } });
     const rows = await this.prisma.libraryItem.findMany({
       where: { AND: and },
@@ -123,6 +126,7 @@ export class LibraryItemsService {
       data: {
         ...data.scalars,
         kind: input.kind,
+        externalUrl: linkUrl(input),
         slug: await this.uniqueSlug(input.title),
         submittedBy: BigInt(user.id),
         classes: { create: data.classIds.map((classId) => ({ classId })) },
@@ -135,13 +139,14 @@ export class LibraryItemsService {
 
   async update(user: AuthUser, id: string, input: UpdateItemInput, ip?: string): Promise<LibraryItemDto> {
     const row = await this.editable(user, id);
-    if (input.kind !== row.kind && row.fileKey) throw new BadRequestException('Đã có file thì không đổi được loại tài liệu');
+    if (input.kind !== row.kind && (row.fileKey || row.pendingKey)) throw new BadRequestException('Đã có file thì không đổi được loại tài liệu');
     const data = await this.fields(input);
     const updated = await this.prisma.libraryItem.update({
       where: { id: row.id },
       data: {
         ...data.scalars,
         kind: input.kind,
+        externalUrl: linkUrl(input),
         classes: { deleteMany: {}, create: data.classIds.map((classId) => ({ classId })) },
       },
       include: ITEM_INCLUDE,
@@ -169,6 +174,7 @@ export class LibraryItemsService {
       return { uploadId: media.id, uploadUrl: media.uploadUrl, headers: media.headers, expiresAt: media.expiresAt };
     }
 
+    if (row.kind === 'LINK') throw new BadRequestException('Tài liệu liên kết ngoài không có tệp để tải lên');
     const type = privateTypeByMime(input.mimeType);
     if (!type || !LIBRARY_MIME_TYPES[row.kind].includes(type.mime)) {
       throw new BadRequestException(
@@ -248,7 +254,7 @@ export class LibraryItemsService {
   async submit(user: AuthUser, id: string, ip?: string): Promise<LibraryItemDto> {
     const row = await this.editable(user, id);
     if (row.submittedBy.toString() !== user.id) throw new ForbiddenException('Chỉ người soạn mới gửi duyệt được');
-    if (!row.fileKey) throw new BadRequestException('Chưa tải file tài liệu lên');
+    if (!row.fileKey && row.kind !== 'LINK') throw new BadRequestException('Chưa tải file tài liệu lên');
     const updated = await this.transition(row, ['DRAFT', 'REJECTED'], { status: 'PENDING_REVIEW', rejectReason: null });
     await this.record(user, 'library.submit', updated, ip);
     return toItem(updated);
@@ -262,7 +268,7 @@ export class LibraryItemsService {
     let updated: ItemRow;
     switch (input.action) {
       case 'approve':
-        if (!row.fileKey) throw new BadRequestException('Tài liệu chưa có file');
+        if (!row.fileKey && row.kind !== 'LINK') throw new BadRequestException('Tài liệu chưa có file');
         updated = await this.transition(row, ['PENDING_REVIEW'], { status: 'PUBLISHED', publishedAt: row.publishedAt ?? new Date(), rejectReason: null, ...reviewer });
         break;
       case 'reject':
@@ -273,10 +279,21 @@ export class LibraryItemsService {
         updated = await this.transition(row, ['PUBLISHED'], { status: 'ARCHIVED', ...reviewer });
         break;
       case 'restore':
-        updated = await this.transition(row, ['ARCHIVED'], { status: 'PUBLISHED', ...reviewer });
+        // Bước 44: hiện lại tài liệu bị tự ẩn → xoá lý do ẩn và đếm link chết (báo cáo cũ giữ lại để tra cứu).
+        updated = await this.transition(row, ['ARCHIVED'], {
+          status: 'PUBLISHED',
+          hiddenReason: null,
+          hiddenAt: null,
+          linkFailCount: 0,
+          linkFailedAt: null,
+          ...reviewer,
+        });
         break;
     }
-    await this.record(user, `library.${input.action}`, updated, ip, input.reason ? { reason: input.reason } : {});
+    await this.record(user, `library.${input.action}`, updated, ip, {
+      ...(input.reason ? { reason: input.reason } : {}),
+      ...(input.action === 'restore' && row.hiddenReason ? { hiddenReason: row.hiddenReason } : {}),
+    });
     if (input.action !== 'reject') await this.revalidate.revalidate('library');
     // Bước 41: đăng (hoặc hiện lại tài liệu chưa có chỉ mục) → lập chỉ mục chữ cho Trợ lý học tập. Ngừng đăng thì không cần:
     // tìm kiếm luôn lọc theo trạng thái/đối tượng trước.
@@ -298,6 +315,78 @@ export class LibraryItemsService {
       });
     }
     return toItem(updated);
+  }
+
+  // Bước 44: dựng ảnh bìa từ trang 1 của PDF đã tải lên (ảnh đi luồng media công khai như ảnh bìa tải tay).
+  async coverFromPdf(user: AuthUser, id: string, ip?: string): Promise<LibraryItemDto> {
+    const row = await this.editable(user, id);
+    if (row.kind !== 'PDF' || !row.fileKey || !row.fileSize || row.fileMime !== 'application/pdf') {
+      throw new BadRequestException('Chỉ dựng bìa được từ tài liệu PDF đã tải tệp lên');
+    }
+    const buffer = await this.files.readHead(row.fileKey, row.fileSize);
+    const image = buffer ? await renderPdfCover(buffer) : null;
+    if (!image) throw new BadRequestException('Không dựng được ảnh bìa từ trang đầu của tệp này (tệp lỗi hoặc quá phức tạp)');
+    const media = await this.media.createFromBuffer(user, image, { ip }, canSubmitOrManage);
+    const updated = await this.prisma.libraryItem.update({ where: { id: row.id }, data: { coverUrl: media.url }, include: ITEM_INCLUDE });
+    await this.record(user, 'library.cover_from_pdf', updated, ip);
+    if (updated.status === 'PUBLISHED') await this.revalidate.revalidate('library');
+    return toItem(updated);
+  }
+
+  // Bước 44: tài liệu từ đề xuất của trợ lý tìm tài liệu, khi thủ thư/BGH duyệt. Đi qua ĐÚNG zod và kiểm tra dữ liệu như form
+  // (createItemSchema + fields: danh mục, môn, khối/lớp; nguồn + giấy phép bắt buộc), đăng ngay (PUBLISHED). Người gọi
+  // (LibraryCandidatesService) đã kiểm library:manage và chuyển đề xuất PENDING → APPROVED có điều kiện.
+  async createFromCandidate(
+    user: AuthUser,
+    raw: unknown,
+    origin: {
+      fileKey: string | null;
+      fileMime: string | null;
+      fileSize: number | null;
+      coverUrl: string | null;
+      scoutSourceId: bigint;
+      scoutType: 'EXAM' | 'READING' | 'LEARNING' | 'GUIDANCE';
+      sourceUrl: string;
+      sourcePageUrl: string;
+      sourceSha256: string | null;
+      sourceCheckedAt: Date;
+    },
+    ip?: string,
+  ): Promise<ItemRow> {
+    assertPermission(user, 'library:manage');
+    const input = createItemSchema.parse(raw);
+    const data = await this.fields(input);
+    const now = new Date();
+    const row = await this.prisma.libraryItem.create({
+      data: {
+        ...data.scalars,
+        kind: input.kind,
+        externalUrl: linkUrl(input),
+        slug: await this.uniqueSlug(input.title),
+        submittedBy: BigInt(user.id),
+        reviewedBy: BigInt(user.id),
+        reviewedAt: now,
+        status: 'PUBLISHED',
+        publishedAt: now,
+        fileKey: input.kind === 'LINK' ? null : origin.fileKey,
+        fileMime: input.kind === 'LINK' ? null : origin.fileMime,
+        fileSize: input.kind === 'LINK' ? null : origin.fileSize,
+        coverUrl: origin.coverUrl,
+        origin: 'AI_SCOUT',
+        scoutSourceId: origin.scoutSourceId,
+        scoutType: origin.scoutType,
+        sourceUrl: origin.sourceUrl,
+        sourcePageUrl: origin.sourcePageUrl,
+        sourceSha256: origin.sourceSha256,
+        sourceCheckedAt: origin.sourceCheckedAt,
+        classes: { create: data.classIds.map((classId) => ({ classId })) },
+      },
+      include: ITEM_INCLUDE,
+    });
+    await this.record(user, 'library.create', row, ip, { origin: 'AI_SCOUT' });
+    if (row.kind === 'PDF') await this.index.schedule(row.id);
+    await this.revalidate.revalidate('library');
+    return this.prisma.libraryItem.findUniqueOrThrow({ where: { id: row.id }, include: ITEM_INCLUDE });
   }
 
   // ── Danh mục ──
@@ -481,4 +570,11 @@ export class LibraryItemsService {
       ip,
     });
   }
+}
+
+// Liên kết ngoài chỉ lưu cho tài liệu LINK (CHECK ở CSDL: LINK ⇔ có external_url, không có tệp).
+function linkUrl(input: CreateItemInput): string | null {
+  if (input.kind !== 'LINK') return null;
+  if (!input.externalUrl) throw new BadRequestException('Tài liệu liên kết ngoài cần địa chỉ https:// của trang gốc');
+  return input.externalUrl;
 }

@@ -201,12 +201,14 @@ export class MediaService {
   }
 
   // Tạo bản ghi từ dữ liệu phía server (vd. bot Telegram nhận ảnh): tự nhận dạng loại, kiểm tra dung lượng, tải lên kho.
+  // Bước 44: `check` cho luồng khác bài viết (ảnh bìa thư viện khi thủ thư/BGH duyệt đề xuất: library:manage).
   async createFromBuffer(
     user: AuthUser,
     buffer: Buffer,
     meta: ActionMeta = {},
+    check: UploadPermissionCheck = (u) => assertPermission(u, 'post:create'),
   ): Promise<MediaDto> {
-    assertPermission(user, 'post:create');
+    check(user);
     // Cả tệp đã có trong bộ nhớ nên nhận dạng được cả DOCX/XLSX/PPTX.
     const type = detectMediaType(buffer);
     if (!type) {

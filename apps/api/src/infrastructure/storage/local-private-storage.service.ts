@@ -59,7 +59,14 @@ export class LocalPrivateStorageService extends PrivateStorageService {
       filename: input.filename,
       exp: Math.floor(expiresAt.getTime() / 1000),
     });
-    const base = input.route === 'backup' ? '/backups/files' : input.route === 'files' ? '/private-files/files' : '/library/files';
+    const base =
+      input.route === 'backup'
+        ? '/backups/files'
+        : input.route === 'files'
+          ? '/private-files/files'
+          : input.route === 'candidate'
+            ? '/library/candidate-files'
+            : '/library/files';
     return { url: `${base}/${input.id}?token=${token}`, expiresAt };
   }
 

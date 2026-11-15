@@ -12,6 +12,7 @@ import {
   createItemSchema,
   listQuerySchema,
   progressSchema,
+  reportSchema,
   reviewSchema,
   submissionsQuerySchema,
   updateItemSchema,
@@ -22,6 +23,7 @@ import {
   type CreateItemInput,
   type ListQuery,
   type ProgressInput,
+  type ReportInput,
   type ReviewInput,
   type SubmissionsQuery,
   type UpdateItemInput,
@@ -110,6 +112,18 @@ export class LibraryController {
     return this.library.mine(user);
   }
 
+  // Bước 44: báo tài liệu có vấn đề (ai đọc được tài liệu thì báo được; mỗi người một lần; giới hạn library-report).
+  @Post('items/:id/report')
+  @HttpCode(200)
+  report(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(new ZodValidationPipe(reportSchema)) body: ReportInput, @Req() req: Request) {
+    return this.library.report(user, id, body, req.ip);
+  }
+
+  @Get('items/:id/reports')
+  reports(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.library.reports(user, id);
+  }
+
   // ── Người gửi (library:submit) và người quản lý (library:manage) ──
 
   @Get('form-options')
@@ -170,6 +184,14 @@ export class LibraryController {
     @Req() req: Request,
   ) {
     return this.items.complete(user, id, body, req.ip);
+  }
+
+  // Bước 44: dựng ảnh bìa từ trang đầu PDF (người gửi khi nháp/bị từ chối, người quản lý mọi lúc).
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('items/:id/cover-from-pdf')
+  @HttpCode(200)
+  coverFromPdf(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    return this.items.coverFromPdf(user, id, req.ip);
   }
 
   @Post('items/:id/submit')
