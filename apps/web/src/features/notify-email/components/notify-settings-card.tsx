@@ -3,7 +3,7 @@
 import type { EmailCategory, NotificationPreferencesDto, NotifyEmailDto } from "@pvh/shared";
 import { useState } from "react";
 import { useData } from "@/shared/lib/use-data";
-import { Alert, Badge, type BadgeTone, Button, Card, Checkbox, ErrorState, Field, Input, Skeleton, TimeInput, useConfirm, useToast } from "@/shared/ui";
+import { Alert, Badge, type BadgeTone, Button, Card, Checkbox, ErrorState, Field, Input, Skeleton, TimeInput, useConfirm, usePrompt, useToast } from "@/shared/ui";
 import {
   getNotificationPreferences,
   getNotifyEmail,
@@ -11,6 +11,7 @@ import {
   resendNotifyEmail,
   saveNotificationPreferences,
   setNotifyEmail,
+  setNotifyLogin,
   verifyLoginEmail,
 } from "../api/notify-email-api";
 
@@ -155,7 +156,61 @@ function AddressBlock({ status, student, onChanged }: { status: NotifyEmailDto; 
           )}
         </div>
       )}
+      {!student && status.canUseNotifyForLogin && status.notifyEmail && <LoginUseBlock status={status} onChanged={onChanged} />}
       {error && <p className="text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
+// Bổ sung bước 43: nhân sự dùng email cá nhân đã xác minh để đăng nhập (song song với tài khoản được cấp), ví dụ khi tài
+// khoản được bàn giao. Bật/tắt đều phải nhập lại mật khẩu; cả hai hộp thư nhận thư báo.
+function LoginUseBlock({ status, onChanged }: { status: NotifyEmailDto; onChanged: () => void }) {
+  const toast = useToast();
+  const promptFor = usePrompt();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enable = !status.notifyLogin;
+
+  async function toggle() {
+    const password = await promptFor({
+      title: enable ? "Dùng email này để đăng nhập?" : "Thôi dùng email này để đăng nhập?",
+      message: enable
+        ? `Bạn sẽ đăng nhập được bằng ${status.notifyEmail} (cùng mật khẩu hiện tại). Tài khoản được cấp${status.loginEmail ? ` (${status.loginEmail})` : ""} vẫn đăng nhập được như cũ.`
+        : `Bạn vẫn đăng nhập bằng tài khoản được cấp; ${status.notifyEmail} vẫn nhận thông báo và thư quên mật khẩu.`,
+      label: "Mật khẩu hiện tại",
+      kind: "password",
+      required: true,
+      confirmLabel: enable ? "Bật đăng nhập bằng email này" : "Tắt",
+    });
+    if (password === null) return;
+    setPending(true);
+    setError(null);
+    try {
+      await setNotifyLogin(enable, password);
+      toast.success(enable ? `Từ giờ bạn đăng nhập được bằng ${status.notifyEmail}` : "Đã thôi dùng email này để đăng nhập");
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-xl border border-border p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium">Đăng nhập bằng email này</span>
+        <Badge tone={status.notifyLogin ? "success" : "neutral"}>{status.notifyLogin ? "Đang bật" : "Đang tắt"}</Badge>
+      </div>
+      <p className="text-muted">
+        {status.notifyLogin
+          ? `Bạn đăng nhập được bằng ${status.notifyEmail} hoặc tài khoản được cấp, cùng một mật khẩu.`
+          : "Bật để đăng nhập bằng email của chính bạn (hữu ích khi tài khoản được bàn giao). Tài khoản được cấp vẫn dùng được."}
+      </p>
+      <Button size="sm" variant="secondary" loading={pending} onClick={toggle}>
+        {status.notifyLogin ? "Thôi dùng để đăng nhập" : "Dùng email này để đăng nhập"}
+      </Button>
+      {error && <p className="text-danger">{error}</p>}
     </div>
   );
 }
@@ -245,7 +300,8 @@ function PreferencesBlock({
             <Field label="Từ" hint="Giờ Việt Nam, 24 giờ">
               {(p) => <TimeInput {...p} value={quietStart} onValueChange={setQuietStart} />}
             </Field>
-            <Field label="Đến">{(p) => <TimeInput {...p} value={quietEnd} onValueChange={setQuietEnd} />}</Field>
+            <Field label="Đến" hint="Giờ Việt Nam, 24 giờ">
+              {(p) => <TimeInput {...p} value={quietEnd} onValueChange={setQuietEnd} />}</Field>
           </div>
         )}
       </div>

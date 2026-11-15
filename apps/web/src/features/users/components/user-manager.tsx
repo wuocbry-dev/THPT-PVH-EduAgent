@@ -25,7 +25,7 @@ import {
 } from "../api/users-api";
 import { UserForm } from "./user-form";
 import { Button, buttonStyles, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, useConfirm, usePrompt, useToast } from "@/shared/ui";
-import { BulkVerifyButton } from "@/features/notify-email";
+import { BulkVerifyButton, setNotifyLoginFor } from "@/features/notify-email";
 
 type Editing = { mode: "create" } | { mode: "edit"; user: UserDto } | null;
 
@@ -110,6 +110,25 @@ export function UserManager() {
     try {
       await resetUserPassword(user.id, newPassword);
       toast.success("Đã đặt mật khẩu hộ. Phiên đăng nhập của người này đã bị đăng xuất; họ phải đổi mật khẩu khi đăng nhập lại.");
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  // Bổ sung bước 43: bật/tắt hộ đăng nhập bằng email cá nhân đã xác minh (bàn giao tài khoản).
+  async function togglePersonalLogin(user: UserDto) {
+    const enable = !user.personalEmailLogin;
+    const ok = await ask({
+      title: enable ? `Cho ${user.fullName} đăng nhập bằng email cá nhân?` : `Tắt đăng nhập bằng email cá nhân của ${user.fullName}?`,
+      message: enable
+        ? `Người này đăng nhập được bằng email ${user.personalEmail} (đã tự xác minh), cùng mật khẩu hiện tại. Tài khoản được cấp vẫn dùng được. Cả hai hộp thư nhận thư báo.`
+        : "Người này vẫn đăng nhập bằng tài khoản được cấp; email cá nhân vẫn nhận thông báo và thư quên mật khẩu.",
+      confirmLabel: enable ? "Bật" : "Tắt",
+    });
+    if (!ok) return;
+    try {
+      await setNotifyLoginFor(user.id, enable);
+      reload();
     } catch (err) {
       setError(errorText(err));
     }
@@ -242,6 +261,11 @@ export function UserManager() {
                       <Link className={buttonStyles({ variant: "ghost", size: "sm" })} href={`${base}/giam-sat?tab=phien&user=${user.id}`}>
                         Phiên đăng nhập
                       </Link>
+                      {user.personalEmail && !user.roles.every((r) => r === "STUDENT") && (
+                        <Button size="sm" variant="ghost" onClick={() => togglePersonalLogin(user)} title={`Email cá nhân đã xác minh: ${user.personalEmail}`}>
+                          {user.personalEmailLogin ? "Tắt đăng nhập bằng email cá nhân" : "Cho đăng nhập bằng email cá nhân"}
+                        </Button>
+                      )}
                       {user.code && user.status !== "LOCKED" && (
                         <Button size="sm" variant="ghost" onClick={() => reissue(user)}>
                           Cấp lại mã kích hoạt

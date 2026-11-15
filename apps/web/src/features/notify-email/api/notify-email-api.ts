@@ -22,6 +22,15 @@ export function verifyLoginEmail() {
   return api<NotifyEmailDto>("/me/login-email/verify", { method: "POST" });
 }
 
+// Bổ sung bước 43: dùng email cá nhân đã xác minh để đăng nhập (chủ tài khoản nhập lại mật khẩu; quản trị bật hộ).
+export function setNotifyLogin(enabled: boolean, password: string) {
+  return api<NotifyEmailDto>("/me/notify-email/login", { method: "PUT", body: JSON.stringify({ enabled, password }) });
+}
+
+export function setNotifyLoginFor(userId: string, enabled: boolean) {
+  return api<{ personalEmailLogin: boolean }>(`/users/${userId}/notify-email-login`, { method: "PUT", body: JSON.stringify({ enabled }) });
+}
+
 export function getNotificationPreferences() {
   return api<NotificationPreferencesDto>("/me/notification-preferences");
 }
