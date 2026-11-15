@@ -74,7 +74,7 @@ export function ForgotPasswordForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <p className="text-sm text-muted">Nhập email hoặc mã giáo viên. Link đặt lại mật khẩu được gửi qua email (và Telegram nếu bạn đã liên kết).</p>
+      <p className="text-sm text-muted">Nhập email đăng nhập, email nhận thông báo đã xác minh hoặc mã giáo viên. Link đặt lại mật khẩu được gửi tới cả hai email (và Telegram nếu bạn đã liên kết).</p>
       <label className="block space-y-1.5 text-sm font-medium">
         <span>Email hoặc mã đăng nhập</span>
         <Input name="identifier" autoComplete="username" required maxLength={150} />

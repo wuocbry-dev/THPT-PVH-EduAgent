@@ -92,7 +92,7 @@ function AddressBlock({ status, student, onChanged }: { status: NotifyEmailDto; 
       <p className="text-sm text-muted">
         {student
           ? "Em nhận email nhắc sự kiện, thông báo quan trọng và bài ôn tập mới mở. Email chỉ dùng cho việc này, xoá lúc nào cũng được. Thư chỉ gửi sau khi em bấm link xác minh."
-          : "Thư chỉ gửi tới địa chỉ đã xác minh. Đã liên kết Telegram thì chỉ thông báo quan trọng đi thêm qua email (trừ khi bạn chọn nhận cả tin thường)."}
+          : "Thư chỉ gửi tới địa chỉ đã xác minh. Email đã xác minh cũng nhận link quên mật khẩu và thư báo khi mật khẩu được đổi (dùng được khi bàn giao tài khoản). Đã liên kết Telegram thì chỉ thông báo quan trọng đi thêm qua email (trừ khi bạn chọn nhận cả tin thường)."}
       </p>
       {status.state === "paused" && (
         <Alert tone="danger" title="Đang tạm ngừng gửi email">

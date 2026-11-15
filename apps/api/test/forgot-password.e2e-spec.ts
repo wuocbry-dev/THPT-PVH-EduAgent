@@ -141,6 +141,64 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     expect(sendText).not.toHaveBeenCalled();
   });
 
+  it('bước 43: email nhận thông báo đã xác minh của nhân sự cũng nhận link đặt lại và tra được; chưa xác minh hay học sinh thì không', async () => {
+    const teacherRole = await prisma.role.findUniqueOrThrow({ where: { code: 'TEACHER' } });
+    const studentRole = await prisma.role.findUniqueOrThrow({ where: { code: 'STUDENT' } });
+    const login = `${TAG}.gv@pvh.edu.vn`;
+    const personal = `${TAG}.canhan@example.com`;
+    const staff = await prisma.user.create({
+      data: {
+        email: login,
+        fullName: `${TAG} GV`,
+        passwordHash: await hashPassword(PASSWORD),
+        status: 'ACTIVE',
+        notifyEmail: personal,
+        notifyEmailVerifiedAt: new Date(),
+        roles: { create: { roleId: teacherRole.id } },
+      },
+    });
+    const pending = `${TAG}.chuaxacminh@example.com`;
+    const unverified = await prisma.user.create({
+      data: { email: `${TAG}.gv2@pvh.edu.vn`, fullName: `${TAG} GV2`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', notifyEmail: pending, roles: { create: { roleId: teacherRole.id } } },
+    });
+    const parent = `${TAG}.phuhuynh@example.com`;
+    const student = await prisma.user.create({
+      data: { fullName: `${TAG} HS`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', notifyEmail: parent, notifyEmailVerifiedAt: new Date(), roles: { create: { roleId: studentRole.id } } },
+    });
+    tempUsers.push(staff.id, unverified.id, student.id);
+    for (const id of [login, personal, pending, parent]) await limits.reset('forgot-id', id);
+
+    // Gõ email đăng nhập: link tới cả hai hộp thư, cùng một link.
+    await forgot({ identifier: login }).expect(202);
+    expect(mail.sent.map((m) => m.to).sort()).toEqual([login, personal].sort());
+    expect(tokenOf(mail.sent[0].text)).toBe(tokenOf(mail.sent[1].text));
+    const audit = await prisma.auditLog.findFirst({ where: { action: 'auth.forgot_password', userId: staff.id }, orderBy: { id: 'desc' } });
+    expect(audit?.payload).toMatchObject({ params: { via: ['email'], emails: 2 } });
+    expect(JSON.stringify(audit?.payload)).not.toContain(personal);
+
+    // Gõ email cá nhân đã xác minh: cũng tra được.
+    mail.sent.length = 0;
+    await forgot({ identifier: personal }).expect(202);
+    expect(mail.sent.map((m) => m.to).sort()).toEqual([login, personal].sort());
+
+    // Chưa xác minh, hoặc của học sinh: không gửi gì, phản hồi như email lạ.
+    mail.sent.length = 0;
+    const a = await forgot({ identifier: pending }).expect(202);
+    const b = await forgot({ identifier: parent }).expect(202);
+    const c = await forgot({ identifier: `${TAG}.khongco@example.com` }).expect(202);
+    expect(a.body).toEqual(c.body);
+    expect(b.body).toEqual(c.body);
+    expect(mail.sent).toHaveLength(0);
+
+    // Đổi mật khẩu: thư báo (không link) tới cả hai địa chỉ.
+    const agent = request.agent(app.getHttpServer());
+    await agent.post('/auth/login').send({ identifier: login, password: PASSWORD }).expect(200);
+    await agent.post('/auth/change-password').send({ currentPassword: PASSWORD, newPassword: 'MatKhauMoi@43' }).expect(204);
+    expect(mail.sent.map((m) => m.to).sort()).toEqual([login, personal].sort());
+    expect(mail.sent[0].subject).toContain('Mật khẩu tài khoản vừa được đổi');
+    expect(mail.sent[0].text).not.toMatch(/token=|https?:\/\//);
+  });
+
   it('giới hạn 3 lần/giờ mỗi email (kể cả email không tồn tại) và 10 lần/giờ mỗi IP', async () => {
     for (let i = 0; i < 3; i++) await forgot({ identifier: 'khong-co@pvh.edu.vn' }).expect(202);
     const blocked = await forgot({ identifier: 'khong-co@pvh.edu.vn' }).expect(429);

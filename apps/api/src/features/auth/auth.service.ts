@@ -17,7 +17,7 @@ import { sanitizeErrorMessage } from '../monitoring/monitoring-rules.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { TelegramBotService } from '../telegram/telegram-bot.service.js';
 import { ActivationService } from '../activation/activation.service.js';
-import { normalizeLoginId, UsersService } from '../users/users.service.js';
+import { normalizeLoginId, UsersService, type ResetAccount } from '../users/users.service.js';
 import type {
   ActivateInput,
   ChangePasswordInput,
@@ -27,7 +27,7 @@ import type {
 import { deviceOf } from '../../common/utils/device.js';
 import { LoginRateLimiter } from './login-rate-limiter.js';
 import { hashPassword, verifyPassword } from './password.js';
-import { resetEmail, resetTelegramText } from './reset-message.js';
+import { passwordChangedEmail, resetEmail, resetTelegramText } from './reset-message.js';
 import {
   RESET_TOKEN_TTL_SECONDS,
   TokenService,
@@ -231,6 +231,7 @@ export class AuthService {
       ok: true,
       ip: meta.ip,
     });
+    await this.notifyPasswordChanged(user.id, 'change');
     return this.tokens.issue(user.id, meta);
   }
 
@@ -252,8 +253,15 @@ export class AuthService {
       );
     }
 
-    const account = 'email' in id ? await this.users.findForReset(id.email) : await this.users.findTeacherForReset(id.code);
-    if (!account?.active || (!account.email && !account.telegramChatId)) return;
+    const accounts = 'email' in id ? await this.users.findForReset(id.email) : [await this.users.findTeacherForReset(id.code)];
+    for (const account of accounts) {
+      if (account) await this.sendReset(account, meta);
+    }
+  }
+
+  // Một tài khoản: link đặt lại tới email đăng nhập + email nhận thông báo đã xác minh (nhân sự), thêm Telegram nếu đã liên kết.
+  private async sendReset(account: ResetAccount, meta: ClientMeta): Promise<void> {
+    if (!account.active || (account.addresses.length === 0 && !account.telegramChatId)) return;
     const cred = await this.users.findCredentials({ id: account.id });
     if (!cred) return;
 
@@ -263,15 +271,17 @@ export class AuthService {
     const schoolName = await this.settings.effective('school.name');
     const minutes = Math.round(RESET_TOKEN_TTL_SECONDS / 60);
     const via: string[] = [];
-    if (account.email) {
+    let emails = 0;
+    for (const to of account.addresses) {
       try {
-        await this.mail.send(resetEmail({ to: account.email, fullName: account.fullName, schoolName, url: url.toString(), minutes }));
-        via.push('email');
+        await this.mail.send(resetEmail({ to, fullName: account.fullName, schoolName, url: url.toString(), minutes }));
+        emails++;
       } catch (err) {
-        // Lỗi SMTP có thể kèm nội dung thư: chỉ ghi loại lỗi đã làm sạch, không ghi link.
+        // Lỗi SMTP có thể kèm nội dung thư: chỉ ghi loại lỗi đã làm sạch, không ghi link hay địa chỉ.
         this.logger.error(`Không gửi được email đặt lại mật khẩu cho tài khoản ${account.id}: ${sanitizeErrorMessage(String(err))}`);
       }
     }
+    if (emails > 0) via.push('email');
     if (account.telegramChatId) {
       try {
         await this.telegram.sendText(account.telegramChatId, resetTelegramText({ schoolName, url: url.toString(), minutes }));
@@ -284,7 +294,7 @@ export class AuthService {
       userId: cred.id,
       channel: 'web',
       action: 'auth.forgot_password',
-      params: { via },
+      params: { via, ...(emails > 1 ? { emails } : {}) },
       ok: via.length > 0,
       ip: meta.ip,
     });
@@ -320,6 +330,22 @@ export class AuthService {
       ok: true,
       ip: meta.ip,
     });
+    await this.notifyPasswordChanged(cred.id, 'reset');
+  }
+
+  // Bước 43 (bổ sung): sau khi đổi/đặt lại mật khẩu, báo tới mọi địa chỉ bảo mật (không link, không mã). Lỗi chỉ ghi log.
+  private async notifyPasswordChanged(userId: string, how: 'change' | 'reset'): Promise<void> {
+    try {
+      const account = await this.users.securityContacts(userId);
+      if (!account?.active || account.addresses.length === 0) return;
+      const schoolName = await this.settings.effective('school.name');
+      const at = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric', hour12: false }).format(new Date());
+      for (const to of account.addresses) {
+        await this.mail.send(passwordChangedEmail({ to, fullName: account.fullName, schoolName, at, how }));
+      }
+    } catch (err) {
+      this.logger.error(`Không gửi được thư báo đổi mật khẩu cho tài khoản ${userId}: ${sanitizeErrorMessage(String(err))}`);
+    }
   }
 
   private recordActivation(
