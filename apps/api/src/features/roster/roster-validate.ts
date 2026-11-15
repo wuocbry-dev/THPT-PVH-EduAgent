@@ -84,7 +84,7 @@ export function validateRows(kind: RosterKind, raw: RawRow[], ctx: RosterContext
     const code = (r.cells.code ?? '').trim();
     const fullName = (r.cells.fullName ?? '').replace(/\s+/g, ' ').trim();
     const classText = (kind === 'STUDENT' ? r.cells.className : r.cells.homeroomClass) ?? '';
-    const email = kind === 'TEACHER' ? (r.cells.email ?? '').trim().toLowerCase() : '';
+    const email = (r.cells.email ?? '').trim().toLowerCase();
     const departmentText = (r.cells.department ?? '').trim();
     const phone = (r.cells.phone ?? '').trim();
     const upper = code.toUpperCase();
@@ -126,17 +126,21 @@ export function validateRows(kind: RosterKind, raw: RawRow[], ctx: RosterContext
       }
     }
 
-    // Email, tổ, điện thoại (giáo viên)
-    let departmentId: bigint | null = null;
-    if (kind === 'TEACHER') {
-      if (!email) messages.push('Thiếu email');
-      else if (email.length > 150 || !EMAIL_RE.test(email)) messages.push('Email không hợp lệ');
+    // Email: bắt buộc với giáo viên, tuỳ chọn với học sinh (email do trường cấp). Có thì phải hợp lệ và chưa ai dùng.
+    if (kind === 'TEACHER' && !email) messages.push('Thiếu email');
+    else if (email) {
+      if (email.length > 150 || !EMAIL_RE.test(email)) messages.push('Email không hợp lệ');
       else {
         const first = seenEmails.get(email);
         if (first) messages.push(`Trùng email với dòng ${first} trong file`);
         else seenEmails.set(email, r.row);
         if (ctx.existingEmails.has(email) && !skip) messages.push('Email đã được dùng cho tài khoản khác');
       }
+    }
+
+    // Tổ, điện thoại (giáo viên)
+    let departmentId: bigint | null = null;
+    if (kind === 'TEACHER') {
       const dep = ctx.departments.get(normalizeHeader(departmentText));
       if (!departmentText) messages.push('Thiếu tổ chuyên môn');
       else if (!dep) messages.push(`Tổ chuyên môn "${departmentText}" không tồn tại`);

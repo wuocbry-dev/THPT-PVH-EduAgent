@@ -48,6 +48,8 @@ export const STUDENT_COLUMNS: ColumnSpec[] = [
   { key: 'className', label: 'Lớp', aliases: ['lop'], required: true },
   { key: 'birthDate', label: 'Ngày sinh', aliases: ['ngaysinh'], required: false },
   { key: 'gender', label: 'Giới tính', aliases: ['gioitinh'], required: false },
+  // Email do nhà trường cấp (vd. Google Workspace for Education): tuỳ chọn; có thì em đăng nhập và nhận link quên mật khẩu được.
+  { key: 'email', label: 'Email', aliases: ['email', 'thudientu', 'emailhocsinh'], required: false },
 ];
 
 export const TEACHER_COLUMNS: ColumnSpec[] = [
@@ -150,9 +152,9 @@ export async function buildTemplate(kind: RosterKind): Promise<Buffer> {
   const samples =
     kind === 'STUDENT'
       ? [
-          ['MAU0001', 'Nguyễn Văn Mẫu', '10A1', '2010-05-12', 'Nam'],
-          ['MAU0002', 'Trần Thị Thử', '10A1', '2010-09-03', 'Nữ'],
-          ['MAU0003', 'Lê Minh Giả', '10A2', '', ''],
+          ['MAU0001', 'Nguyễn Văn Mẫu', '10A1', '2010-05-12', 'Nam', 'hocsinh.mau1@example.invalid'],
+          ['MAU0002', 'Trần Thị Thử', '10A1', '2010-09-03', 'Nữ', ''],
+          ['MAU0003', 'Lê Minh Giả', '10A2', '', '', ''],
         ]
       : [
           ['GVMAU01', 'Phạm Văn Mẫu', 'giaovien.mau1@example.invalid', 'Tổ Toán – Tin', '0900000001', '10A1'],

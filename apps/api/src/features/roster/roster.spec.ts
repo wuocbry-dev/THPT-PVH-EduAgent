@@ -92,6 +92,7 @@ describe('xuất file: chống Excel injection và file mẫu', () => {
     const students = await readRoster(await buildTemplate('STUDENT'), 'STUDENT');
     expect(students.length).toBeGreaterThanOrEqual(2);
     expect(students[0]!.cells.code).toMatch(/^MAU/);
+    expect(students[0]!.cells.email).toContain('@example.invalid');
     const teachers = await readRoster(await buildTemplate('TEACHER'), 'TEACHER');
     expect(teachers[0]!.cells.email).toContain('@example.invalid');
   });
@@ -178,6 +179,26 @@ describe('kiểm tra từng dòng học sinh', () => {
     );
     expect(r!.dto.status).toBe('error');
     expect(r!.dto.messages[0]).toMatch(/đã ra trường \(năm học 2026-2027\)/);
+  });
+
+  it('email do trường cấp: tuỳ chọn; có thì viết thường, phải hợp lệ, không trùng trong file hay với tài khoản khác', () => {
+    const rows = validateRows(
+      'STUDENT',
+      [
+        student(2, { code: 'HS101', fullName: 'A', className: '10A1' }),
+        student(3, { code: 'HS102', fullName: 'B', className: '10A1', email: ' HS102@Truong.Edu.VN ' }),
+        student(4, { code: 'HS103', fullName: 'C', className: '10A1', email: 'khong-hop-le' }),
+        student(5, { code: 'HS104', fullName: 'D', className: '10A1', email: 'hs102@truong.edu.vn' }),
+        student(6, { code: 'HS105', fullName: 'E', className: '10A1', email: 'gv@truong.edu.vn' }),
+      ],
+      ctx({ existingEmails: new Set(['gv@truong.edu.vn']) }),
+    );
+    expect(rows.map((r) => r.dto.status)).toEqual(['ok', 'ok', 'error', 'error', 'error']);
+    expect(rows[0]!.data!.email).toBeNull();
+    expect(rows[1]!.data!.email).toBe('hs102@truong.edu.vn');
+    expect(rows[2]!.dto.messages).toContain('Email không hợp lệ');
+    expect(rows[3]!.dto.messages).toContain('Trùng email với dòng 3 trong file');
+    expect(rows[4]!.dto.messages).toContain('Email đã được dùng cho tài khoản khác');
   });
 
   it('ô công thức là lỗi', () => {
