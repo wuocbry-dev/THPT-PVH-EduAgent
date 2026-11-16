@@ -357,6 +357,7 @@ function toDto(row: Row): LibraryCandidateDto {
     rejectReason: row.rejectReason,
     reviewedByName: row.reviewer?.fullName ?? null,
     reviewedAt: row.reviewedAt?.toISOString() ?? null,
+    libraryItemId: row.libraryItemId?.toString() ?? null,
     libraryItemSlug: row.libraryItem?.slug ?? null,
     droppedPoints: row.droppedPoints,
     createdAt: row.createdAt.toISOString(),

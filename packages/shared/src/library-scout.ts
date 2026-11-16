@@ -149,6 +149,8 @@ export interface LibraryCandidateDto {
   rejectReason: string | null;
   reviewedByName: string | null;
   reviewedAt: string | null;
+  // Tài liệu tạo ra khi duyệt (rỗng nếu chưa duyệt hoặc tài liệu đã bị xoá): mở form sửa từ tab "Đã duyệt".
+  libraryItemId: string | null;
   libraryItemSlug: string | null;
   droppedPoints: number;
   createdAt: string;

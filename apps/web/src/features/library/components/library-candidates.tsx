@@ -21,8 +21,9 @@ import { formatDateTime } from "@/shared/lib/format";
 import { mediaSrc } from "@/shared/lib/media-url";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { Alert, Badge, Button, Checkbox, CoverImage, Dialog, EmptyState, errorClass, ErrorState, Field, Input, Select, Skeleton, Tabs, Textarea, usePrompt, useToast } from "@/shared/ui";
-import { approveCandidate, getFormOptions, listCandidates, previewCandidate, rejectCandidate } from "../api/library-api";
+import { approveCandidate, getFormOptions, getItem, listCandidates, previewCandidate, rejectCandidate } from "../api/library-api";
 import { itemPath } from "./library-card";
+import { LibraryItemForm } from "./library-item-form";
 
 const AUDIENCES: LibraryAudience[] = ["ALL", "GRADE", "CLASS", "TEACHERS_ONLY"];
 const describe = (c: LibraryCandidateDto) =>
@@ -38,6 +39,8 @@ export function LibraryCandidates() {
   const list = useData(listCandidates, status);
   const options = useData(getFormOptions, undefined);
   const [reviewing, setReviewing] = useState<LibraryCandidateDto | null>(null);
+  // Tài liệu đã đăng từ đề xuất: sửa thông tin, thêm/thay ảnh bìa bằng đúng form của Kho tài liệu.
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
 
   return (
     <div className="space-y-4">
@@ -64,7 +67,11 @@ export function LibraryCandidates() {
         <ul className="space-y-3">
           {list.data.items.map((c) => (
             <li key={c.id}>
-              <CandidateCard candidate={c} onReview={status === "PENDING" ? () => setReviewing(c) : undefined} />
+              <CandidateCard
+                candidate={c}
+                onReview={status === "PENDING" ? () => setReviewing(c) : undefined}
+                onEdit={c.libraryItemId ? () => setEditingItemId(c.libraryItemId) : undefined}
+              />
             </li>
           ))}
         </ul>
@@ -80,11 +87,64 @@ export function LibraryCandidates() {
           }}
         />
       )}
+      {editingItemId && options.data && (
+        <EditItemDialog
+          itemId={editingItemId}
+          options={options.data}
+          onClose={() => setEditingItemId(null)}
+          onSaved={() => {
+            setEditingItemId(null);
+            list.reload();
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function CandidateCard({ candidate: c, onReview }: { candidate: LibraryCandidateDto; onReview?: () => void }) {
+// Sửa tài liệu đã đăng từ đề xuất (thủ thư, BGH – library:manage sửa được mọi lúc, API kiểm lại quyền).
+function EditItemDialog({
+  itemId,
+  options,
+  onClose,
+  onSaved,
+}: {
+  itemId: string;
+  options: LibraryFormOptionsDto;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const item = useData(getItem, itemId);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      size="lg"
+      title={item.data ? `Sửa: ${item.data.title}` : "Sửa tài liệu"}
+      description="Sửa thông tin, thêm hoặc thay ảnh bìa. Tài liệu đang đăng nên thay đổi hiện ngay trên Thư viện số."
+    >
+      {item.error ? (
+        <ErrorState message={item.error} onRetry={item.reload} />
+      ) : !item.data ? (
+        <Skeleton variant="lines" />
+      ) : (
+        <LibraryItemForm
+          bare
+          options={options}
+          item={item.data}
+          onSaved={() => {
+            toast.success("Đã lưu tài liệu");
+            onSaved();
+          }}
+          onCancel={onClose}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function CandidateCard({ candidate: c, onReview, onEdit }: { candidate: LibraryCandidateDto; onReview?: () => void; onEdit?: () => void }) {
   return (
     <article className="space-y-2 rounded-2xl border border-border bg-surface p-4 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -126,6 +186,11 @@ function CandidateCard({ candidate: c, onReview }: { candidate: LibraryCandidate
           <Link href={itemPath(c.libraryItemSlug)} className="text-sm underline">
             Xem tài liệu đã đăng
           </Link>
+        )}
+        {onEdit && (
+          <Button size="sm" variant="secondary" onClick={onEdit} className="ml-auto">
+            Chỉnh sửa tài liệu
+          </Button>
         )}
         {onReview && (
           <Button size="sm" onClick={onReview} className="ml-auto">

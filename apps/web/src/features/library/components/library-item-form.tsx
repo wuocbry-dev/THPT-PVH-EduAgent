@@ -23,6 +23,8 @@ interface Props {
   item: LibraryItemDto | null; // null = tạo mới
   onSaved: (item: LibraryItemDto) => void;
   onCancel: () => void;
+  // Đặt trong Dialog (đã có tiêu đề, khung): bỏ khung và tiêu đề riêng của form.
+  bare?: boolean;
 }
 
 const label = "block space-y-1 text-sm";
@@ -30,7 +32,7 @@ const ACCEPT: Record<LibraryKind, string> = { PDF: "application/pdf", AUDIO: "au
 
 // Soạn/sửa tài liệu: thông tin, NGUỒN VÀ GIẤY PHÉP (bắt buộc), đối tượng xem, cho phép tải về; tải file và ảnh bìa
 // (lưu thông tin trước để có mã tài liệu, rồi mới tải file).
-export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
+export function LibraryItemForm({ options, item, onSaved, onCancel, bare = false }: Props) {
   const [current, setCurrent] = useState(item);
   const [kind, setKind] = useState<LibraryKind>(item?.kind ?? "PDF");
   const [audience, setAudience] = useState<LibraryAudience>(item?.audience ?? "ALL");
@@ -101,8 +103,8 @@ export function LibraryItemForm({ options, item, onSaved, onCancel }: Props) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4 rounded-2xl bg-surface border border-border p-4">
-      <h2 className="text-lg font-semibold">{current ? `Sửa: ${current.title}` : "Tài liệu mới"}</h2>
+    <form onSubmit={onSubmit} className={bare ? "space-y-4" : "space-y-4 rounded-2xl bg-surface border border-border p-4"}>
+      {!bare && <h2 className="text-lg font-semibold">{current ? `Sửa: ${current.title}` : "Tài liệu mới"}</h2>}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={`${label} sm:col-span-2`}>
           <span>Tên tài liệu *</span>

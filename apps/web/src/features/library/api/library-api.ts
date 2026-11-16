@@ -70,6 +70,8 @@ export const listSubmissions = ({ scope, status, q, hidden }: { scope: "mine" | 
   return api<LibraryItemDto[]>(`/library/submissions?${params}`);
 };
 export const createItem = (input: ItemInput) => api<LibraryItemDto>("/library/items", json("POST", input));
+// Một tài liệu để sửa (người gửi: của mình; thủ thư/BGH: mọi tài liệu, mọi trạng thái).
+export const getItem = (id: string) => api<LibraryItemDto>(`/library/items/${id}`);
 export const updateItem = (id: string, input: ItemInput) => api<LibraryItemDto>(`/library/items/${id}`, json("PATCH", input));
 export const deleteItem = (id: string) => api<void>(`/library/items/${id}`, { method: "DELETE" });
 export const submitItem = (id: string) => api<LibraryItemDto>(`/library/items/${id}/submit`, { method: "POST" });

@@ -337,6 +337,10 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
       expect(items).toHaveLength(2); // đề + đáp án
       const exam = items.find((i) => i.slug === examItemSlug)!;
       examItemId = exam.id.toString();
+      // Tab "Đã duyệt" mở form sửa theo mã tài liệu: người duyệt đọc được tài liệu đã đăng để sửa.
+      expect(done.libraryItemId).toBe(examItemId);
+      const editable = (await principal.get(`/library/items/${examItemId}`).expect(200)).body as LibraryItemDto;
+      expect(editable.status).toBe('PUBLISHED');
       expect(exam).toMatchObject({ status: 'PUBLISHED', origin: 'AI_SCOUT', kind: 'PDF', scoutType: 'EXAM', sourceUrl: url(FILE_DOMAIN, '/files/de-toan.pdf') });
       expect(exam.coverUrl).toBeTruthy();
       expect(items.find((i) => i.id !== exam.id)?.title).toMatch(/^Đáp án:/);
