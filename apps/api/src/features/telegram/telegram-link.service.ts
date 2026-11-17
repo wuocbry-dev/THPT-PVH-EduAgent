@@ -153,6 +153,15 @@ export class TelegramLinkService {
     return row?.telegramChatId ?? null;
   }
 
+  // Chat của mọi tài khoản có vai trò này đã liên kết Telegram (quản trị đổi quyền của vai trò → đặt lại menu lệnh).
+  async chatsOfRole(roleId: string): Promise<string[]> {
+    const rows = await this.prisma.user.findMany({
+      where: { telegramChatId: { not: null }, roles: { some: { roleId: BigInt(roleId) } } },
+      select: { telegramChatId: true },
+    });
+    return rows.flatMap((r) => (r.telegramChatId ? [r.telegramChatId] : []));
+  }
+
   // Huỷ liên kết từ web (nút trên /admin/tai-khoan). Trả về chat_id cũ để bot báo cho người dùng.
   async unlinkUser(user: AuthUser, ip?: string): Promise<string | null> {
     const row = await this.prisma.user.findUnique({
