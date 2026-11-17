@@ -16,6 +16,7 @@
     "db:cleanup-test": "tsx prisma/cleanup-test-accounts.ts",
     "db:backup-decrypt": "tsx scripts/backup-decrypt.ts",
     "agent:eval": "vitest run --config ./vitest.config.eval.ts",
+    "agent:rules-doc": "tsx scripts/agent-rules-doc.ts",
     "db:seed-demo": "tsx prisma/seed-demo.ts",
     "roster:templates": "tsx prisma/generate-roster-templates.ts",
     "media:migrate": "tsx prisma/migrate-uploads-to-r2.ts",
