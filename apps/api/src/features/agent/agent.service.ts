@@ -1,12 +1,5 @@
 import { createSdkMcpServer, query, type CanUseTool } from '@anthropic-ai/claude-agent-sdk';
-import {
-  ForbiddenException,
-  Inject,
-  Injectable,
-  InternalServerErrorException,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AGENT_DOCUMENTS_PER_CHAT, type AgentChatResponse } from '@pvh/shared';
 import { estimateStoppedCost } from './agent-guard-rules.js';
@@ -15,6 +8,7 @@ import { isStudentOnly } from '../../common/guards/permission.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { SENSITIVE_PROVIDERS } from './agent-tool-providers.js';
 import { AgentGuardService, type ChatTicket } from './agent-guard.service.js';
+import { AgentRunError, runnerLabel, runSettings, type AgentEffort } from './agent-run-settings.js';
 import {
   AGENT_TOOL_PROVIDERS,
   type AgentContext,
@@ -43,6 +37,11 @@ export interface AgentRunOptions {
   webSearch?: WebSearchPolicy;
   // Số lượt tối đa của lần chạy này (mặc định AGENT_MAX_TURNS); trợ lý tìm tài liệu cần nhiều lượt hơn một câu hỏi.
   maxTurns?: number;
+  // Bước 46: model, trần chi phí mỗi lượt, effort riêng – CHỈ nguồn chạy nền dùng được (runSettings bỏ qua với nguồn chat,
+  // study, public, quiz_draft). Trợ lý tìm tài liệu dùng LIBRARY_SCOUT_MODEL/…_RUN_BUDGET_USD/…_EFFORT.
+  model?: string;
+  maxBudgetUsd?: number;
+  effort?: AgentEffort;
 }
 
 export interface WebSearchPolicy {
@@ -123,12 +122,15 @@ export class AgentService {
     } catch (err) {
       failure = err;
     }
+    // Bước 46: lượt lỗi vẫn có chi phí thật (AgentRunError) → cộng vào bộ đếm ngày của nhóm nguồn, audit ghi subtype.
+    const runError = failure instanceof AgentRunError ? failure : null;
     const runId = await this.guard.afterChat(ctx, ticket, {
       ok: !!outcome,
-      costUsd: outcome?.costUsd,
-      numTurns: outcome?.numTurns,
+      costUsd: outcome?.costUsd ?? runError?.costUsd,
+      numTurns: outcome?.numTurns ?? runError?.numTurns,
       stopped: outcome?.stopped,
       costEstimated: outcome?.costEstimated,
+      subtype: runError?.subtype,
     });
     if (!outcome) throw failure;
     const { costEstimated: _estimated, ...response } = outcome;
@@ -164,11 +166,16 @@ export class AgentService {
     // Bộ tool được dựng theo từng người dùng: mỗi tool đã gắn sẵn user để kiểm tra quyền (tính tại lúc chạy).
     const tools = await this.buildTools(ctx, options.tools ?? 'all', options.extraTools ?? []);
     const webSearch = options.webSearch && options.webSearch.domains.length > 0 ? options.webSearch : null;
+    const settings = runSettings(ctx.source ?? 'chat', options, {
+      model: this.config.get('AGENT_MODEL', { infer: true }),
+      maxBudgetUsd: this.config.get('AGENT_MAX_BUDGET_USD', { infer: true }),
+    });
 
     const conversation = query({
       prompt: message,
       options: {
-        model: this.config.get('AGENT_MODEL', { infer: true }),
+        model: settings.model,
+        ...(settings.effort ? { effort: settings.effort } : {}),
         systemPrompt: options.systemPrompt ?? buildSystemPrompt(ctx),
         // Tắt toàn bộ tool có sẵn của Claude Code (Bash, Read, Edit, WebFetch...):
         // agent chỉ được dùng các tool nghiệp vụ của hệ thống. Bước 44: riêng trợ lý tìm tài liệu có thêm WebSearch.
@@ -191,7 +198,7 @@ export class AgentService {
         settingSources: [],
         persistSession: false,
         maxTurns: options.maxTurns ?? this.config.get('AGENT_MAX_TURNS', { infer: true }),
-        maxBudgetUsd: this.config.get('AGENT_MAX_BUDGET_USD', { infer: true }),
+        maxBudgetUsd: settings.maxBudgetUsd,
         env: claudeEnv,
         abortController: abort,
         // Bước 42: chỉ nhận sự kiện từng phần khi có người nghe (khung chat theo luồng).
@@ -242,8 +249,10 @@ export class AgentService {
         }
         if (abort.signal.aborted) return stopped();
         const detail = msg.subtype === 'success' ? msg.result : msg.errors.join('; ');
-        this.logger.error(`Agent dừng với lỗi ${msg.subtype}: ${detail} (user ${ctx.user.id || 'khách'})`);
-        break;
+        const subtype = msg.subtype === 'success' ? 'error_api' : msg.subtype;
+        this.logger.error(`Agent dừng với lỗi ${subtype}: ${detail} (${runnerLabel(ctx.source ?? 'chat', ctx.user.id)})`);
+        // Bước 46: kết quả lỗi vẫn có total_cost_usd → mang theo để execute cộng vào bộ đếm chi phí.
+        throw new AgentRunError(subtype, msg.total_cost_usd ?? 0, msg.num_turns ?? turns);
       }
     } catch (err) {
       if (abort.signal.aborted) return stopped();
@@ -252,9 +261,7 @@ export class AgentService {
       options.signal?.removeEventListener('abort', onAbort);
     }
     if (abort.signal.aborted) return stopped();
-    throw new InternalServerErrorException(
-      'AI Agent không hoàn thành được yêu cầu',
-    );
+    throw new AgentRunError('error_no_result', 0, turns);
   }
 
   // Biến môi trường cho tiến trình Claude Code mà Agent SDK khởi chạy.

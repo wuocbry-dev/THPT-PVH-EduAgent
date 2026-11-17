@@ -301,7 +301,7 @@ export class AgentGuardService {
   async afterChat(
     ctx: AgentContext,
     ticket: ChatTicket,
-    result: { ok: boolean; costUsd?: number; numTurns?: number; stopped?: boolean; costEstimated?: boolean },
+    result: { ok: boolean; costUsd?: number; numTurns?: number; stopped?: boolean; costEstimated?: boolean; subtype?: string },
   ): Promise<string | null> {
     if (result.costUsd && result.costUsd > 0) {
       const micro = toMicroUsd(result.costUsd);
@@ -321,6 +321,8 @@ export class AgentGuardService {
         source: ticket.source,
         ...(result.stopped ? { stopped: true } : {}),
         ...(result.costEstimated ? { costEstimated: true } : {}),
+        // Bước 46: lượt lỗi ghi loại lỗi của SDK (error_max_budget_usd, error_max_turns…) cùng chi phí thật.
+        ...(result.subtype ? { subtype: result.subtype } : {}),
         ...(ctx.page ? { page: ctx.page.kind } : {}),
         tools: [...new Set(ctx.toolsUsed ?? [])],
       },
