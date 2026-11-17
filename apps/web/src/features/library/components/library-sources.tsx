@@ -7,12 +7,13 @@ import {
   LIBRARY_SOURCE_NOTE,
   LIBRARY_STORE_LEVEL_NAMES,
   LIBRARY_STORE_LEVELS,
+  SOURCE_HEALTH_NAMES,
   type LibrarySourceDto,
   type LibrarySourceKind,
   type LibraryStoreLevel,
 } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
-import { formatDate } from "@/shared/lib/format";
+import { formatDate, formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, errorClass, ErrorState, Field, Input, Select, Skeleton, Textarea, useConfirm, useToast } from "@/shared/ui";
 import { deleteSource, listSources, saveSource } from "../api/library-api";
@@ -79,7 +80,9 @@ export function LibrarySources() {
                   {s.catalogUrls.length > 0 && ` · ${s.catalogUrls.length} trang danh mục`} · {s.candidates} đề xuất · sửa {formatDate(s.updatedAt)}
                 </span>
                 {s.note && <span className="block text-xs text-warning">{s.note}</span>}
+                <SourceHealthLine source={s} />
               </span>
+              <HealthBadge source={s} />
               <Badge tone={s.maxLevel === "FILE" ? "primary" : "neutral"}>{LIBRARY_STORE_LEVEL_NAMES[s.maxLevel]}</Badge>
               <Badge tone={s.enabled ? "success" : "neutral"}>{s.enabled ? "Đang bật" : "Đang tắt"}</Badge>
               <span className="flex gap-2">
@@ -108,6 +111,36 @@ export function LibrarySources() {
         />
       )}
     </div>
+  );
+}
+
+// Bước 45 – sức khoẻ nguồn (ghi cuối mỗi lượt tìm): Đọc được / Lỗi N lần gần nhất / Chưa dùng. Lỗi từ 5 lần liên tiếp thì
+// cảnh báo nổi bật; không tự tắt nguồn (thủ thư quyết định).
+function HealthBadge({ source: s }: { source: LibrarySourceDto }) {
+  const h = s.health;
+  if (h.status === "OK") return <Badge tone="success">{SOURCE_HEALTH_NAMES.OK}</Badge>;
+  if (h.status === "UNUSED") return <Badge tone="neutral">{SOURCE_HEALTH_NAMES.UNUSED}</Badge>;
+  return <Badge tone={h.warning ? "danger" : "warning"}>{h.failStreak > 0 ? `Lỗi ${h.failStreak} lần gần nhất` : SOURCE_HEALTH_NAMES.FAILING}</Badge>;
+}
+
+function SourceHealthLine({ source: s }: { source: LibrarySourceDto }) {
+  const h = s.health;
+  const needsStart = s.catalogUrls.length === 0 || h.status === "FAILING";
+  return (
+    <>
+      <span className="block text-xs text-muted">
+        30 ngày: {h.proposals30d} đề xuất{h.approvalRate30d !== null ? ` · duyệt ${Math.round(h.approvalRate30d * 100)}%` : ""}
+        {h.lastOkAt ? ` · đọc được gần nhất ${formatDateTime(h.lastOkAt)}` : " · chưa lượt nào đọc được"}
+      </span>
+      {h.status === "FAILING" && h.lastError && (
+        <span className={`block text-xs ${h.warning ? "text-danger" : "text-warning"}`}>
+          {h.warning ? `Lỗi liên tục ${h.failStreak} lần – kiểm tra địa chỉ nguồn. ` : ""}Lỗi gần nhất{h.lastFailAt ? ` (${formatDateTime(h.lastFailAt)})` : ""}: {h.lastError}
+        </span>
+      )}
+      {needsStart && s.enabled && (
+        <span className="block text-xs text-muted">Gợi ý: bấm Sửa để thêm trang bắt đầu (trang danh mục đề thi, văn bản…) giúp trợ lý đọc được nguồn này.</span>
+      )}
+    </>
   );
 }
 
