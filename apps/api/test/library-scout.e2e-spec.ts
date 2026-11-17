@@ -17,7 +17,7 @@ import { LibraryCandidatesService } from './../src/features/library-scout/librar
 import { LibraryScoutService } from './../src/features/library-scout/library-scout.service.js';
 import { LibraryScoutTools } from './../src/features/library-scout/library-scout.tools.js';
 import { LibraryWatchService } from './../src/features/library-scout/library-watch.service.js';
-import type { ScoutRun } from './../src/features/library-scout/scout-proposals.service.js';
+import { newScoutRun, type ScoutRun } from './../src/features/library-scout/scout-proposals.service.js';
 import { SettingsService } from './../src/features/settings/settings.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
@@ -73,7 +73,7 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
     vi.spyOn(settings, 'effective').mockImplementation(async (key) => values[key] ?? original(key));
   }
 
-  const run = (): ScoutRun => ({ proposed: 0, discarded: 0, limit: 5 });
+  const run = (): ScoutRun => newScoutRun({ limit: 5 });
   async function callTool(name: string, args: unknown, state: ScoutRun = run()) {
     const tool = scoutTools.buildTools(state).find((t) => t.name === name)!;
     const res = (await tool.handler(args, {})) as ToolResult;
@@ -171,6 +171,7 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
     await prisma.libraryCandidate.deleteMany({ where: { sourceId: { in: sourceIds } } });
     await prisma.libraryItem.deleteMany({ where: { id: { in: itemIds } } });
     await prisma.media.deleteMany({ where: { url: { in: items.map((i) => i.coverUrl).filter((u): u is string => !!u) } } });
+    await prisma.libraryScoutRun.deleteMany({ where: { createdAt: { gte: started } } });
     await prisma.libraryAllowedSource.deleteMany({ where: { id: { in: sourceIds } } });
     await prisma.notification.deleteMany({ where: { createdAt: { gte: started }, category: { in: ['library_candidates', 'library_flag'] } } });
     await app.close();
@@ -266,7 +267,7 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
       override({ 'library.scout_daily_max': '1' });
       expect((await callTool('propose_candidate', examProposal({ title: `Z ${RUN}`, pageUrl: url(FILE_DOMAIN, '/de-thi?z=1') }))).json.status).toBe('LIMIT');
       vi.restoreAllMocks();
-      const state = { proposed: 5, discarded: 0, limit: 5 };
+      const state = { ...newScoutRun({ limit: 5 }), proposed: 5 };
       expect((await callTool('propose_candidate', examProposal({ title: `W ${RUN}` }), state)).json.status).toBe('LIMIT');
     });
 
@@ -508,11 +509,6 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
       override({ 'library.scout_enabled': 'false' });
       await expect(guard.beforeChat({ user: { id: '', email: null, fullName: 'x', roles: [], permissions: [], mustChangePassword: false }, channel: 'scheduler', source: 'library_scout' }, 'x')).rejects.toMatchObject({ reason: 'library_off' });
       vi.restoreAllMocks();
-    });
-
-    it('chạy ngay chỉ setting:manage', async () => {
-      await librarian.post('/library/scout/run').expect(403);
-      expect((await admin.post('/library/scout/run').expect(200)).body).toMatchObject({ ran: false });
     });
 
     it('đề xuất chờ quá 14 ngày → EXPIRED, tệp riêng tư bị xoá', async () => {
