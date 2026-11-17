@@ -7,6 +7,7 @@ import type { Env } from '../../config/env.validation.js';
 import { isStudentOnly } from '../../common/guards/permission.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { SENSITIVE_PROVIDERS } from './agent-tool-providers.js';
+import { offeredTools } from './agent-tool-rules.js';
 import { AgentGuardService, type ChatTicket } from './agent-guard.service.js';
 import { AgentRunError, runnerLabel, runSettings, type AgentEffort } from './agent-run-settings.js';
 import {
@@ -137,16 +138,23 @@ export class AgentService {
     return { ...response, runId };
   }
 
-  // Bộ tool của người dùng; tắt `agent.sensitive_tools` thì bỏ hẳn nhóm tool xác nhận 2 bước.
-  // `readonly` (tác vụ định kỳ): luôn bỏ nhóm xác nhận 2 bước và chỉ giữ tool nằm trong danh sách đọc viết tay.
+  // Bộ tool của người dùng. Thứ tự lọc (bước 47): quyền thật của người hỏi theo bảng AGENT_TOOL_RULES (bỏ tool không dùng
+  // được, sắp theo thứ tự cố định của bảng) → công tắc `agent.sensitive_tools` (bỏ nhóm xác nhận 2 bước) → `readonly`
+  // (tác vụ định kỳ: luôn bỏ nhóm xác nhận 2 bước, chỉ giữ tool đọc) → tool riêng của lượt (`extra`, không lọc).
+  // Service vẫn kiểm quyền như cũ; tác vụ định kỳ lọc theo quyền của chủ ĐỌC LẠI lúc chạy.
   async buildTools(ctx: AgentContext, mode: 'all' | 'readonly' | 'none' = 'all', extra: AgentTool[] = []): Promise<AgentTool[]> {
     const sensitive = mode === 'all' && (await this.guard.sensitiveToolsEnabled());
     const isSensitive = (p: AgentToolProvider) => SENSITIVE_PROVIDERS.some((cls) => p instanceof cls);
     let tools =
       mode === 'none'
         ? []
-        : this.providers.filter((p) => sensitive || !isSensitive(p)).flatMap((p) => p.buildTools(ctx));
+        : offeredTools(
+            ctx.user,
+            this.providers.filter((p) => sensitive || !isSensitive(p)).flatMap((p) => p.buildTools(ctx)),
+            (name) => this.logger.error(`Tool "${name}" chưa khai trong AGENT_TOOL_RULES nên bị bỏ khỏi bộ tool`),
+          );
     if (mode === 'readonly') tools = readonlyTools(tools);
+    ctx.toolsOffered = tools.length + extra.length;
     return [...tools, ...extra].map((t) => withAudit(t, ctx, this.audit, () => this.guard.toolDenied(ctx)));
   }
 
@@ -176,7 +184,7 @@ export class AgentService {
       options: {
         model: settings.model,
         ...(settings.effort ? { effort: settings.effort } : {}),
-        systemPrompt: options.systemPrompt ?? buildSystemPrompt(ctx),
+        systemPrompt: options.systemPrompt ?? buildSystemPrompt(ctx, { toolNames: tools.map((t) => t.name) }),
         // Tắt toàn bộ tool có sẵn của Claude Code (Bash, Read, Edit, WebFetch...):
         // agent chỉ được dùng các tool nghiệp vụ của hệ thống. Bước 44: riêng trợ lý tìm tài liệu có thêm WebSearch.
         tools: webSearch ? [WEB_SEARCH_TOOL] : [],

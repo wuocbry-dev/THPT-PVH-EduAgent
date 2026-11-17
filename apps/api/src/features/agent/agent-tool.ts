@@ -28,6 +28,8 @@ export interface AgentContext {
   page?: AssistantPageRef;
   // Bước 42: tên các tool đã gọi trong lượt (ghi vào audit agent.chat, chép sang đánh giá 👍/👎). Không có tham số.
   toolsUsed?: string[];
+  // Bước 47: số tool được đưa cho lượt này (sau khi lọc theo quyền) – ghi vào audit agent.chat, không có tên.
+  toolsOffered?: number;
   // Bước 42: phát sự kiện luồng (chữ chạy). Chỉ có khi trả lời theo luồng; không bao giờ gửi tham số/kết quả tool.
   emit?: (event: AssistantStreamEvent) => void;
 }

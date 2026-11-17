@@ -325,6 +325,8 @@ export class AgentGuardService {
         ...(result.subtype ? { subtype: result.subtype } : {}),
         ...(ctx.page ? { page: ctx.page.kind } : {}),
         tools: [...new Set(ctx.toolsUsed ?? [])],
+        // Bước 47: số tool được đưa (sau khi lọc theo quyền), không có tên.
+        ...(ctx.toolsOffered !== undefined ? { toolsOffered: ctx.toolsOffered } : {}),
       },
       ok: result.ok,
       error: result.ok ? undefined : 'Trợ lý AI không hoàn thành yêu cầu',
