@@ -302,14 +302,14 @@ describe('Yêu cầu trợ lý thư viện đề xuất thêm (bước 45, e2e)'
       expect(note.body).toContain('hoàn lại');
     });
 
-    it('chạm trần chi phí → FAILED kèm lý do, hoàn lượt bấm', async () => {
+    it('chạm trần chi phí → 429 ngay (bước 46: dưới ngân sách tối thiểu), không tạo lượt, không trừ lượt bấm', async () => {
       setup({ 'agent.library_scout_daily_cost_usd': '0.01' });
       await limits.increment('agent-cost-library', day(), 3600, 20_000);
       const before = await used(librarianId);
-      const res = (await librarian.post('/library/scout/requests').send({ count: 1 }).expect(202)).body as ScoutRequestResultDto;
-      const run = await waitRun(res.runId);
-      expect(run.status).toBe('FAILED');
-      expect(run.reason).toMatch(/trần chi phí/);
+      const runs = await prisma.libraryScoutRun.count();
+      const res = await librarian.post('/library/scout/requests').send({ count: 1 }).expect(429);
+      expect(String(res.body.message)).toMatch(/gần hết ngân sách/);
+      expect(await prisma.libraryScoutRun.count()).toBe(runs);
       expect(await used(librarianId)).toBe(before);
       await limits.reset('agent-cost-library', day());
     });
