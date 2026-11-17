@@ -82,6 +82,7 @@ export const SETTING_KEYS = [
   'library.scout_enabled',
   'library.scout_daily_max',
   'library.scout_time',
+  'library.scout_auto_schedule',
   'library.scout_manual_daily_max',
   'library.scout_manual_per_user',
   'library.report_hide_threshold',
@@ -120,7 +121,9 @@ export interface SettingMeta {
   // Kiểu ô nhập trên giao diện.
   // toggle = công tắc bật/tắt, giá trị lưu là 'true' hoặc 'false'.
   // media = chọn một ảnh trong thư viện ảnh của các bài đã đăng (lưu mã media).
-  input: 'text' | 'tel' | 'email' | 'url' | 'time' | 'number' | 'toggle' | 'json' | 'media';
+  input: 'text' | 'tel' | 'email' | 'url' | 'time' | 'number' | 'toggle' | 'json' | 'media' | 'select';
+  // Bước 46: input = 'select' – các giá trị được chọn (máy chủ kiểm lại bằng zod).
+  options?: readonly { value: string; label: string }[];
 }
 
 export const SETTING_META: Record<SettingKey, SettingMeta> = {
@@ -389,6 +392,19 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     optional: false,
     input: 'time',
   },
+  'library.scout_auto_schedule': {
+    label: 'Lịch chạy tự động của trợ lý tìm tài liệu',
+    description:
+      'Mỗi ngày, hai lần mỗi tuần (thứ Hai và thứ Năm), hoặc tắt (chỉ chạy khi thủ thư/Ban giám hiệu bấm "Yêu cầu đề xuất thêm"). Giờ chạy theo ô trên. Công tắc "Bật trợ lý tìm tài liệu" vẫn là công tắc tổng.',
+    defaultValue: 'daily',
+    optional: false,
+    input: 'select',
+    options: [
+      { value: 'daily', label: 'Mỗi ngày' },
+      { value: 'twice_weekly', label: 'Thứ Hai và thứ Năm' },
+      { value: 'off', label: 'Tắt (chỉ bấm tay)' },
+    ],
+  },
   'library.scout_manual_daily_max': {
     label: 'Số đề xuất tối đa mỗi ngày theo yêu cầu của thủ thư/BGH',
     description:
@@ -578,6 +594,7 @@ export interface SettingDto {
   label: string;
   description: string;
   input: SettingMeta['input'];
+  options?: SettingMeta['options'];
   optional: boolean;
   defaultValue: string;
   // Giá trị đang lưu; null = chưa cấu hình (đang dùng mặc định).

@@ -120,6 +120,7 @@ export class SettingsService {
         label: meta.label,
         description: meta.description,
         input: meta.input,
+        ...(meta.options ? { options: meta.options } : {}),
         optional: meta.optional,
         defaultValue: meta.defaultValue,
         value: row?.value ?? null,
