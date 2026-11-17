@@ -1,6 +1,7 @@
 import { ABSENCE_SESSIONS, AUDIENCES, EVENT_REMIND_MAX, EVENT_REMIND_OPTIONS, PLAN_MAX_STEPS_LIMIT, TASK_GROUPS, TASK_PRIORITIES, TASK_REMIND_MESSAGE_MAX, type PlanStepKind } from '@pvh/shared';
 import { z } from 'zod';
 import { newPostToolSchema } from '../posts/dto/create-post.dto.js';
+import type { PermissionRequirement } from '../agent/agent-tool-rules.js';
 
 // Bước 39 – dữ liệu của từng loại bước (tool `propose_plan`). Mỗi loại chuyển sang đúng input của service nghiệp vụ;
 // service tự kiểm quyền, làm sạch nội dung, ghi audit như khi thao tác trên web.
@@ -87,6 +88,33 @@ export const PLAN_STEP_SCHEMAS = {
     reason: z.string().trim().max(200).optional(),
   }),
 } satisfies Record<PlanStepKind, z.ZodObject>;
+
+// Bước 47: quyền để được ĐỀ XUẤT từng loại bước – đúng quyền mà hàm xem trước của service kiểm (`check` ở
+// AgentPlansService). Tool propose_plan của mỗi người chỉ mô tả và nhận các loại bước người đó làm được; service vẫn kiểm
+// lại từng bước lúc đề xuất và lúc chạy.
+export const PLAN_STEP_REQUIRES = {
+  // EventsService.previewCreate: post:approve (sự kiện là việc của BGH, Biên tập viên).
+  create_event: { anyOf: ['post:approve'] },
+  send_announcement: { anyOf: ['announcement:send'] },
+  create_task: { anyOf: ['task:assign'] },
+  create_post_draft: { anyOf: ['post:create'] },
+  submit_post: { anyOf: ['post:create'] },
+  // Luật `approve` của POST_RULES cần đủ post:approve và post:schedule.
+  schedule_post: { allOf: ['post:approve', 'post:schedule'] },
+  remind_task: { anyOf: ['task:assign'] },
+  record_absence: { anyOf: ['timetable:manage'] },
+  create_substitution: { anyOf: ['timetable:manage'] },
+} as const satisfies Record<PlanStepKind, PermissionRequirement>;
+
+// Schema của tool propose_plan cho một người: chỉ các loại bước họ làm được (thứ tự cố định theo PLAN_STEP_KINDS).
+export function proposePlanSchemaFor(kinds: readonly PlanStepKind[]) {
+  const options = kinds.map((k) => PLAN_STEP_SCHEMAS[k]);
+  const step = options.length === 1 ? options[0]! : z.discriminatedUnion('kind', options as [ (typeof options)[number], ...(typeof options)[number][] ]);
+  return {
+    title: proposePlanSchema.title,
+    steps: z.array(step).min(1).max(PLAN_MAX_STEPS_LIMIT),
+  };
+}
 
 export const planStepSchema = z.discriminatedUnion('kind', [
   PLAN_STEP_SCHEMAS.create_event,

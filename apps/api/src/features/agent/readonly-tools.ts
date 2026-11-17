@@ -1,47 +1,10 @@
 import type { AgentTool } from './agent-tool.js';
+import { AGENT_TOOL_MODES } from './agent-tool-rules.js';
 
-// Bước 38 – chế độ CHỈ ĐỌC (tác vụ định kỳ): tool được dùng phải vừa nằm trong danh sách viết tay dưới đây, vừa có
-// `readOnlyHint`. Gắn nhầm cờ cho một tool ghi không làm nó lọt vào routine; tool mới chưa khai báo ở AGENT_TOOL_MODES
-// thì bị loại (và unit test `readonly-tools.spec.ts` đỏ cho tới khi khai báo).
-export const AGENT_TOOL_MODES = {
-  // Bài viết
-  list_posts: 'read',
-  list_categories: 'read',
-  get_post_draft: 'read',
-  create_post_draft: 'write',
-  create_post_with_media: 'write',
-  update_post_draft: 'write',
-  submit_post_for_review: 'write',
-  create_announcement: 'write',
-  // Xác nhận 2 bước
-  approve_post: 'write',
-  schedule_post: 'write',
-  reschedule_post: 'write',
-  unpublish_post: 'write',
-  create_and_publish_post: 'write',
-  create_routine: 'write',
-  propose_plan: 'write',
-  // Công việc
-  check_deadlines: 'read',
-  list_assignees: 'read',
-  list_assignee_groups: 'read',
-  update_task_status: 'write',
-  create_task: 'write',
-  task_progress: 'read',
-  // Thông báo, tài liệu gửi kèm (bước 39)
-  find_audience: 'read',
-  read_document: 'read',
-  attach_document: 'write',
-  // Hệ thống, thời khoá biểu, thư viện
-  get_system_status: 'read',
-  summarize_day: 'read',
-  get_timetable: 'read',
-  find_substitutes: 'read',
-  explain_timetable_gaps: 'read',
-  search_library: 'read',
-  // Bước 42: trang người dùng đang xem (chỉ đọc, service tự kiểm quyền).
-  get_current_page: 'read',
-} as const satisfies Record<string, 'read' | 'write'>;
+// Bước 38 – chế độ CHỈ ĐỌC (tác vụ định kỳ): tool được dùng phải vừa là `read` trong bảng quy tắc (bước 47:
+// AGENT_TOOL_RULES ở agent-tool-rules.ts, nguồn duy nhất), vừa có `readOnlyHint`. Gắn nhầm cờ cho một tool ghi không làm
+// nó lọt vào routine; tool chưa khai trong bảng thì bị loại (và unit test đỏ cho tới khi khai).
+export { AGENT_TOOL_MODES, type AgentToolName } from './agent-tool-rules.js';
 
 // Bước 41: tool dựng riêng theo từng lượt cho học sinh ("Hỏi bài") và khách trên website ("Hỏi nhà trường"). Không thuộc
 // provider nào nên không bao giờ lọt vào bộ tool của nhân sự; tất cả CHỈ ĐỌC (readonly-tools.spec.ts kiểm).
@@ -62,8 +25,6 @@ export const SCOUT_TOOL_NAMES = [
   'propose_candidate',
   'report_superseded',
 ] as const;
-
-export type AgentToolName = keyof typeof AGENT_TOOL_MODES;
 
 export const READONLY_TOOL_NAMES: readonly string[] = Object.entries(AGENT_TOOL_MODES)
   .filter(([, mode]) => mode === 'read')
