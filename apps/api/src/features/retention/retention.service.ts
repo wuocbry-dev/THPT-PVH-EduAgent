@@ -120,6 +120,11 @@ export class RetentionService {
         return this.prisma.$executeRaw(Prisma.sql`
           DELETE FROM "library_reports" WHERE "id" IN (
             SELECT "id" FROM "library_reports" WHERE "item_id" IS NULL AND "created_at" < ${cutoff} LIMIT ${limit})`);
+      case 'library_scout_runs':
+        // Lượt đang chờ/đang chạy không bao giờ bị xoá ở đây.
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "library_scout_runs" WHERE "id" IN (
+            SELECT "id" FROM "library_scout_runs" WHERE "status" IN ('DONE', 'FAILED', 'SKIPPED') AND "created_at" < ${cutoff} LIMIT ${limit})`);
     }
   }
 }

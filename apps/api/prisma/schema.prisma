@@ -146,6 +146,7 @@ model User {
   submittedLibraryItems     LibraryItem[]            @relation("LibraryItemSubmitter")
   reviewedLibraryItems      LibraryItem[]            @relation("LibraryItemReviewer")
   reviewedLibraryCandidates LibraryCandidate[]       @relation("LibraryCandidateReviewer")
+  libraryScoutRuns          LibraryScoutRun[]        @relation("LibraryScoutRunRequester")
   libraryReports            LibraryReport[]
   libraryFavorites          LibraryFavorite[]
   libraryProgress           LibraryReadingProgress[]
@@ -956,6 +957,7 @@ model Subject {
   assessments         Assessment[]
   libraryItems        LibraryItem[]
   libraryCandidates   LibraryCandidate[]
+  libraryScoutRuns    LibraryScoutRun[]
   quizzes             Quiz[]
 
   @@map("subjects")
@@ -1832,6 +1834,12 @@ model LibraryAllowedSource {
   catalogUrls String[]          @default([]) @map("catalog_urls")
   enabled     Boolean           @default(true)
   note        String?           @db.VarChar(500)
+  // Bước 45 – sức khoẻ nguồn, ghi gộp một lần cuối mỗi lượt tìm (không ghi mỗi request). Lượt có lần đọc được → fail_streak
+  // về 0; lượt chỉ toàn lỗi → cộng số lần lỗi. last_error đã làm sạch (không URL đầy đủ), ≤ 200 ký tự. Không tự tắt nguồn.
+  lastOkAt    DateTime?         @map("last_ok_at") @db.Timestamptz
+  lastFailAt  DateTime?         @map("last_fail_at") @db.Timestamptz
+  failStreak  Int               @default(0) @map("fail_streak")
+  lastError   String?           @map("last_error") @db.VarChar(200)
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1839,6 +1847,53 @@ model LibraryAllowedSource {
   items      LibraryItem[]
 
   @@map("library_sources")
+}
+
+enum LibraryScoutTrigger {
+  AUTO
+  MANUAL
+}
+
+enum LibraryScoutRunStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  SKIPPED
+}
+
+// Bước 45 – mỗi lượt tìm của trợ lý thư viện (tự động hằng ngày hoặc thủ thư/BGH bấm "Yêu cầu đề xuất thêm").
+// CHỈ MỘT lượt QUEUED/RUNNING cùng lúc: index duy nhất một phần trên biểu thức hằng (trong migration) → 409.
+// `note` là ghi chú đã chuẩn hoá, chỉ người có library:manage đọc; prompt chỉ nhận các trường đã tách (parseScoutNote).
+model LibraryScoutRun {
+  id              BigInt                @id @default(autoincrement())
+  trigger         LibraryScoutTrigger
+  requestedBy     BigInt?               @map("requested_by")
+  // Số đề xuất xin và số được chạy (trần toàn trường còn ít hơn thì chạy với số còn lại).
+  requested       Int
+  count           Int
+  subjectId       BigInt?               @map("subject_id")
+  gradeLevel      Int?                  @map("grade_level")
+  type            LibraryCandidateType?
+  note            String?               @db.VarChar(150)
+  status          LibraryScoutRunStatus @default(QUEUED)
+  proposed        Int                   @default(0)
+  discarded       Int                   @default(0)
+  // Bị luật định hướng/đa dạng nguồn từ chối (trước khi tải).
+  rejectedByRules Int                   @default(0) @map("rejected_by_rules")
+  sourcesUsed     Int                   @default(0) @map("sources_used")
+  sourcesFailed   Int                   @default(0) @map("sources_failed")
+  reason          String?               @db.VarChar(300)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  startedAt       DateTime?             @map("started_at") @db.Timestamptz
+  finishedAt      DateTime?             @map("finished_at") @db.Timestamptz
+
+  requester  User?              @relation("LibraryScoutRunRequester", fields: [requestedBy], references: [id], onDelete: SetNull)
+  subject    Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  candidates LibraryCandidate[]
+
+  @@index([createdAt])
+  @@map("library_scout_runs")
 }
 
 // Đề xuất của trợ lý: tệp (nếu mức FILE) và ảnh bìa dự kiến nằm trong KHO RIÊNG TƯ; chưa duyệt thì không bao giờ có ảnh
@@ -1885,9 +1940,12 @@ model LibraryCandidate {
   reviewedBy    BigInt?                @map("reviewed_by")
   reviewedAt    DateTime?              @map("reviewed_at") @db.Timestamptz
   libraryItemId BigInt?                @unique @map("library_item_id")
+  // Bước 45: lượt tìm tạo ra đề xuất (lượt bị dọn sau 180 ngày thì để trống).
+  runId         BigInt?                @map("run_id")
   createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime               @updatedAt @map("updated_at") @db.Timestamptz
 
+  run         LibraryScoutRun?     @relation(fields: [runId], references: [id], onDelete: SetNull)
   source      LibraryAllowedSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
   subject     Subject?             @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   reviewer    User?                @relation("LibraryCandidateReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
@@ -1895,6 +1953,7 @@ model LibraryCandidate {
 
   @@index([status, createdAt])
   @@index([sourceId])
+  @@index([runId])
   @@map("library_candidates")
 }
 

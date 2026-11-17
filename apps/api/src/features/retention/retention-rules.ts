@@ -15,7 +15,8 @@ export type PurgeKind =
   | 'event_reminders'
   | 'email_tokens'
   | 'library_candidates'
-  | 'library_reports';
+  | 'library_reports'
+  | 'library_scout_runs';
 
 export interface PurgeSpec {
   kind: PurgeKind;
@@ -32,6 +33,8 @@ export const EMAIL_TECH_KEEP_DAYS = 30;
 // đã bị xoá (item_id rỗng) giữ 30 ngày.
 export const LIBRARY_CANDIDATE_KEEP_DAYS = 180;
 export const LIBRARY_ORPHAN_REPORT_KEEP_DAYS = 30;
+// Bước 45: lượt tìm của trợ lý thư viện (đã kết thúc) giữ 180 ngày; đề xuất còn lại thì run_id về rỗng.
+export const LIBRARY_SCOUT_RUN_KEEP_DAYS = 180;
 
 export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'audit_logs', table: 'audit_logs', setting: 'retention.audit_days', label: 'Nhật ký hoạt động thường' },
@@ -52,6 +55,7 @@ export const PURGE_SPECS: readonly PurgeSpec[] = [
     label: 'Đề xuất của trợ lý thư viện đã từ chối, hết hạn hoặc bị bỏ',
   },
   { kind: 'library_reports', table: 'library_reports', setting: null, fixedDays: LIBRARY_ORPHAN_REPORT_KEEP_DAYS, label: 'Báo cáo của tài liệu đã xoá' },
+  { kind: 'library_scout_runs', table: 'library_scout_runs', setting: null, fixedDays: LIBRARY_SCOUT_RUN_KEEP_DAYS, label: 'Lượt tìm của trợ lý thư viện đã xong' },
 ];
 
 // Bảng KHÔNG BAO GIỜ bị job lưu giữ xoá: điểm và lịch sử điểm, tổng kết, rèn luyện, xếp lớp, chuyển lớp, lịch sử sửa bài

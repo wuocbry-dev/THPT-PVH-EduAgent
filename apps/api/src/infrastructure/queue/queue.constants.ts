@@ -53,6 +53,8 @@ export const JOB_MAIL_ADDRESS = 'address'; // bước 43: email xác minh địa
 // và tệp ở nguồn của tài liệu đã đăng mỗi tuần.
 export const JOB_LIBRARY_SCOUT = 'scout';
 export const JOB_LIBRARY_SCOUT_CLEANUP = 'cleanup';
+// Bước 45: lượt tìm theo yêu cầu của thủ thư/BGH (data: { runId }); lượt tự động thử lại dùng JOB_LIBRARY_SCOUT với { retry: true }.
+export const JOB_LIBRARY_SCOUT_REQUEST = 'request';
 export const JOB_LIBRARY_WATCH = 'watch';
 export const SCHEDULER_LIBRARY_SCOUT = 'library-scout-daily';
 export const SCHEDULER_LIBRARY_SCOUT_CLEANUP = 'library-scout-cleanup';
