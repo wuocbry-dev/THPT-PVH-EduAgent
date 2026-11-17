@@ -23,8 +23,9 @@ import { SettingsService } from '../settings/settings.service.js';
 import { MonitoringAlertsService } from './monitoring-alerts.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Lỗi tool vì thiếu quyền: thông điệp của assertPermission / các ForbiddenException trong service.
-const DENIED_SQL = `(payload->>'error') ILIKE '%không có quyền%' OR (payload->>'error') ILIKE '%không được%'`;
+// Lỗi tool vì thiếu quyền: từ bước 47 withAudit đánh dấu `meta.denied` (ForbiddenException); dòng cũ hơn nhận theo thông
+// điệp của assertPermission / các ForbiddenException trong service.
+const DENIED_SQL = `(payload->'meta'->>'denied') = 'true' OR (payload->>'error') ILIKE '%không có quyền%' OR (payload->>'error') ILIKE '%không được%'`;
 
 // Thống kê AI Agent (bước 27) cho trang /admin/giam-sat-ai, quyền system:read.
 // Chỉ đếm từ audit_logs (agent.chat, agent:<tool>) và agent_actions: CHỈ số lượng và tên tool,
@@ -44,7 +45,7 @@ export class AgentStatsService {
     assertPermission(actor, 'system:read');
     const span = Math.min(Math.max(days, 1), AGENT_STATS_MAX_DAYS);
     const since = new Date(Date.now() - span * DAY_MS);
-    const [perDay, byRole, tools, actions, today, limits, switches, alerts, sources, skipped, proactive, routines] = await Promise.all([
+    const [perDay, deniedPerDay, byRole, tools, actions, today, limits, switches, alerts, sources, skipped, proactive, routines] = await Promise.all([
       this.prisma.$queryRaw<{ day: string; channel: string; commands: number; errors: number; flagged: number; cost: number | null }[]>`
         SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day, channel,
                count(*)::int AS commands,
@@ -54,6 +55,14 @@ export class AgentStatsService {
         FROM audit_logs
         WHERE action = 'agent.chat' AND created_at >= ${since}
         GROUP BY 1, 2`,
+      // Bước 47: lượt tool bị từ chối vì thiếu quyền theo ngày (chỉ đếm dòng audit agent:<tool>, không đọc tham số).
+      this.prisma.$queryRawUnsafe<{ day: string; denied: number }[]>(
+        `SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day, count(*)::int AS denied
+         FROM audit_logs
+         WHERE action LIKE 'agent:%' AND created_at >= $1 AND payload->>'ok' = 'false' AND (${DENIED_SQL})
+         GROUP BY 1`,
+        since,
+      ),
       this.prisma.$queryRaw<{ role: string; commands: number }[]>`
         SELECT r.code AS role, count(*)::int AS commands
         FROM audit_logs a
@@ -142,6 +151,7 @@ export class AgentStatsService {
           errors: sum((r) => r.errors),
           flagged: sum((r) => r.flagged),
           costUsd: Math.round(sum((r) => r.cost ?? 0) * 10_000) / 10_000,
+          denied: deniedPerDay.find((r) => r.day === day)?.denied ?? 0,
         };
       }),
       byRole,

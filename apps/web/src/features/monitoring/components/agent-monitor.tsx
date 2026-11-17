@@ -58,6 +58,7 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
   const errors = data.days.reduce((s, d) => s + d.errors, 0);
   const flagged = data.days.reduce((s, d) => s + d.flagged, 0);
   const cost = data.days.reduce((s, d) => s + d.costUsd, 0);
+  const denied = data.days.reduce((s, d) => s + d.denied, 0);
   const { today } = data;
 
   return (
@@ -122,6 +123,19 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
           alertLabel="Ngày có tin nghi tiêm lệnh"
           points={data.days.map((d) => ({ hour: d.day, value: d.web + d.telegram, alert: d.flagged > 0 }))}
         />
+        <HourBars
+          title="Lượt gọi tool bị từ chối vì thiếu quyền mỗi ngày"
+          unit="lượt"
+          labelOf={dayLabel}
+          rangeLabel={`${days} ngày gần nhất – tổng ${denied.toLocaleString("vi-VN")} lượt`}
+          keyHeader="Ngày"
+          alertLabel="Ngày có lượt bị từ chối"
+          points={data.days.map((d) => ({ hour: d.day, value: d.denied, alert: d.denied > 0 }))}
+        />
+        <p className="text-xs text-muted">
+          Trợ lý chỉ được đưa tool đúng quyền của người hỏi nên số này thường gần 0 (còn lại là việc ngoài phạm vi, ví dụ lớp không dạy). Tăng đột biến thì xem cột
+          &quot;Thiếu quyền&quot; ở bảng tool bên dưới.
+        </p>
         <div className="grid gap-4 md:grid-cols-2">
           <SimpleTable
             caption="Theo kênh"

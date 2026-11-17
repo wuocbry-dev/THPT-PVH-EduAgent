@@ -41,8 +41,10 @@ export function withAudit(
         return result;
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
-        await audit.record({ ...entry, ok: false, error, meta: meta() });
-        if (err instanceof ForbiddenException) await onDenied?.();
+        // Bước 47: lượt bị từ chối vì thiếu quyền đánh dấu `meta.denied` (Giám sát AI đếm theo ngày, chỉ số lượng + tên tool).
+        const denied = err instanceof ForbiddenException;
+        await audit.record({ ...entry, ok: false, error, meta: { ...meta(), ...(denied ? { denied: true } : {}) } });
+        if (denied) await onDenied?.();
         return errorResult(error);
       }
     },

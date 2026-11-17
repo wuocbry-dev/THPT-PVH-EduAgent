@@ -218,6 +218,8 @@ export interface AgentDayStatDto {
   errors: number;
   flagged: number;
   costUsd: number;
+  // Bước 47: lượt gọi tool bị từ chối vì thiếu quyền trong ngày (giảm sau khi lọc tool theo quyền).
+  denied: number;
 }
 
 export interface AgentToolStatDto {
