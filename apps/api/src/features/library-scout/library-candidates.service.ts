@@ -30,6 +30,8 @@ const INCLUDE = {
   subject: { select: { name: true } },
   reviewer: { select: { fullName: true } },
   libraryItem: { select: { slug: true } },
+  // Bước 45: lượt bấm tay → nhãn "Theo yêu cầu của …: <ghi chú>" (chỉ người có library:manage thấy).
+  run: { select: { trigger: true, note: true, requester: { select: { fullName: true } } } },
 } satisfies Prisma.LibraryCandidateInclude;
 type Row = Prisma.LibraryCandidateGetPayload<{ include: typeof INCLUDE }>;
 
@@ -253,11 +255,12 @@ export class LibraryCandidatesService {
     return expired;
   }
 
-  // Báo người có library:manage: một tin/ngày (web + email loại library_candidates).
-  async notifyNew(count: number, now = new Date()): Promise<void> {
+  // Báo người có library:manage: một tin/ngày (web + email loại library_candidates). Bước 45: người bấm "Yêu cầu đề xuất
+  // thêm" (`exclude`) đã nhận thông báo riêng của lượt nên không nhận thêm tin chung.
+  async notifyNew(count: number, exclude: bigint | null = null, now = new Date()): Promise<void> {
     if (count <= 0) return;
     try {
-      const managers = await this.hide.managers();
+      const managers = (await this.hide.managers()).filter((id) => id !== exclude);
       const day = vnDayMark(now);
       await this.notifications.notify(
         managers.map((userId) => ({
@@ -360,6 +363,7 @@ function toDto(row: Row): LibraryCandidateDto {
     libraryItemId: row.libraryItemId?.toString() ?? null,
     libraryItemSlug: row.libraryItem?.slug ?? null,
     droppedPoints: row.droppedPoints,
+    request: row.run?.trigger === 'MANUAL' ? { byName: row.run.requester?.fullName ?? null, note: row.run.note } : null,
     createdAt: row.createdAt.toISOString(),
   };
 }

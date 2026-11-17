@@ -109,6 +109,8 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
   'library.scout_enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
   'library.scout_daily_max': intIn(1, 10),
+  'library.scout_manual_daily_max': intIn(1, 20),
+  'library.scout_manual_per_user': intIn(1, 10),
   'library.scout_time': z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ dạng HH:mm (00:00–23:59)'),
   'library.report_hide_threshold': intIn(1, 20),
   'agent.routines_per_user': z

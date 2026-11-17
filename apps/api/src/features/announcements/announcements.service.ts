@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { excerpt, type Audience, type ImportantQuotaDto } from '@pvh/shared';
+import { EMAIL_CATEGORIES, excerpt, portalLinkFor, type Audience, type EmailCategory, type ImportantQuotaDto } from '@pvh/shared';
 import { defang } from '../../common/utils/defang.js';
 import { audienceRecipients } from '../notifications/audience-recipients.js';
 import { EmailDispatchService } from '../notifications/email-dispatch.service.js';
@@ -97,6 +97,7 @@ export class AnnouncementsService {
         editedAt: a.editedAt?.toISOString() ?? null,
         attachments: a.attachments.map((x) => toPrivateFileDto(x.file)),
         important: a.important,
+        link: null,
       })),
       ...notifications.map((n) => ({
         kind: 'NOTIFICATION' as const,
@@ -111,6 +112,8 @@ export class AnnouncementsService {
         editedAt: null,
         attachments: [],
         important: false,
+        // Bước 45: thông báo hệ thống có loại tin → nút "Mở trang" tới đúng trang trong cổng của người nhận.
+        link: n.category && n.category in EMAIL_CATEGORIES ? portalLinkFor(user.roles, n.category as EmailCategory) : null,
       })),
     ]
       // Bước 43: thông báo quan trọng chưa đọc nổi lên đầu, rồi tới mục ghim, rồi mới nhất trước.

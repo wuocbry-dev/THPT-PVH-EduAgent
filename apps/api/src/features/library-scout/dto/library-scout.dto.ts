@@ -1,5 +1,7 @@
 import {
   CANDIDATE_STATUSES,
+  CANDIDATE_TYPES,
+  SCOUT_REQUEST_MAX_COUNT,
   LIBRARY_AUDIENCES,
   LIBRARY_DESCRIPTION_MAX,
   LIBRARY_SOURCE_KINDS,
@@ -68,3 +70,16 @@ export const rejectSchema = z.object({
   reason: z.string().trim().min(3, 'Cần ghi lý do từ chối (ít nhất 3 ký tự)').max(500),
 });
 export type RejectInput = z.infer<typeof rejectSchema>;
+
+// Bước 45 – "Yêu cầu đề xuất thêm" (thủ thư/BGH). Ghi chú nhận thô ở đây (≤ 500 để còn báo lỗi tiếng Việt), service chuẩn hoá
+// (normalizeScoutNote) rồi mới kiểm ≤ 150 ký tự, liên kết, ký tự lạ, tín hiệu chèn lệnh.
+export const scoutRequestSchema = z
+  .object({
+    count: z.number({ error: 'Chọn số lượng đề xuất' }).int().min(1).max(SCOUT_REQUEST_MAX_COUNT, `Mỗi lần tối đa ${SCOUT_REQUEST_MAX_COUNT} đề xuất`),
+    subjectId: id.nullish().transform((v) => v ?? null),
+    gradeLevel: z.number().int().min(10).max(12).nullish().transform((v) => v ?? null),
+    type: z.enum(CANDIDATE_TYPES).nullish().transform((v) => v ?? null),
+    note: z.string().max(500, 'Ghi chú quá dài').nullish().transform((v) => v ?? null),
+  })
+  .strict();
+export type ScoutRequestBody = z.infer<typeof scoutRequestSchema>;

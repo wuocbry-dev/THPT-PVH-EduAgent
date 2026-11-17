@@ -362,7 +362,8 @@ export const ROUTES: Record<string, Access> = {
   'POST /library/candidates/:id/preview': ['library:manage'], // URL ký sẵn 5 phút (tệp, bìa dự kiến, đáp án)
   'POST /library/candidates/:id/approve': ['library:manage'], // danh sách kiểm bắt buộc; PENDING → APPROVED có điều kiện
   'POST /library/candidates/:id/reject': ['library:manage'], // lý do bắt buộc
-  'POST /library/scout/run': ['setting:manage'], // chạy ngay một lượt (vẫn qua công tắc, trần chi phí, trần đề xuất)
+  'POST /library/scout/requests': ['library:manage'], // bước 45: yêu cầu đề xuất thêm (số lượng, định hướng, ghi chú); 202, chạy nền
+  'GET /library/scout/requests/status': ['library:manage'], // lượt đang chạy, số còn lại hôm nay, 10 lượt gần nhất, danh sách môn
   'GET /library/candidate-files/:id': 'public', // chỉ driver local; token HMAC `get` 5 phút, cấp sau khi kiểm library:manage
 
   // Trắc nghiệm ôn tập (bước 22): không tính vào điểm. Học sinh làm bài đúng đối tượng; đề không có đáp án đúng.

@@ -10,25 +10,27 @@ import {
   candidatesQuerySchema,
   previewSchema,
   rejectSchema,
+  scoutRequestSchema,
   sourceSchema,
   type ApproveInput,
   type CandidatesQuery,
   type PreviewInput,
   type RejectInput,
+  type ScoutRequestBody,
   type SourceInput,
 } from './dto/library-scout.dto.js';
 import { LibraryCandidatesService } from './library-candidates.service.js';
-import { LibraryScoutService } from './library-scout.service.js';
 import { LibrarySourcesService } from './library-sources.service.js';
+import { ScoutRequestsService } from './scout-requests.service.js';
 
-// Bước 44 – trợ lý tìm tài liệu: nguồn được phép, hàng chờ "Đề xuất từ trợ lý" (library:manage), chạy ngay (setting:manage).
-// Quyền kiểm trong service, trước khi đọc bản ghi.
+// Bước 44 – trợ lý tìm tài liệu: nguồn được phép, hàng chờ "Đề xuất từ trợ lý" (library:manage). Bước 45: "Yêu cầu đề xuất
+// thêm" (library:manage, thay đường chạy ngay của ADMIN đã bỏ). Quyền kiểm trong service, trước khi đọc bản ghi hay input.
 @Controller('library')
 export class LibraryScoutController {
   constructor(
     private readonly sources: LibrarySourcesService,
     private readonly candidates: LibraryCandidatesService,
-    private readonly scout: LibraryScoutService,
+    private readonly requests: ScoutRequestsService,
   ) {}
 
   @Get('sources')
@@ -82,11 +84,18 @@ export class LibraryScoutController {
     return this.candidates.reject(user, id, body, req.ip);
   }
 
-  @Throttle({ default: { limit: 3, ttl: 60000 } })
-  @Post('scout/run')
-  @HttpCode(200)
-  run(@CurrentUser() user: AuthUser) {
-    return this.scout.runNow(user);
+  // Bước 45: tạo lượt QUEUED rồi chạy nền, trả ngay (202).
+  @Post('scout/requests')
+  @HttpCode(202)
+  request(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(scoutRequestSchema)) body: ScoutRequestBody, @Req() req: Request) {
+    return this.requests.request(user, body, req.ip);
+  }
+
+  // Trang Đề xuất hỏi mỗi 5 giây khi có lượt đang chạy (12 lần/phút): hạn riêng 30/phút mỗi người, dưới hạn chung.
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Get('scout/requests/status')
+  status(@CurrentUser() user: AuthUser) {
+    return this.requests.status(user);
   }
 
   // Driver local: tệp xem trước của đề xuất (token HMAC `get` hết hạn 5 phút, cấp sau khi kiểm library:manage).

@@ -11,6 +11,8 @@ import { LibrarySourcesService } from './library-sources.service.js';
 import { LibraryWatchService } from './library-watch.service.js';
 import { ScoutFetchService } from './scout-fetch.service.js';
 import { ScoutProposalsService } from './scout-proposals.service.js';
+import { ScoutRequestsService } from './scout-requests.service.js';
+import { ScoutRunsService } from './scout-runs.service.js';
 
 // Bước 44 – trợ lý tìm tài liệu cho Thư viện số. Nơi DUY NHẤT trong dự án ra Internet (safe-fetch.ts, WebSearch);
 // AgentModule không import module này nên Trợ lý AI nhân sự, Hỏi bài, Hỏi nhà trường không gọi được tool của scout.
@@ -24,7 +26,9 @@ import { ScoutProposalsService } from './scout-proposals.service.js';
     LibraryCandidatesService,
     LibraryScoutTools,
     LibraryWatchService,
+    ScoutRunsService,
     LibraryScoutService,
+    ScoutRequestsService,
   ],
   exports: [LibraryScoutService, LibraryCandidatesService, LibraryWatchService, ScoutProposalsService],
 })

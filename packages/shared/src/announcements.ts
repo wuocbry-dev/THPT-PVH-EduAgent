@@ -86,6 +86,8 @@ export interface InboxItemDto {
   attachments: PrivateFileDto[];
   // Bước 43: thông báo quan trọng (nhãn "Quan trọng", chưa đọc thì nổi lên đầu).
   important: boolean;
+  // Bước 45: thông báo hệ thống có loại tin → đường dẫn trang trong cổng của người nhận ("Mở trang"); còn lại null.
+  link: string | null;
 }
 
 export interface InboxDto {

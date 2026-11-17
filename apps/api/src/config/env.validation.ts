@@ -165,6 +165,9 @@ const envSchema = z
   // của các nguồn. Lịch chạy hằng ngày/tuần theo AGENT_PROACTIVE_ENABLED.
   LIBRARY_SCOUT_MAX_PER_DAY: z.coerce.number().int().min(1).max(10).default(10),
   LIBRARY_SCOUT_WEB_SEARCH: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
+  // Bước 45: trần CỨNG số đề xuất mỗi ngày toàn trường khi thủ thư/BGH bấm "Yêu cầu đề xuất thêm" (khoá
+  // library.scout_manual_daily_max chỉ đặt thấp hơn). Riêng với LIBRARY_SCOUT_MAX_PER_DAY của lượt tự động.
+  LIBRARY_SCOUT_MANUAL_MAX_PER_DAY: z.coerce.number().int().min(1).max(50).default(20),
   // CHỈ e2e: cho tải trang từ máy chủ giả ở 127.0.0.1 (http, cổng bất kỳ). Production từ chối khởi động nếu bật.
   LIBRARY_FETCH_TEST_LOOPBACK: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
   })

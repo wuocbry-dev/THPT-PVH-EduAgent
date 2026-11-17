@@ -23,6 +23,8 @@ export interface NotifyOptions {
   latest?: Date | null;
   // Bản tin sáng/tuần: người nhận đã chọn kênh email ở cài đặt riêng.
   chosenEmail?: boolean;
+  // Bước 45: chỉ ghi loại tin (để hộp thông báo dựng liên kết "Mở trang"), KHÔNG xếp email.
+  webOnly?: boolean;
 }
 
 // Mốc chống trùng email theo nội dung (cùng người, cùng nguồn, cùng chữ → một thư); 16 ký tự hex, không đọc ngược được.
@@ -65,7 +67,7 @@ export class NotificationsService {
         refId: options ? BigInt(options.ref.id) : null,
       })),
     });
-    if (options) {
+    if (options && !options.webOnly) {
       await this.email.queueEmails(
         entries.map((e) => ({ userId: e.userId, title: e.title, body: e.body, ...options })),
       );
