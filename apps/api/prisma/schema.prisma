@@ -1854,6 +1854,14 @@ enum LibraryScoutTrigger {
   MANUAL
 }
 
+enum LibraryScoutRunEnd {
+  COMPLETED
+  BUDGET
+  TURNS
+  ERROR
+  BLOCKED
+}
+
 enum LibraryScoutRunStatus {
   QUEUED
   RUNNING
@@ -1884,6 +1892,11 @@ model LibraryScoutRun {
   sourcesUsed     Int                   @default(0) @map("sources_used")
   sourcesFailed   Int                   @default(0) @map("sources_failed")
   reason          String?               @db.VarChar(300)
+  // Bước 46: chi phí Claude của lượt (ước tính theo giá Anthropic, có cả lượt lỗi), số vòng, model, cách kết thúc.
+  costUsd         Decimal?              @map("cost_usd") @db.Decimal(10, 4)
+  turns           Int?
+  model           String?               @db.VarChar(80)
+  endKind         LibraryScoutRunEnd?   @map("end_kind")
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz
   startedAt       DateTime?             @map("started_at") @db.Timestamptz
   finishedAt      DateTime?             @map("finished_at") @db.Timestamptz

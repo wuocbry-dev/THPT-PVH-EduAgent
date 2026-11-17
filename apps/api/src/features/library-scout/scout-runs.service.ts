@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { SCOUT_NO_RESULT_TEXT, SCOUT_RUN_STALE_MIN, type CandidateType, type ScoutRunDto } from '@pvh/shared';
+import { SCOUT_NO_RESULT_TEXT, SCOUT_RUN_STALE_MIN, type CandidateType, type ScoutRunDto, type ScoutRunEndKind } from '@pvh/shared';
 import { describeError } from '../../common/logging/log-format.js';
 import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -28,6 +28,11 @@ export interface RunOutcome {
   sourcesUsed: number;
   sourcesFailed: number;
   reason: string | null;
+  // Bước 46: chi phí thật của lượt (cả khi lỗi), số vòng, model, cách kết thúc.
+  costUsd: number;
+  turns: number;
+  model: string | null;
+  endKind: ScoutRunEndKind;
 }
 
 export interface ManualRunInput {
@@ -133,7 +138,7 @@ export class ScoutRunsService {
     for (const row of rows) {
       const { count } = await this.prisma.libraryScoutRun.updateMany({
         where: { id: row.id, status: { in: [...ACTIVE] } },
-        data: { status: 'FAILED', reason, finishedAt: now },
+        data: { status: 'FAILED', reason, finishedAt: now, endKind: 'ERROR' },
       });
       if (count !== 1) continue;
       failed++;
@@ -213,5 +218,9 @@ export function toRunDto(row: ScoutRunRow, viewerId: string | null): ScoutRunDto
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
     finishedAt: row.finishedAt?.toISOString() ?? null,
+    costUsd: row.costUsd === null ? null : Number(row.costUsd),
+    turns: row.turns,
+    model: row.model,
+    endKind: row.endKind,
   };
 }

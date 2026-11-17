@@ -3,6 +3,7 @@ import {
   mergeScoutFilters,
   normalizeScoutNote,
   parseScoutNote,
+  SCOUT_LOW_BUDGET_TEXT,
   SCOUT_MANUAL_PER_USER_DEFAULT,
   SCOUT_NOTE_HINT,
   SCOUT_REQUEST_MAX_COUNT,
@@ -19,7 +20,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import type { ScoutRequestBody } from './dto/library-scout.dto.js';
 import { LibraryScoutService } from './library-scout.service.js';
 import { ScoutProposalsService } from './scout-proposals.service.js';
-import { manualGrant } from './scout-rules.js';
+import { budgetEnough, manualGrant } from './scout-rules.js';
 import { ScoutRunsService, toRunDto } from './scout-runs.service.js';
 
 // Bước 45 – thủ thư/BGH bấm "Yêu cầu đề xuất thêm" (library:manage; ADMIN, giáo viên, học sinh → 403 trước khi đọc input).
@@ -66,6 +67,10 @@ export class ScoutRequestsService {
     const grant = manualGrant(body.count, await this.proposals.dailyLimit('MANUAL'), await this.proposals.todayCount('MANUAL'));
     if (grant.count <= 0) {
       throw new HttpException('Hôm nay toàn trường đã dùng hết số đề xuất theo yêu cầu. Vui lòng thử lại vào ngày mai.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    // Bước 46: còn dưới ngân sách tối thiểu của một lượt → không tạo lượt, không trừ lần bấm.
+    if (!budgetEnough((await this.scout.budgetNow()).runMaxUsd)) {
+      throw new HttpException(`${SCOUT_LOW_BUDGET_TEXT}. Vui lòng thử lại vào ngày mai.`, HttpStatus.TOO_MANY_REQUESTS);
     }
 
     // Ô chọn người dùng > hiểu từ ghi chú; phần hiểu được thành định hướng CỨNG (máy chủ ép ở propose_candidate).
@@ -114,7 +119,7 @@ export class ScoutRequestsService {
   async status(user: AuthUser): Promise<ScoutRequestStatusDto> {
     assertPermission(user, 'library:manage');
     await this.runs.failStale();
-    const [active, recent, enabled, subjects, perUserMax, used, schoolMax, schoolUsed] = await Promise.all([
+    const [active, recent, enabled, subjects, perUserMax, used, schoolMax, schoolUsed, budget, autoSchedule] = await Promise.all([
       this.runs.active(),
       this.runs.recent(10),
       this.settings.effective('library.scout_enabled'),
@@ -123,6 +128,8 @@ export class ScoutRequestsService {
       this.runs.usedToday(user.id),
       this.proposals.dailyLimit('MANUAL'),
       this.proposals.todayCount('MANUAL'),
+      this.scout.budgetNow(),
+      this.scout.autoSchedule(),
     ]);
     return {
       enabled: enabled === 'true',
@@ -131,6 +138,13 @@ export class ScoutRequestsService {
       maxPerRun: SCOUT_REQUEST_MAX_COUNT,
       recent: recent.map((r) => toRunDto(r, user.id)),
       subjects,
+      budget: {
+        runMaxUsd: budget.runMaxUsd,
+        spentTodayUsd: Math.round(budget.spentTodayUsd * 10_000) / 10_000,
+        dailyCapUsd: budget.dailyCapUsd,
+        minRunUsd: budget.minRunUsd,
+      },
+      autoSchedule,
     };
   }
 

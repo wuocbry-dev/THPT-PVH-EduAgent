@@ -1,6 +1,14 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { parseScoutNote, SCOUT_AUTO_RETRY_MIN, type ScoutSubjectRef } from '@pvh/shared';
+import {
+  parseScoutNote,
+  SCOUT_AUTO_RETRY_MIN,
+  SCOUT_LOW_BUDGET_TEXT,
+  SCOUT_MIN_RUN_BUDGET_USD,
+  type ScoutAutoSchedule,
+  type ScoutRunEndKind,
+  type ScoutSubjectRef,
+} from '@pvh/shared';
 import { Worker, type Job } from 'bullmq';
 import { describeError } from '../../common/logging/log-format.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -20,7 +28,8 @@ import {
   SCHEDULER_LIBRARY_WATCH,
 } from '../../infrastructure/queue/queue.constants.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
-import { AGENT_BLOCK_REASON_TEXT, AgentBlockedException } from '../agent/agent-guard.service.js';
+import { AGENT_BLOCK_REASON_TEXT, AgentBlockedException, AgentGuardService } from '../agent/agent-guard.service.js';
+import { AgentRunError, isBudgetStop, isTurnsStop, type AgentEffort } from '../agent/agent-run-settings.js';
 import { AgentService } from '../agent/agent.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { vnDayMark } from '../notifications/notifications.service.js';
@@ -31,16 +40,18 @@ import { LibrarySourcesService } from './library-sources.service.js';
 import { LibraryWatchService } from './library-watch.service.js';
 import { SCOUT_REQUEST_START_MESSAGE, SCOUT_START_MESSAGE, scoutSystemPrompt, type ScoutPromptRequest } from './scout-prompt.js';
 import { newScoutRun, ScoutProposalsService, type ScoutRun } from './scout-proposals.service.js';
-import { hasFilters, scoutRunReason, type ScoutFilters } from './scout-rules.js';
+import { autoRunDue, budgetEnough, hasFilters, scoutRunBudget, scoutRunReason, scoutStopReason, type ScoutFilters } from './scout-rules.js';
 import { ScoutRunsService, type ScoutRunRow } from './scout-runs.service.js';
 import { hostMatches } from './source-rules.js';
 
 // Tác nhân hệ thống KHÔNG có quyền nào (không vai trò, audit userId rỗng, kênh scheduler). Tool của scout không gọi service
 // nào cần quyền người dùng; mọi thứ khác (Trợ lý AI nhân sự, Hỏi bài, Hỏi nhà trường) không gọi được scout.
 export const SCOUT_ACTOR: AuthUser = { id: '', email: null, fullName: 'Trợ lý thư viện', roles: [], permissions: [], mustChangePassword: false };
-// Một lượt cần nhiều bước: đọc chỗ trống, tìm, mở trang, kiểm trùng, đề xuất (×5).
-const SCOUT_MAX_TURNS = 40;
+// Một lượt cần nhiều bước: đọc chỗ trống, tìm, mở trang, kiểm trùng, đề xuất. Bước 46: 30 vòng (đọc gọn, đề xuất ngay).
+export const SCOUT_MAX_TURNS = 30;
 const RESTART_REASON = 'Máy chủ khởi động lại khi trợ lý đang tìm';
+
+const EMPTY_OUTCOME = { proposed: 0, discarded: 0, rejectedByRules: 0, sourcesUsed: 0, sourcesFailed: 0, costUsd: 0, turns: 0 };
 
 export type ScoutRunResult =
   | { ran: true; proposed: number; discarded: number }
@@ -60,6 +71,10 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
   private worker?: Worker;
   private readonly jobsEnabled: boolean;
   private readonly webSearch: boolean;
+  // Bước 46: model, effort, trần mỗi lượt riêng (LIBRARY_SCOUT_*); model trống = AGENT_MODEL.
+  readonly model: string;
+  private readonly effort: AgentEffort | undefined;
+  private readonly runBudgetEnv: number;
 
   constructor(
     private readonly agent: AgentService,
@@ -73,10 +88,30 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
     private readonly queue: QueueService,
     private readonly audit: AuditLogService,
     private readonly prisma: PrismaService,
+    private readonly guard: AgentGuardService,
     config: ConfigService<Env, true>,
   ) {
     this.jobsEnabled = config.get('AGENT_PROACTIVE_ENABLED', { infer: true });
     this.webSearch = config.get('LIBRARY_SCOUT_WEB_SEARCH', { infer: true });
+    this.model = config.get('LIBRARY_SCOUT_MODEL', { infer: true }) || config.get('AGENT_MODEL', { infer: true });
+    this.effort = config.get('LIBRARY_SCOUT_EFFORT', { infer: true });
+    this.runBudgetEnv = config.get('LIBRARY_SCOUT_RUN_BUDGET_USD', { infer: true });
+  }
+
+  // Bước 46: trần chi phí của lượt kế tiếp = min(LIBRARY_SCOUT_RUN_BUDGET_USD, số còn lại hôm nay của trần ngày).
+  async budgetNow(): Promise<{ runMaxUsd: number; spentTodayUsd: number; dailyCapUsd: number; minRunUsd: number }> {
+    const library = (await this.guard.groupsToday()).library;
+    return {
+      runMaxUsd: scoutRunBudget(this.runBudgetEnv, library.limitUsd, library.costUsd),
+      spentTodayUsd: library.costUsd,
+      dailyCapUsd: library.limitUsd,
+      minRunUsd: SCOUT_MIN_RUN_BUDGET_USD,
+    };
+  }
+
+  async autoSchedule(): Promise<{ schedule: ScoutAutoSchedule; time: string }> {
+    const [schedule, time] = await Promise.all([this.settings.effective('library.scout_auto_schedule'), this.settings.effective('library.scout_time')]);
+    return { schedule: (['daily', 'twice_weekly', 'off'].includes(schedule) ? schedule : 'daily') as ScoutAutoSchedule, time };
   }
 
   async onApplicationBootstrap(): Promise<void> {
@@ -129,13 +164,17 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
   }
 
   // Lượt tự động. Trùng lúc lượt tay đang chạy → ghi SKIPPED kèm lý do và thử lại MỘT lần sau 30 phút.
-  async run(opts: { retry?: boolean } = {}): Promise<ScoutRunResult> {
+  // Bước 46: job vẫn chạy mỗi ngày nhưng kiểm lịch (library.scout_auto_schedule) lúc chạy; ngày không chạy thì KHÔNG ghi lượt.
+  async run(opts: { retry?: boolean; now?: Date } = {}): Promise<ScoutRunResult> {
     await this.runs.failStale();
     if ((await this.settings.effective('library.scout_enabled')) !== 'true') return { ran: false, reason: 'Trợ lý tìm tài liệu đang tắt' };
+    if (!autoRunDue((await this.autoSchedule()).schedule, opts.now ?? new Date())) return { ran: false, reason: 'Hôm nay không có lượt tự động theo lịch' };
     const remaining = await this.proposals.remaining('AUTO');
     if (remaining <= 0) return this.skip('Đã đủ số đề xuất của hôm nay');
     const sources = await this.sources.enabled();
     if (sources.length === 0) return this.skip('Chưa có nguồn nào đang bật');
+    const budget = await this.budgetNow();
+    if (!budgetEnough(budget.runMaxUsd)) return this.skip(SCOUT_LOW_BUDGET_TEXT);
     const started = await this.runs.startAuto(remaining);
     if ('busy' in started) {
       const who = started.busy?.trigger === 'MANUAL' ? `lượt theo yêu cầu của ${started.busy.requester?.fullName ?? 'một người dùng'}` : 'một lượt khác';
@@ -148,7 +187,7 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
       }
       return { ran: false, reason };
     }
-    return this.execute(started.run, sources);
+    return this.execute(started.run, sources, budget.runMaxUsd);
   }
 
   // Lượt theo yêu cầu (QUEUED → RUNNING có điều kiện; lượt đã bị dọn thì thôi).
@@ -156,12 +195,19 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
     const run = await this.runs.claim(runId);
     if (!run) return { ran: false, reason: 'Lượt tìm không còn chờ chạy' };
     const sources = await this.sources.enabled();
-    if (sources.length === 0) {
-      const reason = 'Chưa có nguồn nào đang bật – thêm hoặc bật nguồn ở trang Nguồn tài liệu';
-      await this.runs.finish(run, { status: 'FAILED', proposed: 0, discarded: 0, rejectedByRules: 0, sourcesUsed: 0, sourcesFailed: 0, reason });
-      return { ran: false, reason };
+    // Lượt đã xếp hàng nhưng lúc chạy không còn nguồn / không đủ ngân sách tối thiểu → FAILED (hoàn lượt bấm).
+    const budget = await this.budgetNow();
+    const blocked =
+      sources.length === 0
+        ? 'Chưa có nguồn nào đang bật – thêm hoặc bật nguồn ở trang Nguồn tài liệu'
+        : !budgetEnough(budget.runMaxUsd)
+          ? SCOUT_LOW_BUDGET_TEXT
+          : null;
+    if (blocked) {
+      await this.runs.finish(run, { ...EMPTY_OUTCOME, status: 'FAILED', reason: blocked, model: null, endKind: 'BLOCKED' });
+      return { ran: false, reason: blocked };
     }
-    return this.execute(run, sources);
+    return this.execute(run, sources, budget.runMaxUsd);
   }
 
   private async skip(reason: string): Promise<ScoutRunResult> {
@@ -174,7 +220,7 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
     return rows.map((s) => ({ id: s.id.toString(), name: s.name, code: s.code }));
   }
 
-  private async execute(run: ScoutRunRow, sources: LibraryAllowedSource[]): Promise<ScoutRunResult> {
+  private async execute(run: ScoutRunRow, sources: LibraryAllowedSource[], budgetUsd: number): Promise<ScoutRunResult> {
     const filters: ScoutFilters = { type: run.type, subjectId: run.subjectId?.toString() ?? null, subjectName: run.subject?.name ?? null, gradeLevel: run.gradeLevel };
     let request: ScoutPromptRequest | null = null;
     if (run.trigger === 'MANUAL') {
@@ -184,18 +230,43 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
     }
     const state: ScoutRun = newScoutRun({ runId: run.id, trigger: run.trigger, limit: run.count, filters: hasFilters(filters) ? filters : null });
     const domains = sources.map((s) => s.domain);
+    // Bước 46: lý do dẫn đầu (lỗi, hoặc dừng giữa chừng), cách kết thúc, chi phí thật (cả khi lỗi) và số vòng của lượt.
     let failedReason: string | null = null;
+    let stopReason: string | null = null;
+    let endKind: ScoutRunEndKind = 'COMPLETED';
+    let costUsd = 0;
+    let turns = 0;
     try {
-      await this.agent.chat({ user: SCOUT_ACTOR, channel: 'scheduler', source: 'library_scout' }, request ? SCOUT_REQUEST_START_MESSAGE : SCOUT_START_MESSAGE, {
+      const out = await this.agent.chat({ user: SCOUT_ACTOR, channel: 'scheduler', source: 'library_scout' }, request ? SCOUT_REQUEST_START_MESSAGE : SCOUT_START_MESSAGE, {
         tools: 'none',
         extraTools: this.tools.buildTools(state),
         systemPrompt: scoutSystemPrompt({ sources, remaining: run.count, webSearch: this.webSearch, request }),
         maxTurns: SCOUT_MAX_TURNS,
+        model: this.model,
+        maxBudgetUsd: budgetUsd,
+        ...(this.effort ? { effort: this.effort } : {}),
         ...(this.webSearch ? { webSearch: { domains, allows: (d: string) => domains.some((allowed) => hostMatches(d.trim().toLowerCase(), allowed)) } } : {}),
       });
+      costUsd = out.costUsd ?? 0;
+      turns = out.numTurns ?? 0;
     } catch (err) {
-      failedReason = err instanceof AgentBlockedException ? AGENT_BLOCK_REASON_TEXT[err.reason] : 'Trợ lý tìm tài liệu không hoàn thành lượt tìm';
-      if (!(err instanceof AgentBlockedException)) this.logger.error(`Lượt tìm tài liệu lỗi: ${describeError(err)}`);
+      if (err instanceof AgentRunError) {
+        costUsd = err.costUsd;
+        turns = err.numTurns;
+      }
+      if (isBudgetStop(err) || isTurnsStop(err)) {
+        // Dừng êm: đề xuất đã lưu luôn giữ; có đề xuất thì lượt vẫn DONE, không có thì FAILED (lượt tay được hoàn).
+        endKind = isBudgetStop(err) ? 'BUDGET' : 'TURNS';
+        stopReason = scoutStopReason(endKind, state.proposed, budgetUsd, SCOUT_MAX_TURNS);
+        if (state.proposed === 0) failedReason = stopReason;
+      } else if (err instanceof AgentBlockedException) {
+        endKind = 'BLOCKED';
+        failedReason = AGENT_BLOCK_REASON_TEXT[err.reason];
+      } else {
+        endKind = 'ERROR';
+        failedReason = 'Trợ lý tìm tài liệu không hoàn thành lượt tìm';
+        this.logger.error(`Lượt tìm tài liệu lỗi: ${describeError(err)}`);
+      }
     }
     const health = await this.sources.recordHealth(state.health).catch((err) => {
       this.logger.error(`Không ghi được sức khoẻ nguồn: ${describeError(err)}`);
@@ -203,7 +274,7 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
     });
     const reason = scoutRunReason({
       trigger: run.trigger,
-      failedReason,
+      failedReason: failedReason ?? stopReason,
       proposed: state.proposed,
       sourcesUsed: health.used,
       sourcesFailed: health.failed,
@@ -217,20 +288,32 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
       sourcesUsed: health.used,
       sourcesFailed: health.failed,
       reason,
+      costUsd: Math.round(costUsd * 10_000) / 10_000,
+      turns,
+      model: this.model,
+      endKind,
     });
-    await this.summary(run, state, !failedReason, failedReason);
+    await this.summary(run, state, !failedReason, failedReason ?? stopReason, { costUsd, endKind });
     if (state.proposed > 0) await this.candidates.notifyNew(state.proposed, run.requestedBy);
     return failedReason ? { ran: false, reason: failedReason } : { ran: true, proposed: state.proposed, discarded: state.discarded };
   }
 
-  private summary(run: ScoutRunRow, state: ScoutRun, ok: boolean, reason: string | null) {
+  private summary(run: ScoutRunRow, state: ScoutRun, ok: boolean, reason: string | null, extra: { costUsd: number; endKind: ScoutRunEndKind }) {
     return this.audit.record({
       userId: null,
       channel: 'scheduler',
       action: 'library.scout_run',
       targetType: 'library_scout_run',
       targetId: run.id.toString(),
-      params: { trigger: run.trigger, proposed: state.proposed, discarded: state.discarded, rejectedByRules: state.rejectedByRules, ...(reason ? { reason } : {}) },
+      params: {
+        trigger: run.trigger,
+        proposed: state.proposed,
+        discarded: state.discarded,
+        rejectedByRules: state.rejectedByRules,
+        costUsd: Math.round(extra.costUsd * 10_000) / 10_000,
+        endKind: extra.endKind,
+        ...(reason ? { reason } : {}),
+      },
       ok,
     });
   }
