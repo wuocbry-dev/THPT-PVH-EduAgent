@@ -576,4 +576,87 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
       expect(callsFor(from, 'unpinChatMessage', chat).map((c) => c.payload.message_id)).toEqual([pinned]);
     });
   });
+
+  describe('menu lệnh "/" theo quyền của tài khoản đã liên kết (bước 47)', () => {
+    // setMyCommands/deleteMyCommands gửi chat_id trong `scope`.
+    const menuCalls = (from: number, method: string, chat: number) =>
+      apiCalls
+        .slice(from)
+        .filter((c) => c.method === method && String((c.payload.scope as { chat_id?: unknown } | undefined)?.chat_id) === String(chat));
+    const lastMenu = (from: number, chat: number) =>
+      ((menuCalls(from, 'setMyCommands', chat).at(-1)?.payload.commands ?? []) as { command: string }[]).map((c) => c.command);
+    // Các lệnh liệt kê trong /help (dòng "/lệnh – …").
+    const helpCommands = (text: string) => text.split('\n').flatMap((line) => line.match(/^\/([a-z_]+) – /)?.[1] ?? []);
+
+    it('lúc khởi động: menu mặc định của chat riêng chưa liên kết là /start, /link, /help', async () => {
+      const from = apiCalls.length;
+      await telegram.setDefaultCommands();
+      const calls = apiCalls.slice(from).filter((c) => c.method === 'setMyCommands');
+      expect(calls).toHaveLength(1);
+      expect(calls[0].payload.scope).toEqual({ type: 'all_private_chats' });
+      expect((calls[0].payload.commands as { command: string }[]).map((c) => c.command)).toEqual(['start', 'link', 'help']);
+    });
+
+    it('liên kết: BGH có /status và /deadline; giáo viên không có /status; /help khớp menu và không đặt lại menu', async () => {
+      const from = apiCalls.length;
+      const principal = await linkChat(PRINCIPAL);
+      expect(lastMenu(from, principal)).toEqual(['toi', 'status', 'deadline', 'huy', 'unlink', 'help']);
+
+      const teacher = await linkChat(TEACHER);
+      expect(menuCalls(from, 'setMyCommands', teacher)).toHaveLength(1);
+      expect(menuCalls(from, 'setMyCommands', teacher)[0].payload.scope).toEqual({ type: 'chat', chat_id: String(teacher) });
+      expect(lastMenu(from, teacher)).toEqual(['toi', 'deadline', 'huy', 'unlink', 'help']);
+
+      const help = (await say(teacher, '/help')).join('\n');
+      expect(helpCommands(help)).toEqual(lastMenu(from, teacher));
+      expect(help).not.toContain('/status');
+      // Lệnh gõ tay vẫn tới service, service từ chối theo quyền (menu không thay kiểm quyền).
+      expect((await say(teacher, '/status')).join()).toContain('system:read');
+      // Menu đã đúng: /help, /toi, /start không gọi lại Bot API.
+      await say(teacher, '/toi');
+      await say(teacher, '/start');
+      expect(menuCalls(from, 'setMyCommands', teacher)).toHaveLength(1);
+
+      // Huỷ liên kết bằng bot hoặc trên web: xoá menu riêng của chat (về menu mặc định).
+      await say(teacher, '/unlink');
+      expect(menuCalls(from, 'deleteMyCommands', teacher)).toHaveLength(1);
+      await (await loginAs(PRINCIPAL)).delete('/telegram/link').expect(204);
+      expect(menuCalls(from, 'deleteMyCommands', principal)).toHaveLength(1);
+    });
+
+    it('quản trị đổi vai trò → đặt lại menu theo quyền mới', async () => {
+      const from = apiCalls.length;
+      const chat = await linkChat(TEACHER);
+      const admin = await loginAs('admin@pvh.edu.vn');
+      const teacherId = (await userId(TEACHER)).toString();
+      try {
+        await admin.patch(`/users/${teacherId}`).send({ roles: ['TEACHER', 'PRINCIPAL'] }).expect(200);
+        await vi.waitFor(() => expect(lastMenu(from, chat)).toContain('status'));
+      } finally {
+        await admin.patch(`/users/${teacherId}`).send({ roles: ['TEACHER'] }).expect(200);
+      }
+      await vi.waitFor(() => expect(lastMenu(from, chat)).toEqual(['toi', 'deadline', 'huy', 'unlink', 'help']));
+      await say(chat, '/unlink');
+    });
+
+    it('quản trị đổi quyền của vai trò → menu của mọi chat đã liên kết vai trò đó đổi theo', async () => {
+      const from = apiCalls.length;
+      const chat = await linkChat(EDITOR);
+      expect(lastMenu(from, chat)).toContain('deadline');
+      const admin = await loginAs('admin@pvh.edu.vn');
+      const role = await prisma.role.findUniqueOrThrow({ where: { code: 'EDITOR' }, include: { permissions: { include: { permission: true } } } });
+      const original = role.permissions.map((rp) => rp.permission.code);
+      try {
+        await admin
+          .put('/roles/EDITOR/permissions')
+          .send({ permissions: original.filter((p) => p !== 'task:read:all') })
+          .expect(200);
+        await vi.waitFor(() => expect(lastMenu(from, chat)).toEqual(['toi', 'huy', 'unlink', 'help']));
+      } finally {
+        await admin.put('/roles/EDITOR/permissions').send({ permissions: original }).expect(200);
+      }
+      await vi.waitFor(() => expect(lastMenu(from, chat)).toContain('deadline'));
+      await say(chat, '/unlink');
+    });
+  });
 });
