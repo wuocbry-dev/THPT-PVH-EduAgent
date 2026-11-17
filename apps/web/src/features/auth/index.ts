@@ -5,6 +5,7 @@ export { AuthHeading } from "./components/auth-heading";
 export { ActivationForm } from "./components/activation-form";
 export { ChangePasswordForm } from "./components/change-password-form";
 export { ForgotPasswordForm } from "./components/forgot-password-form";
+export { HeaderAccount, HeaderAccountFallback } from "./components/header-account";
 export { LoggedOutActions } from "./components/logged-out-actions";
 export { LoginForm } from "./components/login-form";
 export { ResetPasswordForm } from "./components/reset-password-form";

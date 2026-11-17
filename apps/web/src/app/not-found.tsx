@@ -2,6 +2,7 @@ import { House } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { HeaderAccount, HeaderAccountFallback } from "@/features/auth";
 import { PUBLIC_CONTAINER, SiteFooter, SiteHeader } from "@/features/site";
 import { buttonStyles } from "@/shared/ui";
 
@@ -11,7 +12,13 @@ export const metadata: Metadata = { title: "Không tìm thấy trang", robots: {
 export default function NotFound() {
   return (
     <>
-      <SiteHeader />
+      <SiteHeader
+        account={
+          <Suspense fallback={<HeaderAccountFallback />}>
+            <HeaderAccount />
+          </Suspense>
+        }
+      />
       <main id="noi-dung" className={`${PUBLIC_CONTAINER} flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center`}>
         <p className="text-6xl font-bold text-accent">404</p>
         <h1 className="text-2xl font-bold text-navy">Không tìm thấy trang</h1>

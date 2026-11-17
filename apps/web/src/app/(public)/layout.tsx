@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { HeaderAccount, HeaderAccountFallback } from "@/features/auth";
 import { PUBLIC_CONTAINER, PublicAskSlot, SiteFooter, SiteHeader } from "@/features/site";
 import { AssistantPageProvider } from "@/shared/lib/assistant-page";
 
@@ -11,7 +12,14 @@ export default function PublicLayout({ children }: LayoutProps<"/">) {
       >
         Bỏ qua điều hướng
       </a>
-      <SiteHeader />
+      {/* Khối tài khoản đọc phiên (cookie) nên nằm trong <Suspense>: phần còn lại của trang vẫn prerender/cache như cũ. */}
+      <SiteHeader
+        account={
+          <Suspense fallback={<HeaderAccountFallback />}>
+            <HeaderAccount />
+          </Suspense>
+        }
+      />
       <main id="noi-dung" tabIndex={-1} className={`${PUBLIC_CONTAINER} flex-1 py-8 focus:outline-none`}>
         {children}
       </main>

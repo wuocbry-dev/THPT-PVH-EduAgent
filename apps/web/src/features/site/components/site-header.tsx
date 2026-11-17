@@ -1,18 +1,17 @@
-import { LogIn } from "lucide-react";
 import Link from "next/link";
-import { Suspense } from "react";
-import { buttonStyles, ThemeToggle } from "@/shared/ui";
+import { Suspense, type ReactNode } from "react";
 import { SCHOOL_SHORT_NAME } from "../lib/school-info";
 import { LogoPlaceholder } from "./logo-placeholder";
 import { navLinkClass, PUBLIC_CONTAINER, PUBLIC_NAV } from "./public-nav";
-import { HeaderShadow, MobileNav, NavLinks } from "./site-header-client";
+import { AccountMenu, HeaderShadow, MobileNav, NavLinks } from "./site-header-client";
 
 export { PUBLIC_NAV };
 
 // Header trang công khai: dính trên cùng, nền bề mặt mờ, có viền + bóng khi đã cuộn (HeaderShadow). Từ xl: menu hàng
-// ngang; nhỏ hơn: nút ☰ mở ngăn kéo. Mục đang mở được tô (đọc usePathname nên nằm trong <Suspense>, fallback là menu
-// không tô).
-export function SiteHeader() {
+// ngang + nút "Xem thêm" (tài khoản, giao diện); nhỏ hơn: nút ☰ mở ngăn kéo (menu, giao diện, tài khoản). Mục đang mở
+// được tô (đọc usePathname nên nằm trong <Suspense>, fallback là menu không tô).
+// `account`: khối tài khoản do layout truyền vào (feature auth đọc phiên, bọc <Suspense>), dùng chung cho cả hai menu.
+export function SiteHeader({ account }: { account: ReactNode }) {
   const plain = PUBLIC_NAV.map((item) => (
     <Link key={item.href} href={item.href} className={navLinkClass(false)}>
       {item.label}
@@ -37,15 +36,8 @@ export function SiteHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-2 xl:ml-3">
-          {/* Điện thoại: nút gạt và Đăng nhập nằm trong ngăn kéo menu. */}
-          <div className="hidden items-center gap-2 sm:flex">
-            <ThemeToggle compact />
-            <Link href="/dang-nhap" className={buttonStyles({ size: "sm" })}>
-              <LogIn className="size-4" aria-hidden />
-              Đăng nhập
-            </Link>
-          </div>
-          <MobileNav />
+          <AccountMenu account={account} />
+          <MobileNav account={account} />
         </div>
       </div>
     </HeaderShadow>

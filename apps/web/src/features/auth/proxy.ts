@@ -1,7 +1,7 @@
 import { portalRedirect, type Role } from "@pvh/shared";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/shared/config/env";
-import { ACCESS_COOKIE, LOGIN_PATH, REFRESH_COOKIE } from "./config";
+import { ACCESS_COOKIE, afterLoginPath, LOGIN_PATH, REFRESH_COOKIE } from "./config";
 
 // Gộp các lần refresh đồng thời của cùng một refresh token (prefetch nhiều trang trong cổng).
 // null = refresh token bị từ chối (hết phiên); "unavailable" = không gọi được API (đang khởi động lại, lỗi mạng, 5xx).
@@ -59,6 +59,51 @@ export async function authProxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers } });
   for (const cookie of setCookies) response.headers.append("set-cookie", cookie);
   return response;
+}
+
+// Trang đăng nhập khi trình duyệt còn phiên (vd. mở trang công khai ở thẻ mới rồi bấm Đăng nhập/Tiếp tục vào cổng): vào thẳng
+// cổng (hoặc `next` hợp lệ), không bắt đăng nhập lại. Phiên được API xác nhận (/auth/me, hoặc làm mới bằng refresh token),
+// không tin claim. Không chắc chắn (hết phiên, API lỗi) thì hiện trang đăng nhập như thường, nên không thể lặp chuyển hướng:
+// - `het-han=1` (vừa bị hết phiên) luôn hiện trang;
+// - refresh bị từ chối thì xoá cookie phiên rồi hiện trang.
+export async function loginPageProxy(request: NextRequest) {
+  const accessToken = request.cookies.get(ACCESS_COOKIE)?.value;
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+  if (request.nextUrl.searchParams.get("het-han") === "1" || (!accessToken && !refreshToken)) return NextResponse.next();
+  const next = request.nextUrl.searchParams.get("next");
+
+  if (accessToken) {
+    const roles = await verifiedRoles(request.cookies.toString());
+    if (roles === "unavailable") return NextResponse.next();
+    if (roles) return NextResponse.redirect(new URL(afterLoginPath(roles, next), request.url));
+  }
+  if (!refreshToken) return NextResponse.next();
+
+  const refreshed = await refresh(refreshToken);
+  if (refreshed === "unavailable") return NextResponse.next();
+  if (!refreshed) {
+    const response = NextResponse.next();
+    response.cookies.delete(ACCESS_COOKIE);
+    response.cookies.delete(REFRESH_COOKIE);
+    return response;
+  }
+  const access = refreshed.map((c) => c.split(";")[0]).find((pair) => pair.startsWith(`${ACCESS_COOKIE}=`));
+  const roles = access ? decodeRoles(access.slice(ACCESS_COOKIE.length + 1)) : null;
+  const response = NextResponse.redirect(new URL(roles ? afterLoginPath(roles, next) : "/", request.url));
+  for (const cookie of refreshed) response.headers.append("set-cookie", cookie);
+  // Không đọc được vai trò từ token mới (token cũ chưa có claim): về trang chủ với phiên đã làm mới, header hiện "Vào cổng".
+  return response;
+}
+
+// Vai trò do API xác nhận phiên hiện tại (null = phiên không hợp lệ; "unavailable" = không gọi được API).
+async function verifiedRoles(cookie: string): Promise<Role[] | null | "unavailable"> {
+  try {
+    const res = await fetch(`${env.serverApiUrl}/auth/me`, { headers: { cookie } });
+    if (res.ok) return ((await res.json()) as { roles: Role[] }).roles;
+    return res.status >= 500 ? "unavailable" : null;
+  } catch {
+    return "unavailable";
+  }
 }
 
 // Vai trò của người đăng nhập: đọc claim `roles` của access token (chỉ để chọn cổng, không phải bằng chứng quyền).

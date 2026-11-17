@@ -1,11 +1,77 @@
 "use client";
 
-import { LogIn, Menu, X } from "lucide-react";
+import { Menu, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { buttonStyles, cn, ThemeToggle } from "@/shared/ui";
-import { ACCOUNT_LINKS, isActiveHref, navLinkClass, PUBLIC_NAV } from "./public-nav";
+import { Suspense, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { cn, ThemeToggle } from "@/shared/ui";
+import { isActiveHref, navLinkClass, PUBLIC_NAV } from "./public-nav";
+
+// Bấm một liên kết trong menu thì đóng menu (khối tài khoản là Server Component nên không nhận onClick riêng).
+const isLinkClick = (e: MouseEvent<HTMLElement>): boolean => !!(e.target as Element).closest("a");
+
+// Nút "Xem thêm" (≥ xl): gộp tài khoản (Đăng nhập, hoặc Vào cổng khi đã đăng nhập) và giao diện sáng/tối vào một menu
+// thả xuống. Esc hoặc bấm ra ngoài thì đóng; đóng bằng Esc trả focus về nút. Màn hình nhỏ dùng ngăn kéo ☰ (MobileNav).
+export function AccountMenu({ account }: { account: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative hidden xl:block">
+      <button
+        ref={button}
+        type="button"
+        aria-label="Xem thêm: tài khoản và giao diện"
+        aria-expanded={open}
+        aria-controls="menu-xem-them"
+        title="Xem thêm"
+        onClick={() => setOpen((v) => !v)}
+        className={cn(
+          "flex h-10 items-center gap-2 rounded-full border bg-surface pr-1 pl-3 text-navy transition-[border-color,box-shadow] duration-150 hover:shadow-(--shadow-card) focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
+          open ? "border-border-strong shadow-(--shadow-card)" : "border-border",
+        )}
+      >
+        <Menu className="size-4" aria-hidden />
+        <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground">
+          <UserRound className="size-4" aria-hidden />
+        </span>
+      </button>
+      <div
+        id="menu-xem-them"
+        hidden={!open}
+        onClick={(e) => {
+          if (isLinkClick(e)) setOpen(false);
+        }}
+        className="absolute top-full right-0 z-50 mt-2 w-72 space-y-4 rounded-2xl border border-border bg-surface p-4 text-foreground shadow-(--shadow-overlay)"
+      >
+        {account}
+        <div className="space-y-2 border-t border-border pt-3">
+          <p className="text-xs font-medium text-muted">Giao diện</p>
+          <ThemeToggle className="w-full justify-between" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // Vỏ <header> dính: thêm bóng khi trang đã cuộn.
 export function HeaderShadow({ children }: { children: ReactNode }) {
@@ -43,7 +109,7 @@ export function NavLinks({ onNavigate, vertical = false }: { onNavigate?: () => 
 
 // Ngăn kéo menu cho màn hình nhỏ (< xl) bằng <dialog> gốc mở với showModal(): phần còn lại của trang thành inert,
 // Esc đóng. Cũng đóng khi chọn mục hoặc bấm nền; khoá cuộn nền khi mở, đóng xong trả focus về nút ☰.
-export function MobileNav() {
+export function MobileNav({ account }: { account: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
 
@@ -103,18 +169,12 @@ export function MobileNav() {
               <NavLinks onNavigate={close} vertical />
             </Suspense>
           </nav>
-          <div className="mt-auto space-y-3 border-t border-border pt-4">
+          <div className="mt-auto space-y-3 border-t border-border pt-4" onClick={(e) => {
+              if (isLinkClick(e)) close();
+            }}
+          >
             <ThemeToggle className="w-full justify-between" />
-            <Link href="/dang-nhap" className={buttonStyles({ full: true })} onClick={close}>
-              <LogIn className="size-4" aria-hidden />
-              Đăng nhập
-            </Link>
-            <p className="text-center text-sm text-muted">
-              Lần đầu dùng?{" "}
-              <Link href={ACCOUNT_LINKS[1].href} className="font-medium text-primary underline" onClick={close}>
-                {ACCOUNT_LINKS[1].label}
-              </Link>
-            </p>
+            {account}
           </div>
         </div>
       </dialog>

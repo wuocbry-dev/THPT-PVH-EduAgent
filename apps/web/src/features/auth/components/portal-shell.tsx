@@ -1,4 +1,5 @@
 import { PORTAL_INFO, type Portal } from "@pvh/shared";
+import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { PortalAssistant } from "@/features/assistant";
@@ -31,17 +32,23 @@ export function PortalShell({ portal, children }: { portal: Portal; children: Re
       sidebar={
         <>
           <div className="space-y-3 border-b border-border px-4 pt-4 pb-4">
-            <Link
+            {/* Trang công khai mở ở THẺ MỚI: thẻ cổng đang làm dở giữ nguyên; cookie phiên dùng chung nên thẻ mới vẫn đăng
+                nhập (header công khai hiện "Vào cổng"), không phải đăng nhập lại. */}
+            <a
               href="/"
-              className="flex items-center gap-2.5 rounded-xl text-navy focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-              title="Mở trang công khai của trường"
+              target="_blank"
+              rel="noopener"
+              className="group flex items-center gap-2.5 rounded-xl text-navy focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+              title="Mở trang công khai của trường ở thẻ mới"
             >
               <LogoPlaceholder className="size-9" />
-              <span className="text-sm leading-tight font-semibold">
+              <span className="min-w-0 flex-1 text-sm leading-tight font-semibold">
                 THPT Phan Văn Hớn
                 <span className="block text-xs font-normal text-muted">Cổng nội bộ</span>
               </span>
-            </Link>
+              <ExternalLink className="size-4 shrink-0 text-muted transition-colors duration-150 group-hover:text-primary" aria-hidden />
+              <span className="sr-only">(mở trang công khai ở thẻ mới)</span>
+            </a>
             <Link
               href={info.path}
               className="flex items-center gap-2.5 rounded-xl bg-surface-muted px-3 py-2 font-semibold text-navy transition-colors duration-150 hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
