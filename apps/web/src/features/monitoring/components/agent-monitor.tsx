@@ -193,6 +193,10 @@ function AgentStats({ data, days, onDays, reload }: { data: AgentStatsDto; days:
             ...CANDIDATE_STATUSES.map((s): [string, string] => [`Đề xuất – ${CANDIDATE_STATUS_NAMES[s]}`, String(data.libraryScout.byStatus[s])]),
             ["Tỉ lệ duyệt (đã duyệt / đã xử lý)", data.libraryScout.approvalRate === null ? "–" : `${Math.round(data.libraryScout.approvalRate * 100)}%`],
             ["Ý mô tả bị bỏ vì sai trích dẫn", data.libraryScout.discardedCitations.toLocaleString("vi-VN")],
+            // Bước 46: chi phí theo lượt (từ library_scout_runs), mỗi đề xuất được duyệt, tỉ lệ dừng vì hết ngân sách lượt.
+            ["Chi phí trung bình mỗi lượt", data.libraryScout.avgRunCostUsd === null ? "–" : usd(data.libraryScout.avgRunCostUsd)],
+            ["Chi phí mỗi đề xuất được duyệt", data.libraryScout.costPerApprovedUsd === null ? "–" : usd(data.libraryScout.costPerApprovedUsd)],
+            ["Tỉ lệ lượt dừng vì hết ngân sách", data.libraryScout.budgetStopRate === null ? "–" : `${Math.round(data.libraryScout.budgetStopRate * 100)}%`],
           ]}
         />
         <p className="text-xs text-muted">

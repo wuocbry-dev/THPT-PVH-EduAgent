@@ -43,7 +43,7 @@ import {
 import { approveCandidate, getFormOptions, getItem, getScoutStatus, listCandidates, previewCandidate, rejectCandidate } from "../api/library-api";
 import { itemPath } from "./library-card";
 import { LibraryItemForm } from "./library-item-form";
-import { ScoutRecentRuns, ScoutRequestButton, ScoutRequestDialog, ScoutRunBanner, useScoutPolling } from "./scout-requests";
+import { ScoutBudgetLine, ScoutRecentRuns, ScoutRequestButton, ScoutRequestDialog, ScoutRunBanner, useScoutPolling } from "./scout-requests";
 
 // "Theo yêu cầu của <họ tên>: <ghi chú>" – chữ thường (React tự thoát), chỉ người duyệt thấy.
 function RequestLabel({ request }: { request: LibraryCandidateDto["request"] }) {
@@ -114,6 +114,7 @@ export function LibraryCandidates({ title, description }: { title: string; descr
         }
       />
       {scout.error && <ErrorState message={scout.error} onRetry={reloadScout} />}
+      {scout.data && <ScoutBudgetLine status={scout.data} />}
       {active && !bannerHidden && <ScoutRunBanner run={active} onHide={() => setBannerHidden(true)} />}
       {list.data && !list.data.scoutEnabled && (
         <Alert tone="info" title="Trợ lý tìm tài liệu đang tắt">

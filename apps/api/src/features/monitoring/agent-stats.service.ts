@@ -166,10 +166,17 @@ export class AgentStatsService {
     source: AgentSourceStatDto | undefined,
     today: { costUsd: number; limitUsd: number },
   ): Promise<LibraryScoutStatsDto> {
-    const [groups, dropped] = await Promise.all([
+    const [groups, dropped, runs] = await Promise.all([
       this.prisma.libraryCandidate.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
       this.prisma.libraryCandidate.aggregate({ where: { createdAt: { gte: since } }, _sum: { droppedPoints: true } }),
+      // Bước 46: lượt đã chạy (có chi phí ghi lại) trong khoảng – chi phí trung bình, tỉ lệ dừng vì hết ngân sách lượt.
+      this.prisma.$queryRaw<{ ran: number; cost: number | null; budget_stops: number }[]>`
+        SELECT count(*)::int AS ran, sum(cost_usd)::float AS cost, count(*) FILTER (WHERE end_kind = 'BUDGET')::int AS budget_stops
+        FROM library_scout_runs
+        WHERE created_at >= ${since} AND cost_usd IS NOT NULL AND end_kind IS NOT NULL AND end_kind <> 'BLOCKED'`,
     ]);
+    const ran = runs[0]?.ran ?? 0;
+    const totalCost = runs[0]?.cost ?? 0;
     const byStatus = Object.fromEntries(CANDIDATE_STATUSES.map((s) => [s, groups.find((g) => g.status === s)?._count._all ?? 0])) as Record<CandidateStatus, number>;
     const decided = byStatus.APPROVED + byStatus.REJECTED;
     return {
@@ -179,6 +186,9 @@ export class AgentStatsService {
       byStatus,
       approvalRate: decided > 0 ? Math.round((byStatus.APPROVED / decided) * 100) / 100 : null,
       discardedCitations: dropped._sum.droppedPoints ?? 0,
+      avgRunCostUsd: ran > 0 ? Math.round((totalCost / ran) * 10_000) / 10_000 : null,
+      costPerApprovedUsd: byStatus.APPROVED > 0 ? Math.round((totalCost / byStatus.APPROVED) * 10_000) / 10_000 : null,
+      budgetStopRate: ran > 0 ? Math.round(((runs[0]?.budget_stops ?? 0) / ran) * 100) / 100 : null,
     };
   }
 

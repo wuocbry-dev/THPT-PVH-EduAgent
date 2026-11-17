@@ -7,8 +7,12 @@ import {
   parseScoutNote,
   SCOUT_NOTE_EXAMPLES,
   SCOUT_NOTE_MAX,
+  formatUsd,
+  SCOUT_LOW_BUDGET_TEXT,
+  SCOUT_RUN_END_NAMES,
   SCOUT_RUN_STATUS_NAMES,
   scoutNoteProblem,
+  scoutScheduleText,
   scoutUnderstoodText,
   type CandidateType,
   type ScoutNoteParse,
@@ -45,7 +49,9 @@ export function ScoutRequestButton({ status, onOpen }: { status: ScoutRequestSta
           ? "Hôm nay toàn trường đã hết số đề xuất theo yêu cầu"
           : status.remaining.mine <= 0
             ? "Hôm nay bạn đã hết lượt yêu cầu"
-            : null;
+            : status.budget.runMaxUsd < status.budget.minRunUsd
+              ? SCOUT_LOW_BUDGET_TEXT
+              : null;
   return (
     <div className="flex flex-col items-start gap-1 sm:items-end">
       <Button onClick={onOpen} disabled={blocked !== null}>
@@ -56,6 +62,17 @@ export function ScoutRequestButton({ status, onOpen }: { status: ScoutRequestSta
         {blocked ?? `Hôm nay còn ${status!.remaining.school} đề xuất · bạn còn ${status!.remaining.mine} lần`}
       </p>
     </div>
+  );
+}
+
+// Bước 46: lịch lượt tự động + ngân sách hôm nay của trợ lý thư viện (chi phí là ước tính theo giá Anthropic).
+export function ScoutBudgetLine({ status }: { status: ScoutRequestStatusDto }) {
+  const { budget, autoSchedule } = status;
+  return (
+    <p className="text-sm text-muted">
+      {scoutScheduleText(autoSchedule.schedule, autoSchedule.time)} · Hôm nay đã dùng {formatUsd(budget.spentTodayUsd)} / {formatUsd(budget.dailyCapUsd)} · Mỗi lượt tối đa{" "}
+      {formatUsd(budget.runMaxUsd)}
+    </p>
   );
 }
 
@@ -143,6 +160,14 @@ export function ScoutRecentRuns({ runs }: { runs: ScoutRunDto[] }) {
                 </p>
               )}
               <p>{runResultText(r)}</p>
+              {r.costUsd !== null && (
+                <p className="text-xs text-muted tabular-nums">
+                  Chi phí {formatUsd(r.costUsd)}
+                  {r.turns ? ` · ${r.turns} vòng` : ""}
+                  {r.endKind ? ` · ${SCOUT_RUN_END_NAMES[r.endKind]}` : ""}
+                  {r.model ? ` · ${r.model}` : ""}
+                </p>
+              )}
               {r.reason && <p className="text-xs text-muted">{r.reason}</p>}
             </li>
           ))}

@@ -6,6 +6,7 @@ import { api } from "@/shared/lib/api-client";
 import { formatDateTime } from "@/shared/lib/format";
 import { Alert, Button, DataState, FormActions, Input, Section, Select, useToast } from "@/shared/ui";
 import { getSettings, updateSettings } from "../api/settings-api";
+import { AiBudgetOverview } from "./ai-budget-overview";
 import { HeroImagePicker } from "./hero-image-picker";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -35,6 +36,8 @@ export function SettingsForm() {
   const toast = useToast();
   const [settings, setSettings] = useState<SettingDto[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+  // Bước 46: khung tổng quan ngân sách AI cần quyền xem giám sát (system:read).
+  const [canMonitor, setCanMonitor] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -47,6 +50,7 @@ export function SettingsForm() {
       .then(([list, me]) => {
         setSettings(list);
         setCanEdit(me.permissions.includes("setting:manage"));
+        setCanMonitor(me.permissions.includes("system:read"));
       })
       .catch((err) => setLoadError(errorText(err)));
   }
@@ -108,6 +112,14 @@ export function SettingsForm() {
                     </label>
                     {s.input === "media" ? (
                       <HeroImagePicker name={s.key} value={s.value ?? ""} disabled={!canEdit} describedBy={hintId} />
+                    ) : s.input === "select" ? (
+                      <Select id={id} name={s.key} defaultValue={s.value ?? s.defaultValue} disabled={!canEdit} aria-describedby={hintId} className="sm:w-72">
+                        {(s.options ?? []).map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </Select>
                     ) : s.input === "toggle" ? (
                       <Select id={id} name={s.key} defaultValue={s.value ?? s.defaultValue} disabled={!canEdit} aria-describedby={hintId} className="sm:w-48">
                         <option value="true">Bật</option>
@@ -139,6 +151,7 @@ export function SettingsForm() {
                   </div>
                 );
               })}
+              {g.title === "Trợ lý AI" && canMonitor && <AiBudgetOverview />}
             </div>
           </Section>
         ))}

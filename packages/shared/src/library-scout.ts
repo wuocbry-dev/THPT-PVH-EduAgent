@@ -181,4 +181,9 @@ export interface LibraryScoutStatsDto {
   byStatus: Record<CandidateStatus, number>;
   approvalRate: number | null;
   discardedCitations: number;
+  // Bước 46 (từ library_scout_runs trong khoảng): chi phí trung bình mỗi lượt đã chạy, chi phí mỗi đề xuất được duyệt,
+  // tỉ lệ lượt dừng vì hết ngân sách. null khi chưa có dữ liệu.
+  avgRunCostUsd: number | null;
+  costPerApprovedUsd: number | null;
+  budgetStopRate: number | null;
 }
