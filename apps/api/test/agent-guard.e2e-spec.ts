@@ -119,12 +119,16 @@ describe('Giám sát AI Agent (bước 27, e2e)', () => {
 
     it('tắt thao tác nhạy cảm: bỏ nhóm tool xác nhận 2 bước, không đề xuất và không xác nhận được', async () => {
       const agent = app.get(AgentService);
-      const names = async () => (await agent.buildTools(ctx())).map((t) => t.name);
-      expect(await names()).toEqual(expect.arrayContaining(['approve_post', 'schedule_post', 'unpublish_post']));
+      // Bước 47: giáo viên không bao giờ được đưa tool duyệt/đăng (lọc theo quyền); xét công tắc bằng tài khoản BGH.
+      const bgh = (await app.get(UsersService).findAuthUserByEmail(PRINCIPAL))!;
+      const names = async (user: AuthUser) => (await agent.buildTools({ user, channel: 'web' })).map((t) => t.name);
+      expect(await names(teacherAuth)).not.toContain('approve_post');
+      expect(await names(bgh)).toEqual(expect.arrayContaining(['approve_post', 'schedule_post', 'unpublish_post', 'propose_plan', 'create_routine']));
       override({ 'agent.sensitive_tools': 'false' });
-      const remaining = await names();
-      expect(remaining).not.toEqual(expect.arrayContaining(['approve_post']));
+      const remaining = await names(bgh);
+      for (const n of ['approve_post', 'schedule_post', 'unpublish_post', 'propose_plan', 'create_routine']) expect(remaining).not.toContain(n);
       expect(remaining).toEqual(expect.arrayContaining(['create_post_draft', 'check_deadlines']));
+      expect(await names(teacherAuth)).toEqual(expect.arrayContaining(['create_post_draft', 'check_deadlines']));
       const actions = app.get(AgentActionsService);
       await expect(actions.confirm(teacherAuth, '987654321', 'web')).rejects.toMatchObject({ status: 423 });
       await expect(actions.propose(teacherAuth, { tool: 'approve_post', postId: '1' }, 'web')).rejects.toMatchObject({ status: 423 });

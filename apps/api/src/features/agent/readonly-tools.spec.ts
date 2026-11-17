@@ -1,3 +1,4 @@
+import { ROLE_PERMISSIONS } from '@pvh/shared';
 import { describe, expect, it } from 'vitest';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { TOOL_PROVIDERS } from './agent-tool-providers.js';
@@ -27,7 +28,8 @@ const EXPECTED_READONLY = [
   'task_progress',
 ];
 
-const user: AuthUser = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL'], permissions: [], mustChangePassword: false };
+// Bước 47: provider tự bỏ tool người dùng không dùng được (vd. propose_plan khi không còn loại bước nào) → dựng bằng BGH đủ quyền.
+const user: AuthUser = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL'], permissions: [...ROLE_PERMISSIONS.PRINCIPAL], mustChangePassword: false };
 
 // Dựng tool không cần Nest: handler chỉ dùng service khi được gọi, không lúc dựng.
 function allTools() {

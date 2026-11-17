@@ -9,7 +9,9 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from './../src/app.module.js';
-import type { AgentContext, AgentTool } from './../src/features/agent/agent-tool.js';
+import { AGENT_TOOL_PROVIDERS, type AgentContext, type AgentTool, type AgentToolProvider } from './../src/features/agent/agent-tool.js';
+import { withAudit } from './../src/features/agent/with-audit.js';
+import { AuditLogService } from './../src/features/audit-log/audit-log.service.js';
 import { AgentService } from './../src/features/agent/agent.service.js';
 import { AgentActionsService } from './../src/features/agent-actions/agent-actions.service.js';
 import { assignmentCovers } from './../src/features/scores/score-rules.js';
@@ -93,6 +95,15 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
     const tool = (await app.get(AgentService).buildTools(ctx)).find((x) => x.name === name) as AgentTool;
     const out = (await tool.handler(args, {})) as ToolResult;
     return Object.assign(out, { ctx });
+  }
+  // Bước 47: người thiếu quyền không được ĐƯA tool (lớp 2); gọi thẳng tool của provider (bọc audit như thật) để kiểm
+  // service vẫn từ chối (lớp 3).
+  async function callUnoffered(email: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const user = (await app.get(UsersService).findAuthUserByEmail(email))!;
+    const ctx: AgentContext = { user, channel: 'web', pendingActions: [], usedMediaIds: [] };
+    expect((await app.get(AgentService).buildTools(ctx)).map((x) => x.name)).not.toContain(name);
+    const raw = app.get<AgentToolProvider[]>(AGENT_TOOL_PROVIDERS, { strict: false }).flatMap((p) => p.buildTools(ctx)).find((x) => x.name === name)!;
+    return (await withAudit(raw, ctx, app.get(AuditLogService)).handler(args, {})) as ToolResult;
   }
 
   beforeAll(async () => {
@@ -235,7 +246,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
       const explained = JSON.parse((await callTool('bgh@pvh.edu.vn', 'explain_timetable_gaps', { semesterId: sem })).content[0].text);
       expect(explained).toMatchObject({ found: true, status: 'DONE', placedPeriods: s.placedPeriods });
       expect(explained.unplaced[0].reasons[0]).toMatch(/đã khai bận/);
-      expect((await callTool(t.t1.email, 'explain_timetable_gaps', {})).isError).toBe(true);
+      expect((await callUnoffered(t.t1.email, 'explain_timetable_gaps', {})).isError).toBe(true);
     }, 90_000);
   });
 
@@ -378,7 +389,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
         for (const b of busy) if (b !== t.t4.id) expect(names).not.toContain(b);
         expect(JSON.stringify(l.candidates)).not.toMatch(/email|@pvh/);
       }
-      expect((await callTool(t.t1.email, 'find_substitutes', { teacherId: t.t4.id, fromDate: day, toDate: day })).isError).toBe(true);
+      expect((await callUnoffered(t.t1.email, 'find_substitutes', { teacherId: t.t4.id, fromDate: day, toDate: day })).isError).toBe(true);
 
       const first = found.lessons[0]!;
       const plan = {

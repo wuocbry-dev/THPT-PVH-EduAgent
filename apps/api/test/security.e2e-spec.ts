@@ -8,10 +8,12 @@ import { ModulesContainer } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
+import { PERMISSIONS } from '@pvh/shared';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/bootstrap/configure-app.js';
 import { IS_PUBLIC_KEY } from './../src/common/decorators/public.decorator.js';
 import { AGENT_TOOL_PROVIDERS, type AgentToolProvider } from './../src/features/agent/agent-tool.js';
+import { AGENT_TOOL_RULES } from './../src/features/agent/agent-tool-rules.js';
 import { buildSystemPrompt } from './../src/features/agent/prompts/system-prompt.js';
 import { publicTools } from './../src/features/public-assistant/public-tools.js';
 import { studyTools } from './../src/features/study/study-tools.js';
@@ -265,8 +267,11 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
   describe('dữ liệu học sinh không đi qua agent/Telegram', () => {
     it('bộ tool của agent chỉ gồm các tool đã duyệt (không có tool xem người dùng, học sinh, liên hệ)', () => {
       const providers = app.get<AgentToolProvider[]>(AGENT_TOOL_PROVIDERS, { strict: false });
-      const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['ADMIN' as const], permissions: [], mustChangePassword: false };
+      // Bước 47: provider bỏ tool người dùng không dùng được (vd. propose_plan) → dựng bằng tài khoản đủ mọi quyền.
+      const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL' as const], permissions: [...PERMISSIONS], mustChangePassword: false };
       const names = providers.flatMap((p) => p.buildTools({ user, channel: 'telegram' })).map((t) => t.name).sort();
+      // Bộ tool đã duyệt cũng chính là bảng quy tắc tool (bước 47): mỗi tool có quyền, đọc/ghi, xác nhận 2 bước.
+      expect(names).toEqual(Object.keys(AGENT_TOOL_RULES).sort());
       expect(names).toEqual(
         [
           'approve_post', 'check_deadlines', 'create_and_publish_post', 'create_announcement', 'create_post_draft', 'create_routine',
@@ -285,7 +290,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
 
     it('không tool nào của agent và không đường Telegram nào truy cập bảng điểm (bước 18)', () => {
       const providers = app.get<AgentToolProvider[]>(AGENT_TOOL_PROVIDERS, { strict: false });
-      const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL' as const], permissions: [], mustChangePassword: false };
+      const user = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL' as const], permissions: [...PERMISSIONS], mustChangePassword: false };
       const tools = providers.flatMap((p) => p.buildTools({ user, channel: 'telegram' }));
       // Bước 41: cả tool riêng của học sinh ("Hỏi bài") và khách trên website ("Hỏi nhà trường").
       const viewer = { userId: '1', manage: false, staff: false, student: null };

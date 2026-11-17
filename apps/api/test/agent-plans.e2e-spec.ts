@@ -9,7 +9,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/bootstrap/configure-app.js';
 import { vnDay } from './../src/features/agent/agent-guard-rules.js';
-import type { AgentContext, AgentTool } from './../src/features/agent/agent-tool.js';
+import { AGENT_TOOL_PROVIDERS, type AgentContext, type AgentTool, type AgentToolProvider } from './../src/features/agent/agent-tool.js';
+import { withAudit } from './../src/features/agent/with-audit.js';
+import { AuditLogService } from './../src/features/audit-log/audit-log.service.js';
 import { AgentService, type AgentRunOptions } from './../src/features/agent/agent.service.js';
 import { AgentActionsService } from './../src/features/agent-actions/agent-actions.service.js';
 import { AgentPlansService } from './../src/features/agent-plans/agent-plans.service.js';
@@ -155,6 +157,15 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
     const t = (await agent.buildTools(ctx)).find((x) => x.name === toolName) as AgentTool | undefined;
     if (!t) throw new Error(`Không có tool ${toolName}`);
     return (await t.handler(args, {})) as ToolResult;
+  }
+  // Bước 47: người thiếu quyền không còn được ĐƯA tool (lớp 2). Gọi thẳng tool của provider (bọc audit như thật) để kiểm
+  // lớp 3: service vẫn từ chối như cũ.
+  async function callUnoffered(ctx: AgentContext, toolName: string, args: Record<string, unknown>): Promise<ToolResult> {
+    expect((await agent.buildTools(ctx)).map((x) => x.name)).not.toContain(toolName);
+    const providers = app.get<AgentToolProvider[]>(AGENT_TOOL_PROVIDERS, { strict: false });
+    const raw = providers.flatMap((p) => p.buildTools(ctx)).find((x) => x.name === toolName);
+    if (!raw) throw new Error(`Provider không dựng tool ${toolName}`);
+    return (await withAudit(raw, ctx, app.get(AuditLogService)).handler(args, {})) as ToolResult;
   }
   function override(values: Record<string, string>) {
     const original = settings.effective.bind(settings);
@@ -357,7 +368,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       expect(json(await callTool(bgh, 'find_audience', { query: 'khối 10' }))).toMatchObject({ status: 'ok', target: { audience: 'GRADE', gradeLevel: 10 } });
       expect(json(await callTool(bgh, 'find_audience', { query: 'Z' }))).toMatchObject({ status: 'ambiguous' });
       // Học sinh không có quyền gửi thông báo.
-      const hs = await callTool(await ctxOf('student'), 'find_audience', { query: 'khối 10' });
+      const hs = await callUnoffered(await ctxOf('student'), 'find_audience', { query: 'khối 10' });
       expect(hs.isError).toBe(true);
       expect(textOf(hs)).toMatch(/không có quyền announcement:send/);
     });
@@ -403,7 +414,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       expect(seen.pendingNames).toBeUndefined();
       expect(textOf(other)).not.toContain(name('teacher'));
 
-      const gv = await callTool(await ctxOf('teacher'), 'task_progress', {});
+      const gv = await callUnoffered(await ctxOf('teacher'), 'task_progress', {});
       expect(gv.isError).toBe(true);
     });
 

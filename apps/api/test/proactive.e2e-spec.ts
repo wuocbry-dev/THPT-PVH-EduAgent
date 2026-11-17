@@ -9,6 +9,7 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/bootstrap/configure-app.js';
 import type { AuthUser } from './../src/common/types/auth-user.js';
 import { vnDay, toMicroUsd } from './../src/features/agent/agent-guard-rules.js';
+import { AgentGuardService } from './../src/features/agent/agent-guard.service.js';
 import type { AgentContext, AgentTool } from './../src/features/agent/agent-tool.js';
 import { AgentService, type AgentRunOptions } from './../src/features/agent/agent.service.js';
 import { READONLY_TOOL_NAMES } from './../src/features/agent/readonly-tools.js';
@@ -306,25 +307,28 @@ describe('Agent chủ động (bước 38, e2e)', () => {
     it('quyền tính tại lúc chạy: chủ bị đổi vai trò thì tác vụ chỉ thấy phần còn quyền; tài khoản khoá thì tác vụ dừng', async () => {
       const boss = await auth(ids.boss);
       const routine = await routines.create(boss, { title: `${TAG} nhóm giao việc`, prompt: `${TAG} liệt kê tổ chuyên môn`, frequency: 'DAILY', weekdays: [], time: '07:00', channel: 'web' }, 'web');
-      // Lượt agent giả: gọi tool list_assignee_groups (cần task:assign) và trả nguyên kết quả.
+      // Lượt agent giả: gọi tool list_assignee_groups (cần task:assign) nếu được đưa, và trả nguyên kết quả.
+      const denied = vi.spyOn(app.get(AgentGuardService), 'toolDenied');
       stubRun(async (ctx, _m, options) => {
-        const tool = (await agent.buildTools(ctx, options.tools)).find((t) => t.name === 'list_assignee_groups')!;
+        const tool = (await agent.buildTools(ctx, options.tools)).find((t) => t.name === 'list_assignee_groups');
+        if (!tool) return reply('KHÔNG CÓ TOOL');
         const out = await tool.handler({}, {});
         return reply(`${out.isError ? 'LỖI: ' : 'OK: '}${textOf(out)}`);
       });
       expect(await runner.run(routine.id)).toMatchObject({ ok: true });
       expect((await inbox(ids.boss, `Tác vụ tự động: ${TAG}`)).at(-1)!.body).toMatch(/^OK: /);
 
-      // BGH → giáo viên: không còn task:assign; tác vụ vẫn chạy nhưng tool báo thiếu quyền.
+      // Bước 47: BGH → giáo viên (không còn task:assign): lúc chạy, bộ tool lọc theo quyền ĐỌC LẠI của chủ nên tool đó không
+      // còn được đưa – tác vụ vẫn chạy bình thường (không 500), không có lượt bị từ chối nào để tính lạm dụng.
       const teacherRole = await prisma.role.findUniqueOrThrow({ where: { code: 'TEACHER' } });
       await prisma.userRole.deleteMany({ where: { userId: ids.boss } });
       await prisma.userRole.create({ data: { userId: ids.boss, roleId: teacherRole.id } });
       expect(await runner.run(routine.id)).toMatchObject({ ok: true });
-      const last = (await inbox(ids.boss, `Tác vụ tự động: ${TAG}`)).at(-1)!.body;
-      expect(last).toMatch(/^LỖI: /);
-      expect(last).toContain('task:assign');
-      const denied = await prisma.auditLog.findFirst({ where: { userId: ids.boss, action: 'agent:list_assignee_groups' }, orderBy: { id: 'desc' } });
-      expect(denied?.payload).toMatchObject({ ok: false, meta: { source: 'routine' } });
+      expect((await inbox(ids.boss, `Tác vụ tự động: ${TAG}`)).at(-1)!.body).toBe('KHÔNG CÓ TOOL');
+      // Chạy thử qua web cũng 200, không 500.
+      expect((await (await login('boss')).post(`/agent/routines/${routine.id}/run`).expect(200)).body).toMatchObject({ ok: true, skipped: false });
+      expect(denied).not.toHaveBeenCalled();
+      expect(await prisma.auditLog.count({ where: { userId: ids.boss, action: 'agent:list_assignee_groups', createdAt: { gte: started } } })).toBe(1);
 
       // Tài khoản bị khoá: không gọi agent, tác vụ tự tắt.
       vi.restoreAllMocks();
@@ -430,7 +434,10 @@ describe('Agent chủ động (bước 38, e2e)', () => {
       expect(stats.sources.find((s) => s.source === 'brief')!.skipped).toBeGreaterThan(0);
       const groups = stats.tools.find((t) => t.tool === 'list_assignee_groups');
       expect(groups).toBeDefined();
-      expect(groups!.denied).toBeGreaterThan(0);
+      // Bước 47: chủ mất quyền thì tool không còn được đưa (không còn lượt bị từ chối); số lượt bị từ chối vẫn là số.
+      expect(groups!.calls).toBeGreaterThan(0);
+      expect(typeof groups!.denied).toBe('number');
+      expect(stats.days.every((d) => typeof d.denied === 'number')).toBe(true);
       expect(typeof groups!.avgMs).toBe('number');
       expect(stats.proactive).toMatchObject({ limitUsd: expect.any(Number) });
       expect(stats.routines.total).toBeGreaterThan(0);

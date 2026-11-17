@@ -1,5 +1,6 @@
 import {
   AGENT_TOOL_LABELS,
+  ROLE_PERMISSIONS,
   assistantCommands,
   assistantSuggestions,
   CHAT_HISTORY_MAX_AGE_MS,
@@ -25,7 +26,7 @@ import { TOOL_PROVIDERS } from './agent-tool-providers.js';
 import type { AgentToolProvider } from './agent-tool.js';
 import { pageBlock } from './assist-text.js';
 
-const user: AuthUser = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL'], permissions: [], mustChangePassword: false };
+const user: AuthUser = { id: '1', email: 'x@pvh.edu.vn', fullName: 'X', roles: ['PRINCIPAL'], permissions: [...ROLE_PERMISSIONS.PRINCIPAL], mustChangePassword: false };
 
 describe('SSE (bước 42)', () => {
   it('dựng rồi đọc lại đúng sự kiện, kể cả khi bị cắt giữa chừng; bỏ dòng chú thích ping', () => {
