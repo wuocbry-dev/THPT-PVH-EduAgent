@@ -107,6 +107,13 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .trim()
     .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 1 hoặc 0.5 (tối đa 2 chữ số thập phân)')
     .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
+  'agent.monthly_budget_usd': optionalOr(
+    z
+      .string()
+      .trim()
+      .regex(/^\d{1,5}(\.\d{1,2})?$/, 'Số tiền USD, ví dụ 50 hoặc 49.5 (tối đa 2 chữ số thập phân)')
+      .refine((v) => Number(v) > 0, 'Phải lớn hơn 0'),
+  ),
   'library.scout_enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
   'library.scout_daily_max': intIn(1, 10),
   'library.scout_auto_schedule': z.enum(['daily', 'twice_weekly', 'off'], { error: 'Chỉ nhận daily, twice_weekly hoặc off' }),

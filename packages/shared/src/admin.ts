@@ -79,6 +79,7 @@ export const SETTING_KEYS = [
   'agent.public_hourly_per_ip',
   'agent.public_daily_cost_usd',
   'agent.library_scout_daily_cost_usd',
+  'agent.monthly_budget_usd',
   'library.scout_enabled',
   'library.scout_daily_max',
   'library.scout_time',
@@ -366,9 +367,17 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
   'agent.library_scout_daily_cost_usd': {
     label: 'Chi phí Claude tối đa mỗi ngày cho trợ lý tìm tài liệu (USD)',
     description:
-      'Riêng cho trợ lý tìm tài liệu của Thư viện số (lượt tự động và "Yêu cầu đề xuất thêm"), tách khỏi chi phí của nhân sự, học sinh, khách. Chạm mức này thì lượt tìm của hôm nay dừng. Mặc định 5 USD/ngày (khoảng 150 USD/tháng); mỗi lượt tối đa theo LIBRARY_SCOUT_RUN_BUDGET_USD.',
-    defaultValue: '5',
+      'Riêng cho trợ lý tìm tài liệu của Thư viện số (lượt tự động và "Yêu cầu đề xuất thêm"), tách khỏi chi phí của nhân sự, học sinh, khách. Chạm mức này thì lượt tìm của hôm nay dừng. Mặc định 1 USD/ngày; đặt cao hơn thì nên đổi lịch tự động sang "2 lần mỗi tuần" hoặc "tắt" (nhóm Thư viện số) để không tiêu đủ mức mỗi ngày. Mỗi lượt tối đa theo LIBRARY_SCOUT_RUN_BUDGET_USD.',
+    defaultValue: '1',
     optional: false,
+    input: 'text',
+  },
+  'agent.monthly_budget_usd': {
+    label: 'Ngân sách AI mỗi tháng (USD)',
+    description:
+      'Số tiền dự định dành cho AI mỗi tháng (ví dụ số dư của key). Chỉ để so sánh trong khung "Tổng quan ngân sách AI": tổng các trần chi phí mỗi ngày × 30 vượt số này thì hiện cảnh báo. Không tự chặn AI. Để trống nếu không dùng.',
+    defaultValue: '',
+    optional: true,
     input: 'text',
   },
   'library.scout_enabled': {
