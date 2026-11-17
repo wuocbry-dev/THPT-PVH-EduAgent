@@ -6,7 +6,7 @@ import { api } from "@/shared/lib/api-client";
 import { formatDateTime } from "@/shared/lib/format";
 import { Alert, Button, DataState, FormActions, Input, Section, Select, useToast } from "@/shared/ui";
 import { getSettings, updateSettings } from "../api/settings-api";
-import { AiBudgetOverview } from "./ai-budget-overview";
+import { AI_BUDGET_KEYS, AiBudgetOverview } from "./ai-budget-overview";
 import { HeroImagePicker } from "./hero-image-picker";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -43,6 +43,8 @@ export function SettingsForm() {
   const [pending, setPending] = useState(false);
   // Đổi key để các ô nhập nạp lại giá trị mặc định sau khi lưu.
   const [version, setVersion] = useState(0);
+  // Giá trị đang gõ (chưa lưu) của các ô liên quan chi phí AI, để khung "Tổng quan ngân sách AI" tính lại ngay.
+  const [budgetDraft, setBudgetDraft] = useState<Record<string, string>>({});
 
   // Chỉ đặt state trong callback bất đồng bộ (gọi được từ effect); Thử lại thì xoá lỗi cũ trước.
   function fetchAll() {
@@ -79,6 +81,7 @@ export function SettingsForm() {
     try {
       setSettings(await updateSettings(changes));
       setVersion((v) => v + 1);
+      setBudgetDraft({});
       toast.success("Đã lưu cấu hình.");
     } catch (err) {
       setError(errorText(err));
@@ -95,9 +98,18 @@ export function SettingsForm() {
     return { ...g, items };
   }).filter((g) => g.items.length > 0);
 
+  const budgetValues: Record<string, string> = {};
+  for (const s of settings ?? []) {
+    if (AI_BUDGET_KEYS.includes(s.key)) budgetValues[s.key] = budgetDraft[s.key] ?? s.value ?? s.defaultValue;
+  }
+  function trackBudget(e: FormEvent<HTMLFormElement>) {
+    const target = e.target as HTMLInputElement | HTMLSelectElement;
+    if (target.name && AI_BUDGET_KEYS.includes(target.name)) setBudgetDraft((d) => ({ ...d, [target.name]: target.value }));
+  }
+
   return (
     <DataState loading={!settings} error={loadError} onRetry={retry} hasData={!!settings}>
-      <form key={version} onSubmit={onSubmit} className="max-w-3xl space-y-8">
+      <form key={version} onSubmit={onSubmit} onChange={trackBudget} className="max-w-3xl space-y-8">
         {!canEdit && <Alert tone="info">Bạn chỉ có quyền xem. Chỉ quản trị hệ thống mới sửa được cấu hình.</Alert>}
         {groups.map((g) => (
           <Section key={g.title} title={g.title} description={g.description}>
@@ -151,7 +163,7 @@ export function SettingsForm() {
                   </div>
                 );
               })}
-              {g.title === "Trợ lý AI" && canMonitor && <AiBudgetOverview />}
+              {g.title === "Trợ lý AI" && canMonitor && <AiBudgetOverview values={budgetValues} />}
             </div>
           </Section>
         ))}
