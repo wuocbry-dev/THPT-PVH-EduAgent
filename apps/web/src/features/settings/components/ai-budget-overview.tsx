@@ -20,7 +20,7 @@ const SUGGESTED: [string, string][] = [
   ["agent.proactive_daily_cost_usd", "0,15 (nằm trong 0,60)"],
   ["agent.student_daily_cost_usd", "0,35"],
   ["agent.public_daily_cost_usd", "0,15"],
-  ["agent.library_scout_daily_cost_usd", "0,30 (lịch mỗi ngày) hoặc 1 (lịch thứ Hai, thứ Năm / tắt)"],
+  ["agent.library_scout_daily_cost_usd", "0,30 (lịch mỗi ngày) hoặc 1 (lịch thứ Hai, thứ Năm / tắt); mặc định hiện tại 5 (≈ 150 USD/tháng, nhà trường chọn)"],
 ];
 
 const loadStats = () => api<AgentStatsDto>("/monitoring/agent?days=7");

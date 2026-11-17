@@ -365,8 +365,9 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
   },
   'agent.library_scout_daily_cost_usd': {
     label: 'Chi phí Claude tối đa mỗi ngày cho trợ lý tìm tài liệu (USD)',
-    description: 'Riêng cho trợ lý tìm tài liệu của Thư viện số, tách khỏi chi phí của nhân sự, học sinh, khách. Chạm mức này thì lượt tìm của hôm nay dừng. Ví dụ 1 hoặc 0.5.',
-    defaultValue: '1',
+    description:
+      'Riêng cho trợ lý tìm tài liệu của Thư viện số (lượt tự động và "Yêu cầu đề xuất thêm"), tách khỏi chi phí của nhân sự, học sinh, khách. Chạm mức này thì lượt tìm của hôm nay dừng. Mặc định 5 USD/ngày (khoảng 150 USD/tháng); mỗi lượt tối đa theo LIBRARY_SCOUT_RUN_BUDGET_USD.',
+    defaultValue: '5',
     optional: false,
     input: 'text',
   },
