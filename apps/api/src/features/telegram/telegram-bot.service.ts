@@ -27,10 +27,12 @@ import { MediaService } from '../media/media.service.js';
 import { detectMediaType } from '../../infrastructure/storage/media-types.js';
 import { SystemService } from '../system/system.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
+import { describeError } from '../../common/logging/log-format.js';
 import { splitMessage } from './split-message.js';
 import { TelegramAlbumService } from './telegram-album.service.js';
 import { TelegramContextService } from './telegram-context.service.js';
 import { TelegramFileService } from './telegram-file.service.js';
+import { identityText, isIdentityText, nameWithRole, whoamiText } from './telegram-identity.js';
 import { TelegramLinkService, type LinkResult } from './telegram-link.service.js';
 import { TelegramRateLimiter } from './telegram-rate-limiter.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -55,6 +57,7 @@ const CAPTION_MAX = 200;
 
 const HELP = [
   'Các lệnh:',
+  '/toi – xem tài khoản đang liên kết (họ tên, vai trò)',
   '/status – tình trạng hệ thống',
   `/deadline – công việc sắp đến hạn (${DEADLINE_HOURS} giờ tới) và quá hạn`,
   '/huy – bỏ bản nháp đang soạn và huỷ các yêu cầu đang chờ xác nhận',
@@ -160,6 +163,8 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
   private readonly running = new Set<Promise<void>>();
   // Các tin có tệp đang xử lý theo chat: tin chữ gửi ngay sau đó phải chờ để thấy được các tệp vừa gửi.
   private readonly fileTasks = new Map<string, Set<Promise<void>>>();
+  // Tin ghim "👤 Họ tên – Vai trò" đã đồng bộ theo chat (đỡ gọi getChat mỗi lần). Mất khi khởi động lại thì đọc lại từ Telegram.
+  private readonly identityPins = new Map<string, { text: string; messageId: number }>();
 
   constructor(
     private readonly config: ConfigService<Env, true>,
@@ -197,6 +202,10 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
       this.logger.warn('Chưa cấu hình TELEGRAM_BOT_TOKEN: bot Telegram đang tắt');
       return;
     }
+    // Quản trị đổi họ tên hoặc vai trò của người đã liên kết → sửa lại tin ghim "👤 Họ tên – Vai trò" trong chat của họ.
+    this.audit.onRecorded(async (entry) => {
+      if (entry.action === 'user.update' && entry.ok && entry.targetId) await this.refreshIdentity(entry.targetId);
+    });
     if (this.mode === 'polling') {
       this.polling = true;
       // Không await: bot.start() chỉ kết thúc khi dừng bot. Nó tự xoá webhook cũ trước khi polling.
@@ -282,6 +291,57 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
   // handler đi qua TasksService.remind (kiểm task:assign, tối đa 1 lần/ngày/việc).
   setTaskRemindHandler(handler: (user: AuthUser, taskId: string) => Promise<string>): void {
     this.taskRemindHandler = handler;
+  }
+
+  // Ghim (hoặc sửa tin đã ghim) "👤 Họ tên – Vai trò" ở đầu chat để người dùng biết chat đang liên kết tài khoản nào.
+  // Gọi khi liên kết, /start, /help, /toi và khi quản trị đổi họ tên/vai trò. Lỗi chỉ ghi log, bot vẫn chạy bình thường.
+  async syncIdentity(chatId: string, user: AuthUser): Promise<void> {
+    if (!this.bot) return;
+    const text = identityText(user);
+    try {
+      const known = this.identityPins.get(chatId) ?? (await this.pinnedIdentity(chatId));
+      if (known?.text === text) {
+        this.identityPins.set(chatId, known);
+        return;
+      }
+      // Đã có tin ghim của bot: sửa chữ (thanh ghim tự đổi theo), không ghim thêm tin mới.
+      if (known && (await this.bot.api.editMessageText(chatId, known.messageId, text).then(() => true, () => false))) {
+        this.identityPins.set(chatId, { text, messageId: known.messageId });
+        return;
+      }
+      const msg = await this.bot.api.sendMessage(chatId, text, { disable_notification: true, link_preview_options: { is_disabled: true } });
+      await this.bot.api.pinChatMessage(chatId, msg.message_id, { disable_notification: true });
+      this.identityPins.set(chatId, { text, messageId: msg.message_id });
+    } catch (err) {
+      this.logger.warn(`Không ghim được tài khoản đang liên kết vào chat Telegram: ${describeError(err)}`);
+    }
+  }
+
+  // Huỷ liên kết (lệnh /unlink hoặc nút trên web): gỡ tin ghim tài khoản cũ.
+  async clearIdentity(chatId: string): Promise<void> {
+    if (!this.bot) return;
+    try {
+      const known = this.identityPins.get(chatId) ?? (await this.pinnedIdentity(chatId));
+      this.identityPins.delete(chatId);
+      if (known) await this.bot.api.unpinChatMessage(chatId, known.messageId);
+    } catch (err) {
+      this.logger.warn(`Không gỡ được tin ghim tài khoản trong chat Telegram: ${describeError(err)}`);
+    }
+  }
+
+  // Tin đang ghim của chat nếu đúng là tin "👤 …" do bot gửi (Telegram chỉ trả tin ghim gần nhất).
+  private async pinnedIdentity(chatId: string): Promise<{ text: string; messageId: number } | null> {
+    await this.ensureInit();
+    const chat = await this.bot!.api.getChat(chatId);
+    const pinned = typeof chat === 'object' && chat ? chat.pinned_message : undefined;
+    if (!pinned || pinned.from?.id !== this.bot!.botInfo.id || !isIdentityText(pinned.text)) return null;
+    return { text: pinned.text!, messageId: pinned.message_id };
+  }
+
+  private async refreshIdentity(userId: string): Promise<void> {
+    const chatId = await this.links.chatOf(userId);
+    const user = chatId ? await this.links.findUserByChat(chatId) : null;
+    if (chatId && user) await this.syncIdentity(chatId, user);
   }
 
   // Gửi tin văn bản thuần, tự chia nếu dài quá 4096 ký tự.
@@ -371,7 +431,8 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
       const payload = ctx.match.trim();
       if (/^\d{6}$/.test(payload)) return this.link(ctx, payload);
       const user = await this.links.findUserByChat(this.chatId(ctx));
-      await this.reply(ctx, user ? `Xin chào ${user.fullName}!\n\n${HELP}` : LINK_GUIDE);
+      await this.reply(ctx, user ? `Xin chào ${nameWithRole(user)}!\n\n${HELP}` : LINK_GUIDE);
+      if (user) await this.syncIdentity(this.chatId(ctx), user);
     });
 
     bot.command('link', async (ctx) => {
@@ -382,11 +443,21 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
 
     bot.command('help', async (ctx) => {
       const user = await this.links.findUserByChat(this.chatId(ctx));
-      await this.reply(ctx, user ? HELP : LINK_GUIDE);
+      await this.reply(ctx, user ? `Bạn đang dùng tài khoản ${nameWithRole(user)}.\n\n${HELP}` : LINK_GUIDE);
+      if (user) await this.syncIdentity(this.chatId(ctx), user);
+    });
+
+    // Xem nhanh chat đang liên kết tài khoản nào (họ tên, vai trò, cổng trên web).
+    bot.command('toi', async (ctx) => {
+      const webOrigin = this.config.get('WEB_ORIGIN', { infer: true });
+      await this.asUser(ctx, 'toi', async (user) => whoamiText(user, webOrigin));
+      const user = await this.links.findUserByChat(this.chatId(ctx));
+      if (user) await this.syncIdentity(this.chatId(ctx), user);
     });
 
     bot.command('unlink', async (ctx) => {
       const done = await this.links.unlinkChat(this.chatId(ctx));
+      if (done) await this.clearIdentity(this.chatId(ctx));
       await this.reply(
         ctx,
         done
@@ -461,7 +532,8 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
     }
     const result = await this.links.verifyAndLink(code, chatId);
     if (!result.ok) return this.reply(ctx, LINK_ERRORS[result.reason]);
-    await this.reply(ctx, `Liên kết thành công! Xin chào ${result.user.fullName}.\n\n${HELP}`);
+    await this.reply(ctx, `Liên kết thành công! Xin chào ${nameWithRole(result.user)}.\n\n${HELP}`);
+    await this.syncIdentity(chatId, result.user);
   }
 
   // Chat lạ: không gọi lệnh hay agent, chỉ gửi hướng dẫn liên kết.

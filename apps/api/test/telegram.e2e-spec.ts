@@ -50,6 +50,8 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
   let telegram: TelegramBotService;
   let agent: AgentService;
   let sent: Sent[];
+  // Các lệnh Bot API khác sendMessage/getMe (ghim, gỡ ghim, sửa tin, getChat) để kiểm tin ghim tài khoản.
+  const apiCalls: { method: string; payload: Record<string, unknown> }[] = [];
   // chat_id nào nằm trong đây thì sendMessage ném lỗi (giả lập người dùng chặn bot).
   const failingChats = new Set<string>();
   let updateId = 0;
@@ -103,6 +105,7 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
         sent.push({ chat_id: p.chat_id, text: p.text });
         return { ok: true, result: { message_id: sent.length, date: 0, chat: { id: p.chat_id, type: 'private' }, text: p.text } } as never;
       }
+      apiCalls.push({ method, payload: payload as unknown as Record<string, unknown> });
       return { ok: true, result: true } as never;
     });
   });
@@ -509,6 +512,68 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
       } finally {
         await prisma.user.update({ where: { email: TEACHER }, data: { mustChangePassword: false } });
       }
+    });
+  });
+
+  describe('chat cho biết đang liên kết tài khoản nào (họ tên, vai trò)', () => {
+    const callsFor = (from: number, method: string, chat: number) =>
+      apiCalls.slice(from).filter((c) => c.method === method && String(c.payload.chat_id) === String(chat));
+
+    it('liên kết: lời chào có vai trò và ghim tin "👤 Họ tên – Vai trò"; /toi xem chi tiết; /help không ghim thêm', async () => {
+      const from = apiCalls.length;
+      const chat = newChat();
+      const replies = await say(chat, `/link ${await newCode(PRINCIPAL)}`);
+      expect(replies[0]).toContain(`Xin chào ${TAG} PRINCIPAL (Ban giám hiệu)`);
+      const identity = replies.find((t) => t.startsWith('👤 '));
+      expect(identity?.split('\n')[0]).toBe(`👤 ${TAG} PRINCIPAL – Ban giám hiệu`);
+      expect(identity).not.toContain(PRINCIPAL); // không lộ email trên thanh ghim
+      const pins = callsFor(from, 'pinChatMessage', chat);
+      expect(pins).toHaveLength(1);
+      expect(pins[0].payload.disable_notification).toBe(true);
+
+      const toi = (await say(chat, '/toi')).join('\n');
+      expect(toi).toContain(`Họ tên: ${TAG} PRINCIPAL`);
+      expect(toi).toContain('Vai trò: Ban giám hiệu');
+      expect(toi).toContain('/bgh');
+      const help = await say(chat, '/help');
+      expect(help).toHaveLength(1);
+      expect(help[0]).toContain(`Bạn đang dùng tài khoản ${TAG} PRINCIPAL (Ban giám hiệu)`);
+      expect(help[0]).toContain('/toi');
+      // Tin ghim đã đúng: /toi và /help không gửi hay ghim thêm tin.
+      expect(callsFor(from, 'pinChatMessage', chat)).toHaveLength(1);
+      expect(await prisma.auditLog.count({ where: { action: 'telegram.toi', userId: await userId(PRINCIPAL) } })).toBe(1);
+      await say(chat, '/unlink');
+    });
+
+    it('quản trị đổi vai trò → sửa chữ tin đã ghim (không ghim thêm); /unlink → gỡ ghim', async () => {
+      const from = apiCalls.length;
+      const chat = await linkChat(EDITOR);
+      const pinned = callsFor(from, 'pinChatMessage', chat)[0].payload.message_id;
+      const admin = await loginAs('admin@pvh.edu.vn');
+      const editorId = (await userId(EDITOR)).toString();
+      const editsWith = (line: string) =>
+        callsFor(from, 'editMessageText', chat).filter((c) => String(c.payload.text).split('\n')[0] === line);
+
+      await admin.patch(`/users/${editorId}`).send({ roles: ['EDITOR', 'TEACHER'] }).expect(200);
+      await vi.waitFor(() => expect(editsWith(`👤 ${TAG} EDITOR – Biên tập viên, Giáo viên`)).toHaveLength(1));
+      expect(editsWith(`👤 ${TAG} EDITOR – Biên tập viên, Giáo viên`)[0].payload.message_id).toBe(pinned);
+      await admin.patch(`/users/${editorId}`).send({ roles: ['EDITOR'] }).expect(200);
+      await vi.waitFor(() => expect(editsWith(`👤 ${TAG} EDITOR – Biên tập viên`)).toHaveLength(1));
+      expect(callsFor(from, 'pinChatMessage', chat)).toHaveLength(1);
+
+      expect((await say(chat, '/unlink')).join()).toContain('Đã huỷ liên kết');
+      const unpins = callsFor(from, 'unpinChatMessage', chat);
+      expect(unpins).toHaveLength(1);
+      expect(unpins[0].payload.message_id).toBe(pinned);
+    });
+
+    it('huỷ liên kết từ web cũng gỡ tin ghim', async () => {
+      const from = apiCalls.length;
+      const chat = await linkChat(TEACHER);
+      const pinned = callsFor(from, 'pinChatMessage', chat)[0].payload.message_id;
+      const a = await loginAs(TEACHER);
+      await a.delete('/telegram/link').expect(204);
+      expect(callsFor(from, 'unpinChatMessage', chat).map((c) => c.payload.message_id)).toEqual([pinned]);
     });
   });
 });

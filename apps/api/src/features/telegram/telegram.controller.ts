@@ -89,6 +89,7 @@ export class TelegramController {
       await this.bot
         .sendText(chatId, 'Tài khoản đã được huỷ liên kết từ trang quản trị. Bot sẽ không nhận lệnh từ chat này nữa.')
         .catch(() => undefined);
+      await this.bot.clearIdentity(chatId);
     }
   }
 }

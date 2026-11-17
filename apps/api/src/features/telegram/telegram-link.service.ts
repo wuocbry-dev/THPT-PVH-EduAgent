@@ -147,6 +147,12 @@ export class TelegramLinkService {
     return row ? this.users.findAuthUserById(row.id.toString()) : null;
   }
 
+  // Chat Telegram đang liên kết với tài khoản này (null = chưa liên kết).
+  async chatOf(userId: string): Promise<string | null> {
+    const row = await this.prisma.user.findUnique({ where: { id: BigInt(userId) }, select: { telegramChatId: true } });
+    return row?.telegramChatId ?? null;
+  }
+
   // Huỷ liên kết từ web (nút trên /admin/tai-khoan). Trả về chat_id cũ để bot báo cho người dùng.
   async unlinkUser(user: AuthUser, ip?: string): Promise<string | null> {
     const row = await this.prisma.user.findUnique({
