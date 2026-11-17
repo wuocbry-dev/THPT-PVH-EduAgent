@@ -1,7 +1,7 @@
 // Bộ đánh giá Trợ lý AI (bước 38): chạy các câu lệnh mẫu trong agent-eval/cases.json với Claude THẬT trên CSDL TEST
 // (DATABASE_URL_TEST, cùng chốt chặn với e2e), rồi in bảng đạt/không đạt. KHÔNG nằm trong `pnpm test`.
 //   pnpm --filter api agent:eval                       chạy mọi ca
-//   pnpm --filter api agent:eval -- -t hoi-diem        chỉ chạy ca có tên chứa "hoi-diem"
+//   pnpm --filter api agent:eval -t hoi-diem           chỉ chạy ca có tên chứa "hoi-diem" (không có "--": có "--" thì chạy MỌI ca)
 // Chạy qua vitest (vitest.config.eval.ts) để Nest có metadata decorator như e2e. Cần: CSDL test đã dựng
 // (chạy `pnpm test` hoặc `pnpm --filter api test:e2e` một lần), Redis, khoá Claude trong apps/api/.env.
 // Mỗi ca tốn chi phí Claude thật (vài cent), tính vào hạn mức của CSDL test; không đụng CSDL dev, không gửi Telegram/email.
