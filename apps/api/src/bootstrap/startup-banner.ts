@@ -37,6 +37,9 @@ export async function printStartupBanner(app: NestExpressApplication, logger: De
   const token = get('TELEGRAM_BOT_TOKEN');
   const mode = get('TELEGRAM_MODE');
   const storage = get('STORAGE_DRIVER');
+  // Bước 46: model của trợ lý thư viện chỉ hiện khi khác AGENT_MODEL (tên model không phải bí mật).
+  const scoutModel = get('LIBRARY_SCOUT_MODEL');
+  const scoutLine = scoutModel && scoutModel !== get('AGENT_MODEL') ? [`trợ lý thư viện ${scoutModel}`] : [];
 
   logger.print(
     formatStartupBanner(
@@ -59,6 +62,7 @@ export async function printStartupBanner(app: NestExpressApplication, logger: De
           `email ${get('MAIL_DRIVER')}`,
           `sao lưu ${get('BACKUP_ENABLED') ? 'bật' : 'tắt'}`,
           `giám sát ${get('MONITORING_ENABLED') ? 'bật' : 'tắt'}`,
+          ...scoutLine,
         ],
       },
       painter(colorEnabled(process.env, process.stdout.isTTY)),

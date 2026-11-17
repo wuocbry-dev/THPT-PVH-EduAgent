@@ -55,6 +55,8 @@ export default defineConfig({
       // Bước 44: trợ lý tìm tài liệu chỉ tải từ máy chủ giả ở 127.0.0.1 (không bao giờ ra Internet), không tìm kiếm web.
       LIBRARY_FETCH_TEST_LOOPBACK: 'true',
       LIBRARY_SCOUT_WEB_SEARCH: 'false',
+      // Bước 46: trần mỗi lượt cố định cho test (không phụ thuộc .env của máy dev).
+      LIBRARY_SCOUT_RUN_BUDGET_USD: '1',
       BACKUP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
     },
     globalSetup: ['./test/global-setup.ts'],

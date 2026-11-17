@@ -19,6 +19,47 @@ export const SCOUT_RUN_STALE_MIN = 20;
 export const SCOUT_AUTO_RETRY_MIN = 30;
 // Nguồn lỗi liên tiếp từ ngần này lần thì gắn nhãn cảnh báo (không tự tắt nguồn).
 export const SCOUT_SOURCE_FAIL_WARN = 5;
+
+// ───────────── Bước 46: ngân sách, đọc gọn, lịch tự động ─────────────
+
+// Trần mỗi lượt = min(LIBRARY_SCOUT_RUN_BUDGET_USD, số còn lại trong ngày); còn dưới mức này thì không chạy.
+export const SCOUT_MIN_RUN_BUDGET_USD = 0.05;
+export const SCOUT_LOW_BUDGET_TEXT = 'Đã dùng gần hết ngân sách hôm nay của trợ lý thư viện';
+// Mỗi lần đọc trang trả tối đa ngần này ký tự (tham số offset để đọc tiếp) và ngần này liên kết.
+export const SCOUT_PAGE_CHUNK = 6_000;
+export const SCOUT_PAGE_LINKS = 40;
+export const SCOUT_LINK_TEXT_MAX = 80;
+// Trần đọc trang mỗi lượt (đọc tiếp cùng trang không tính thêm).
+export const SCOUT_FETCHES_PER_RUN = 20;
+export const SCOUT_FETCHES_PER_DOMAIN = 8;
+
+export const SCOUT_AUTO_SCHEDULES = ['daily', 'twice_weekly', 'off'] as const;
+export type ScoutAutoSchedule = (typeof SCOUT_AUTO_SCHEDULES)[number];
+export const SCOUT_AUTO_SCHEDULE_NAMES: Record<ScoutAutoSchedule, string> = {
+  daily: 'Mỗi ngày',
+  twice_weekly: 'Thứ Hai và thứ Năm',
+  off: 'Tắt (chỉ bấm tay)',
+};
+
+// Cách một lượt kết thúc (lưu ở library_scout_runs.end_kind).
+export const SCOUT_RUN_END_KINDS = ['COMPLETED', 'BUDGET', 'TURNS', 'ERROR', 'BLOCKED'] as const;
+export type ScoutRunEndKind = (typeof SCOUT_RUN_END_KINDS)[number];
+export const SCOUT_RUN_END_NAMES: Record<ScoutRunEndKind, string> = {
+  COMPLETED: 'Xong bình thường',
+  BUDGET: 'Dừng vì hết ngân sách lượt',
+  TURNS: 'Dừng vì hết số vòng',
+  ERROR: 'Lỗi',
+  BLOCKED: 'Bị chặn trước khi chạy',
+};
+
+// "Lượt tự động: mỗi ngày lúc 02:30" (trang Đề xuất từ trợ lý).
+export function scoutScheduleText(schedule: ScoutAutoSchedule, time: string): string {
+  if (schedule === 'off') return 'Lượt tự động: tắt (chỉ khi bấm "Yêu cầu đề xuất thêm")';
+  return `Lượt tự động: ${schedule === 'daily' ? 'mỗi ngày' : 'thứ Hai và thứ Năm'} lúc ${time}`;
+}
+
+// Số tiền USD kiểu Việt Nam: "0,42 USD".
+export const formatUsd = (usd: number, digits = 2) => `${usd.toFixed(digits).replace('.', ',')} USD`;
 // Từ khoá tách từ ghi chú (vẫn là chữ người dùng gõ): tối đa 8 từ, mỗi từ ≤ 30 ký tự.
 export const SCOUT_KEYWORDS_MAX = 8;
 export const SCOUT_KEYWORD_LEN_MAX = 30;
@@ -391,6 +432,11 @@ export interface ScoutRunDto {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  // Bước 46: chi phí (ước tính theo giá Anthropic), số vòng, model, cách kết thúc; null với lượt bỏ qua/chưa xong.
+  costUsd: number | null;
+  turns: number | null;
+  model: string | null;
+  endKind: ScoutRunEndKind | null;
 }
 
 export interface ScoutRequestStatusDto {
@@ -402,6 +448,10 @@ export interface ScoutRequestStatusDto {
   recent: ScoutRunDto[];
   // Danh sách môn để web tự hiểu ghi chú (thủ thư có thể không có quyền đọc học vụ).
   subjects: ScoutSubjectRef[];
+  // Bước 46: trần mỗi lượt hiện tại (min(env, còn lại trong ngày)), đã dùng hôm nay / trần ngày của trợ lý thư viện.
+  budget: { runMaxUsd: number; spentTodayUsd: number; dailyCapUsd: number; minRunUsd: number };
+  // Lịch lượt tự động (library.scout_auto_schedule + library.scout_time).
+  autoSchedule: { schedule: ScoutAutoSchedule; time: string };
 }
 
 export type SourceHealthStatus = 'OK' | 'FAILING' | 'UNUSED';

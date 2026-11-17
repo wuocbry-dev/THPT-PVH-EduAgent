@@ -168,6 +168,12 @@ const envSchema = z
   // Bước 45: trần CỨNG số đề xuất mỗi ngày toàn trường khi thủ thư/BGH bấm "Yêu cầu đề xuất thêm" (khoá
   // library.scout_manual_daily_max chỉ đặt thấp hơn). Riêng với LIBRARY_SCOUT_MAX_PER_DAY của lượt tự động.
   LIBRARY_SCOUT_MANUAL_MAX_PER_DAY: z.coerce.number().int().min(1).max(50).default(20),
+  // Bước 46: model, effort, trần mỗi lượt RIÊNG của trợ lý tìm tài liệu (trợ lý nhân sự, Hỏi bài, Hỏi nhà trường vẫn dùng
+  // AGENT_MODEL / AGENT_MAX_BUDGET_USD). Model để trống = AGENT_MODEL; gateway phải nhận đúng tên model. Trần mỗi lượt không
+  // bao giờ vượt số còn lại trong ngày của agent.library_scout_daily_cost_usd.
+  LIBRARY_SCOUT_MODEL: optional(z.string().trim().max(80)),
+  LIBRARY_SCOUT_EFFORT: optional(z.enum(['low', 'medium', 'high'])),
+  LIBRARY_SCOUT_RUN_BUDGET_USD: z.coerce.number().positive().max(20).default(1),
   // CHỈ e2e: cho tải trang từ máy chủ giả ở 127.0.0.1 (http, cổng bất kỳ). Production từ chối khởi động nếu bật.
   LIBRARY_FETCH_TEST_LOOPBACK: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
   })
