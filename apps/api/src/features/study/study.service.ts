@@ -101,7 +101,7 @@ export class StudyService {
       options: {
         tools: 'none',
         extraTools: [...studyTools(viewer, this.index), this.pages.tool(user, page, STUDY_PAGE_KINDS)],
-        systemPrompt: studyPrompt(user.fullName, history, now) + PageContextService.describe(page),
+        systemPrompt: studyPrompt(user.fullName, history, now, PageContextService.describe(page)),
       },
     };
   }

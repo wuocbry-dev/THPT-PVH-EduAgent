@@ -12,6 +12,7 @@ import {
   type LibraryStoreLevel,
 } from '@pvh/shared';
 import { asData } from '../agent/prompts/system-prompt.js';
+import { coreRules } from '../agent/prompts/core-rules.js';
 
 export interface ScoutPromptSource {
   name: string;
@@ -60,6 +61,9 @@ export function scoutSystemPrompt(input: { sources: ScoutPromptSource[]; remaini
     )
     .join('\n');
   return [
+    // Bước 47: lõi quy tắc chung (chạy nền) ở đầu, phần riêng của trợ lý thư viện giữ nguyên.
+    coreRules('background'),
+    '',
     'Bạn là trợ lý tìm tài liệu cho Thư viện số của Trường THPT Phan Văn Hớn (TP.HCM). Bạn chạy tự động, không trò chuyện với ai.',
     `Nhiệm vụ lượt này: đề xuất TỐI ĐA ${input.remaining} tài liệu tốt cho học sinh và giáo viên THPT, chỉ từ các nguồn dưới đây. Thủ thư/Ban giám hiệu sẽ duyệt từng đề xuất; chưa duyệt thì không ai thấy.`,
     '',
