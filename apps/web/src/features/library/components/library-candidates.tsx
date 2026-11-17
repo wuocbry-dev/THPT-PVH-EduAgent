@@ -16,14 +16,49 @@ import {
 } from "@pvh/shared";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { formatDateTime } from "@/shared/lib/format";
 import { mediaSrc } from "@/shared/lib/media-url";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Alert, Badge, Button, Checkbox, CoverImage, Dialog, EmptyState, errorClass, ErrorState, Field, Input, Select, Skeleton, Tabs, Textarea, usePrompt, useToast } from "@/shared/ui";
-import { approveCandidate, getFormOptions, getItem, listCandidates, previewCandidate, rejectCandidate } from "../api/library-api";
+import {
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  CoverImage,
+  Dialog,
+  EmptyState,
+  errorClass,
+  ErrorState,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Skeleton,
+  Tabs,
+  Textarea,
+  usePrompt,
+  useToast,
+} from "@/shared/ui";
+import { approveCandidate, getFormOptions, getItem, getScoutStatus, listCandidates, previewCandidate, rejectCandidate } from "../api/library-api";
 import { itemPath } from "./library-card";
 import { LibraryItemForm } from "./library-item-form";
+import { ScoutRecentRuns, ScoutRequestButton, ScoutRequestDialog, ScoutRunBanner, useScoutPolling } from "./scout-requests";
+
+// "Theo yêu cầu của <họ tên>: <ghi chú>" – chữ thường (React tự thoát), chỉ người duyệt thấy.
+function RequestLabel({ request }: { request: LibraryCandidateDto["request"] }) {
+  if (!request) return null;
+  return (
+    <p className="text-xs text-muted">
+      Theo yêu cầu của <span className="font-medium text-foreground">{request.byName ?? "người dùng đã xoá"}</span>
+      {request.note ? (
+        <>
+          : <q className="italic">{request.note}</q>
+        </>
+      ) : null}
+    </p>
+  );
+}
 
 const AUDIENCES: LibraryAudience[] = ["ALL", "GRADE", "CLASS", "TEACHERS_ONLY"];
 const describe = (c: LibraryCandidateDto) =>
@@ -34,16 +69,52 @@ const describe = (c: LibraryCandidateDto) =>
 
 // Bước 44: hàng chờ "Đề xuất từ trợ lý" (thủ thư, BGH). Đề xuất chưa duyệt không hiện ở đâu khác; duyệt phải mở nguồn gốc,
 // xác nhận giấy phép và mức độ phù hợp (server kiểm lại), có thể sửa tên, mô tả, phân loại, đối tượng, danh mục.
-export function LibraryCandidates() {
+// Bước 45: đầu trang có "Yêu cầu đề xuất thêm" (cùng trạng thái với danh sách nên PageHeader nằm trong component này),
+// dải "Trợ lý đang tìm…" (hỏi trạng thái mỗi 5 giây khi có lượt chạy) và "Lượt tìm gần đây".
+export function LibraryCandidates({ title, description }: { title: string; description: string }) {
+  const toast = useToast();
   const [status, setStatus] = useState<CandidateStatus>("PENDING");
   const list = useData(listCandidates, status);
   const options = useData(getFormOptions, undefined);
+  const scout = useData(getScoutStatus, undefined);
   const [reviewing, setReviewing] = useState<LibraryCandidateDto | null>(null);
   // Tài liệu đã đăng từ đề xuất: sửa thông tin, thêm/thay ảnh bìa bằng đúng form của Kho tài liệu.
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [requesting, setRequesting] = useState(false);
+  // Lượt người này vừa gửi: xong thì báo (toast) và tải lại danh sách.
+  const [watching, setWatching] = useState<string | null>(null);
+  const [bannerHidden, setBannerHidden] = useState(false);
+  const active = scout.data?.active ?? null;
+  const { reload: reloadScout } = scout;
+  const { reload: reloadList } = list;
+  useScoutPolling(active, reloadScout);
+
+  const finished = watching && scout.data && scout.data.active?.id !== watching ? scout.data.recent.find((r) => r.id === watching) : undefined;
+  useEffect(() => {
+    if (!finished || (finished.status !== "DONE" && finished.status !== "FAILED")) return;
+    if (finished.status === "DONE" && finished.proposed > 0) toast.success(`Trợ lý đã đề xuất ${finished.proposed} tài liệu theo yêu cầu của bạn.`);
+    else toast.info(finished.reason ?? "Trợ lý chưa tìm được tài liệu phù hợp. Lượt bấm đã được hoàn lại.");
+    reloadList();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- đã báo xong lượt đang theo dõi
+    setWatching(null);
+  }, [finished, toast, reloadList]);
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        title={title}
+        description={description}
+        actions={
+          <ScoutRequestButton
+            status={scout.data}
+            onOpen={() => {
+              setRequesting(true);
+            }}
+          />
+        }
+      />
+      {scout.error && <ErrorState message={scout.error} onRetry={reloadScout} />}
+      {active && !bannerHidden && <ScoutRunBanner run={active} onHide={() => setBannerHidden(true)} />}
       {list.data && !list.data.scoutEnabled && (
         <Alert tone="info" title="Trợ lý tìm tài liệu đang tắt">
           Quản trị hệ thống bật ở trang Cấu hình (mục &quot;Bật trợ lý tìm tài liệu cho Thư viện số&quot;). Đề xuất cũ vẫn duyệt được.
@@ -95,6 +166,19 @@ export function LibraryCandidates() {
           onSaved={() => {
             setEditingItemId(null);
             list.reload();
+          }}
+        />
+      )}
+      {scout.data && <ScoutRecentRuns runs={scout.data.recent} />}
+      {requesting && scout.data && (
+        <ScoutRequestDialog
+          status={scout.data}
+          onClose={() => setRequesting(false)}
+          onSent={(result) => {
+            setRequesting(false);
+            setWatching(result.runId);
+            setBannerHidden(false);
+            reloadScout();
           }}
         />
       )}
@@ -154,6 +238,7 @@ function CandidateCard({ candidate: c, onReview, onEdit }: { candidate: LibraryC
             {CANDIDATE_TYPE_NAMES[c.type]} · {c.subjectName ?? "Chưa rõ môn"}
             {c.gradeLevel ? ` · Khối ${c.gradeLevel}` : ""} · {c.sourceName} ({c.sourceDomain}) · lấy lúc {formatDateTime(c.fetchedAt)}
           </p>
+          <RequestLabel request={c.request} />
         </div>
         <div className="flex flex-wrap gap-1">
           <Badge tone={c.level === "FILE" ? "primary" : "neutral"}>{LIBRARY_STORE_LEVEL_NAMES[c.level]}</Badge>
@@ -301,6 +386,7 @@ function ReviewDialog({
   return (
     <Dialog open onClose={onClose} title={`Duyệt đề xuất: ${c.title}`} size="lg" description={LIBRARY_SOURCE_NOTE}>
       <form id="approve-candidate" onSubmit={approve} className="space-y-4">
+        <RequestLabel request={c.request} />
         <div className="grid gap-4 md:grid-cols-[180px_1fr]">
           <div className="space-y-2">
             <CoverImage src={cover} alt={cover ? `Bìa dự kiến: ${c.title}` : ""} label={c.hasCover ? "Bìa dự kiến" : "Ảnh thay thế"} className="aspect-[3/4] w-full rounded-xl border border-border" />

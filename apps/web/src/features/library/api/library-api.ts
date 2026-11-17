@@ -22,6 +22,9 @@ import {
   type LibraryStatsDto,
   type LibraryStatus,
   type LibraryUploadDto,
+  type ScoutRequestInput,
+  type ScoutRequestResultDto,
+  type ScoutRequestStatusDto,
 } from "@pvh/shared";
 import { api } from "@/shared/lib/api-client";
 import { putUpload } from "@/shared/lib/put-upload";
@@ -145,6 +148,9 @@ export const saveSource = (id: string | null, input: SourceInput) =>
 export const deleteSource = (id: string) => api<void>(`/library/sources/${id}`, { method: "DELETE" });
 
 export const listCandidates = (status: CandidateStatus) => api<LibraryCandidateListDto>(`/library/candidates?status=${status}`);
+// Bước 45: "Yêu cầu đề xuất thêm" (thủ thư/BGH) và trạng thái lượt tìm (hỏi qua api() nên dừng khi hết phiên).
+export const requestScout = (input: ScoutRequestInput) => api<ScoutRequestResultDto>("/library/scout/requests", json("POST", input));
+export const getScoutStatus = () => api<ScoutRequestStatusDto>("/library/scout/requests/status");
 // URL xem trước hết hạn sau 5 phút (kho riêng tư): xin mỗi lần mở.
 export const previewCandidate = (id: string, part: "file" | "cover" | "answer") =>
   api<CandidatePreviewDto>(`/library/candidates/${id}/preview`, json("POST", { part }));

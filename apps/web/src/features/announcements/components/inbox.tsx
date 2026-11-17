@@ -51,7 +51,15 @@ function InboxEntry({ item, onOpen }: { item: InboxItemDto; onOpen: (item: Inbox
             <AnnouncementFiles announcementId={item.id} files={item.attachments} />
           </>
         ) : (
-          <p className="mt-2 whitespace-pre-line">{item.body}</p>
+          <>
+            <p className="mt-2 whitespace-pre-line">{item.body}</p>
+            {/* Bước 45: thông báo hệ thống có loại tin → trang xử lý trong cổng của người nhận (đường dẫn nội bộ do máy chủ dựng). */}
+            {item.link?.startsWith("/") && (
+              <Link href={item.link} className="mt-2 inline-block text-sm font-medium text-primary underline">
+                Mở trang
+              </Link>
+            )}
+          </>
         ))}
     </li>
   );
