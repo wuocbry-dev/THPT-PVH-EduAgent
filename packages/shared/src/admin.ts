@@ -82,6 +82,8 @@ export const SETTING_KEYS = [
   'library.scout_enabled',
   'library.scout_daily_max',
   'library.scout_time',
+  'library.scout_manual_daily_max',
+  'library.scout_manual_per_user',
   'library.report_hide_threshold',
   'teaching.default_quota',
   'timetable.frame',
@@ -386,6 +388,21 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     defaultValue: '02:30',
     optional: false,
     input: 'time',
+  },
+  'library.scout_manual_daily_max': {
+    label: 'Số đề xuất tối đa mỗi ngày theo yêu cầu của thủ thư/BGH',
+    description:
+      'Tổng số đề xuất toàn trường mỗi ngày khi thủ thư/Ban giám hiệu bấm "Yêu cầu đề xuất thêm" (1–20, không vượt biến môi trường LIBRARY_SCOUT_MANUAL_MAX_PER_DAY). Riêng với lượt tự động; vẫn tính vào chi phí tối đa của trợ lý.',
+    defaultValue: '10',
+    optional: false,
+    input: 'number',
+  },
+  'library.scout_manual_per_user': {
+    label: 'Số lần mỗi người được yêu cầu đề xuất thêm mỗi ngày',
+    description: 'Mỗi thủ thư/Ban giám hiệu bấm "Yêu cầu đề xuất thêm" tối đa ngần này lần mỗi ngày (1–10). Lượt không ra đề xuất nào hoặc bị lỗi được hoàn lại.',
+    defaultValue: '3',
+    optional: false,
+    input: 'number',
   },
   'library.report_hide_threshold': {
     label: 'Số người báo để tự ẩn tài liệu',

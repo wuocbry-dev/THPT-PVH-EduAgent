@@ -2,6 +2,7 @@
 // thủ thư/BGH duyệt. Chưa duyệt thì không bao giờ hiện; tài liệu có vấn đề tự ẩn (không xoá).
 
 import type { LibraryAudience } from './library.js';
+import type { SourceHealthDto } from './library-scout-request.js';
 
 // Loại nguồn và mức lưu tối đa được phép (FILE = lưu tệp vào kho riêng tư của trường, LINK = chỉ liên kết tới trang gốc).
 export const LIBRARY_SOURCE_KINDS = ['GOVERNMENT', 'OPEN_LICENSE', 'PUBLIC_DOMAIN'] as const;
@@ -105,6 +106,8 @@ export interface LibrarySourceDto {
   enabled: boolean;
   note: string | null;
   candidates: number;
+  // Bước 45: sức khoẻ nguồn (ghi cuối mỗi lượt tìm) + số đề xuất, tỉ lệ duyệt 30 ngày.
+  health: SourceHealthDto;
   updatedAt: string;
 }
 
@@ -153,6 +156,8 @@ export interface LibraryCandidateDto {
   libraryItemId: string | null;
   libraryItemSlug: string | null;
   droppedPoints: number;
+  // Bước 45: đề xuất của lượt bấm tay – "Theo yêu cầu của <họ tên>: <ghi chú>" (chữ thường, chỉ người duyệt thấy).
+  request: { byName: string | null; note: string | null } | null;
   createdAt: string;
 }
 

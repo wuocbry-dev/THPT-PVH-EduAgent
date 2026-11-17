@@ -19,6 +19,7 @@ export * from './rollover.js';
 export * from './announcements.js';
 export * from './library.js';
 export * from './library-scout.js';
+export * from './library-scout-request.js';
 export * from './quiz.js';
 export * from './monitoring.js';
 export * from './proactive.js';
