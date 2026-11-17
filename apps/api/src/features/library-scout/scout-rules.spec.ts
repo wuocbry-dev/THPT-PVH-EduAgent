@@ -2,27 +2,119 @@ import { SCOUT_NO_RESULT_TEXT } from '@pvh/shared';
 import { describe, expect, it } from 'vitest';
 import {
   answerKeyFor,
+  autoRunDue,
+  budgetEnough,
   citationText,
   cleanSourceError,
+  countFetch,
   deadLinkStep,
   diversityProblem,
   effectiveLevel,
   enoughCitations,
+  fetchProblem,
   htmlToText,
   manualGrant,
   newDiversity,
+  newFetchCounter,
+  pageChunk,
+  pickLinks,
   recordDiversity,
   reportsHide,
   requestMismatch,
   sameWork,
   scoutDailyMax,
   scoutManualMax,
+  scoutRunBudget,
   scoutRunReason,
+  scoutStopReason,
   supersededConfirmed,
   verifyCitations,
   type DiversityCandidate,
   type ScoutFilters,
 } from './scout-rules.js';
+
+// ───────────── Bước 46 ─────────────
+
+describe('scoutRunBudget (trần mỗi lượt = min(env, còn lại trong ngày))', () => {
+  it('còn nhiều → trần env; còn ít → phần còn lại (làm tròn xuống cent); hết → 0', () => {
+    expect(scoutRunBudget(1, 5, 0.4)).toBe(1);
+    expect(scoutRunBudget(1, 1, 0.37)).toBe(0.63);
+    expect(scoutRunBudget(1, 0.3, 0.29)).toBe(0.01);
+    expect(scoutRunBudget(1, 1, 1.2)).toBe(0);
+    expect(scoutRunBudget(1, Number.NaN, 0)).toBe(0);
+  });
+  it('dưới 0,05 USD thì không đủ chạy', () => {
+    expect(budgetEnough(0.05)).toBe(true);
+    expect(budgetEnough(0.04)).toBe(false);
+  });
+});
+
+describe('fetchProblem (trần đọc mỗi lượt)', () => {
+  it('tối đa 8 trang mỗi nguồn, 20 trang mỗi lượt', () => {
+    const c = newFetchCounter();
+    for (let i = 0; i < 8; i++) {
+      expect(fetchProblem(c, 'a', 'Bộ GD&ĐT')).toBeNull();
+      countFetch(c, 'a');
+    }
+    expect(fetchProblem(c, 'a', 'Bộ GD&ĐT')).toMatch(/Đã đọc đủ 8 trang của Bộ GD&ĐT/);
+    for (let i = 0; i < 8; i++) countFetch(c, 'b');
+    for (let i = 0; i < 4; i++) countFetch(c, 'c');
+    expect(c.total).toBe(20);
+    expect(fetchProblem(c, 'd', 'Nguồn D')).toMatch(/Đã đọc đủ 20 trang của lượt này/);
+  });
+  it('đọc tiếp cùng trang không gọi countFetch nên không tính thêm (bộ nhớ đệm của lượt)', () => {
+    const c = newFetchCounter();
+    countFetch(c, 'a');
+    // Lần đọc offset 6000, 12000… của cùng trang: tool lấy trang từ bộ nhớ đệm, không đếm.
+    expect(c).toEqual({ total: 1, perSource: new Map([['a', 1]]) });
+  });
+});
+
+describe('pageChunk / pickLinks (đọc gọn)', () => {
+  const text = 'a'.repeat(6000) + 'b'.repeat(6000) + 'c'.repeat(100);
+  it('cắt 6.000 ký tự theo offset, kèm nextOffset và tổng', () => {
+    expect(pageChunk(text)).toMatchObject({ offset: 0, nextOffset: 6000, totalChars: 12_100 });
+    expect(pageChunk(text, 6000).text).toBe('b'.repeat(6000));
+    expect(pageChunk(text, 12_000)).toMatchObject({ text: 'c'.repeat(100), nextOffset: null });
+    expect(pageChunk(text, 99_999)).toMatchObject({ text: '', nextOffset: null });
+    expect(pageChunk('ngắn')).toMatchObject({ text: 'ngắn', nextOffset: null, totalChars: 4 });
+  });
+  it('liên kết: bỏ trùng, tệp trước, tối đa 40, chữ ≤ 80 ký tự', () => {
+    const links = [
+      { url: 'https://a.vn/1', text: 'trang 1', file: false },
+      { url: 'https://a.vn/1', text: 'trùng', file: false },
+      { url: 'https://a.vn/de.pdf', text: 'x'.repeat(200), file: true },
+      ...Array.from({ length: 60 }, (_, i) => ({ url: `https://a.vn/p${i}`, text: `p${i}`, file: false })),
+    ];
+    const picked = pickLinks(links);
+    expect(picked).toHaveLength(40);
+    expect(picked[0]).toMatchObject({ url: 'https://a.vn/de.pdf', file: true });
+    expect(picked[0].text).toHaveLength(80);
+    expect(picked.filter((l) => l.url === 'https://a.vn/1')).toHaveLength(1);
+  });
+});
+
+describe('autoRunDue (lịch lượt tự động, giờ Việt Nam)', () => {
+  // 2026-11-16 là thứ Hai; 02:30 giờ VN = 19:30 UTC hôm trước.
+  const monday = new Date('2026-11-15T19:30:00Z');
+  const tuesday = new Date('2026-11-16T19:30:00Z');
+  const thursday = new Date('2026-11-18T19:30:00Z');
+  it('daily mọi ngày, off không ngày nào, twice_weekly chỉ thứ Hai và thứ Năm', () => {
+    expect(autoRunDue('daily', tuesday)).toBe(true);
+    expect(autoRunDue('off', monday)).toBe(false);
+    expect(autoRunDue('twice_weekly', monday)).toBe(true);
+    expect(autoRunDue('twice_weekly', thursday)).toBe(true);
+    expect(autoRunDue('twice_weekly', tuesday)).toBe(false);
+    expect(autoRunDue('lạ', tuesday)).toBe(true);
+  });
+});
+
+describe('scoutStopReason', () => {
+  it('dừng vì hết ngân sách/số vòng, có hoặc chưa có đề xuất', () => {
+    expect(scoutStopReason('BUDGET', 2, 1, 30)).toBe('Dừng vì hết ngân sách lượt (1,00 USD) – đã đề xuất 2');
+    expect(scoutStopReason('TURNS', 0, 1, 30)).toBe('Dừng vì hết số vòng (30) trước khi tìm được tài liệu phù hợp');
+  });
+});
 
 const pages = [
   'Đề thi tốt nghiệp trung học phổ thông năm 2025. Môn thi: Toán. Thời gian làm bài 90 phút, không kể thời gian phát đề.',

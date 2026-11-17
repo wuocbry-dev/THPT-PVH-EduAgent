@@ -3,7 +3,13 @@ import {
   CITATION_QUOTE_MAX,
   LIBRARY_SCOUT_HARD_MAX,
   normalizeSearch,
+  SCOUT_FETCHES_PER_DOMAIN,
+  SCOUT_FETCHES_PER_RUN,
+  SCOUT_LINK_TEXT_MAX,
+  SCOUT_MIN_RUN_BUDGET_USD,
   SCOUT_NO_RESULT_TEXT,
+  SCOUT_PAGE_CHUNK,
+  SCOUT_PAGE_LINKS,
   SCOUT_PER_DOMAIN_PER_RUN,
   SCOUT_PER_SUBJECT_PER_RUN,
   SCOUT_REQUEST_MAX_COUNT,
@@ -271,6 +277,70 @@ export function scoutRunReason(input: {
     parts.push(`Chỉ đọc được 1 nguồn (${input.usedSourceNames[0] ?? 'không rõ'}); các nguồn khác lỗi – xem trang Nguồn tài liệu.`);
   }
   return parts.length ? parts.join(' ').slice(0, 300) : null;
+}
+
+// ───────────── Bước 46: ngân sách, trần đọc, đọc theo đoạn, lịch tự động ─────────────
+
+const cents = (usd: number) => Math.floor(usd * 100) / 100;
+
+// Trần chi phí của MỘT lượt = min(env, số còn lại trong ngày của agent.library_scout_daily_cost_usd), làm tròn xuống tới cent.
+export function scoutRunBudget(envMax: number, dailyCap: number, spentToday: number): number {
+  const left = Math.max(0, (Number.isFinite(dailyCap) ? dailyCap : 0) - Math.max(0, spentToday));
+  return Math.max(0, cents(Math.min(Math.max(0, envMax), left)));
+}
+
+export const budgetEnough = (runBudget: number) => runBudget >= SCOUT_MIN_RUN_BUDGET_USD;
+
+// Số trang đã đọc trong lượt (đọc tiếp cùng trang – đã có trong bộ nhớ đệm của lượt – không tính thêm).
+export interface FetchCounter {
+  total: number;
+  perSource: Map<string, number>;
+}
+
+export const newFetchCounter = (): FetchCounter => ({ total: 0, perSource: new Map() });
+
+// Lý do không cho đọc thêm trang (null = được): tối đa 20 trang mỗi lượt, 8 trang mỗi nguồn.
+export function fetchProblem(counter: FetchCounter, sourceId: string, sourceName: string): string | null {
+  if (counter.total >= SCOUT_FETCHES_PER_RUN) {
+    return `Đã đọc đủ ${SCOUT_FETCHES_PER_RUN} trang của lượt này – hãy đề xuất tài liệu đã thấy hoặc dừng`;
+  }
+  if ((counter.perSource.get(sourceId) ?? 0) >= SCOUT_FETCHES_PER_DOMAIN) {
+    return `Đã đọc đủ ${SCOUT_FETCHES_PER_DOMAIN} trang của ${sourceName} – hãy đề xuất tài liệu đã thấy, dùng nguồn khác hoặc dừng`;
+  }
+  return null;
+}
+
+export function countFetch(counter: FetchCounter, sourceId: string): void {
+  counter.total++;
+  counter.perSource.set(sourceId, (counter.perSource.get(sourceId) ?? 0) + 1);
+}
+
+// Một đoạn chữ của trang cho AI (máy chủ vẫn giữ toàn văn để kiểm trích dẫn).
+export function pageChunk(text: string, offset = 0, size = SCOUT_PAGE_CHUNK): { text: string; offset: number; nextOffset: number | null; totalChars: number } {
+  const start = Math.min(Math.max(0, Math.floor(offset)), text.length);
+  const end = Math.min(text.length, start + size);
+  return { text: text.slice(start, end), offset: start, nextOffset: end < text.length ? end : null, totalChars: text.length };
+}
+
+// Liên kết gửi cho AI: bỏ trùng, ưu tiên link tệp, tối đa 40, chữ link ≤ 80 ký tự (người gọi đã lọc: link tệp hoặc cùng nguồn).
+export function pickLinks<T extends { url: string; text: string; file: boolean }>(links: readonly T[], max = SCOUT_PAGE_LINKS): T[] {
+  const seen = new Set<string>();
+  const unique = links.filter((l) => !seen.has(l.url) && seen.add(l.url));
+  return [...unique.filter((l) => l.file), ...unique.filter((l) => !l.file)].slice(0, max).map((l) => ({ ...l, text: l.text.slice(0, SCOUT_LINK_TEXT_MAX) }));
+}
+
+// Ngày giờ Việt Nam có chạy lượt tự động không: daily = mọi ngày, twice_weekly = thứ Hai và thứ Năm, off = không.
+export function autoRunDue(schedule: string, now: Date): boolean {
+  if (schedule === 'off') return false;
+  if (schedule !== 'twice_weekly') return true;
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'short' }).format(now);
+  return weekday === 'Mon' || weekday === 'Thu';
+}
+
+// Lý do khi lượt dừng giữa chừng vì hết ngân sách lượt hoặc hết số vòng.
+export function scoutStopReason(kind: 'BUDGET' | 'TURNS', proposed: number, budgetUsd: number, maxTurns: number): string {
+  const why = kind === 'BUDGET' ? `Dừng vì hết ngân sách lượt (${budgetUsd.toFixed(2).replace('.', ',')} USD)` : `Dừng vì hết số vòng (${maxTurns})`;
+  return proposed > 0 ? `${why} – đã đề xuất ${proposed}` : `${why} trước khi tìm được tài liệu phù hợp`;
 }
 
 // Liên kết trông như tệp tài liệu (để scout biết tải cái nào).

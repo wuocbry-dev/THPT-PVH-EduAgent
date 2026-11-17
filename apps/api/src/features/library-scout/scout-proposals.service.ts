@@ -30,6 +30,7 @@ import {
   effectiveLevel,
   enoughCitations,
   newDiversity,
+  newFetchCounter,
   recordDiversity,
   requestMismatch,
   scoutDailyMax,
@@ -39,9 +40,10 @@ import {
   type CitationInput,
   type DiversityCandidate,
   type DiversityState,
+  type FetchCounter,
   type ScoutFilters,
 } from './scout-rules.js';
-import { ScoutFetchService, SourceTally, type SourceFile } from './scout-fetch.service.js';
+import { ScoutFetchService, SourceTally, type PageCache, type SourceFile } from './scout-fetch.service.js';
 
 const DAY_SEC = 26 * 60 * 60;
 // Đọc chữ PDF của đề xuất: như chỉ mục thư viện nhưng ít trang hơn (đủ để kiểm trích dẫn).
@@ -84,6 +86,9 @@ export interface ScoutRun {
   rejectedByRules: number;
   diversity: DiversityState;
   health: SourceTally;
+  // Bước 46: trang đã tải trong lượt (toàn văn, để đọc tiếp và kiểm trích dẫn không tải lại) và số trang AI đã đọc.
+  pages: PageCache;
+  fetches: FetchCounter;
 }
 
 export function newScoutRun(init: { runId?: bigint | null; trigger?: 'AUTO' | 'MANUAL'; limit?: number; filters?: ScoutFilters | null } = {}): ScoutRun {
@@ -97,6 +102,8 @@ export function newScoutRun(init: { runId?: bigint | null; trigger?: 'AUTO' | 'M
     rejectedByRules: 0,
     diversity: newDiversity(),
     health: new SourceTally(),
+    pages: new Map(),
+    fetches: newFetchCounter(),
   };
 }
 
@@ -288,7 +295,7 @@ export class ScoutProposalsService {
     let pageText: string;
     let file: SourceFile | null = null;
     try {
-      pageText = (await this.fetcher.page(pageUrl, run.health)).text;
+      pageText = (await this.fetcher.page(pageUrl, run.health, run.pages)).text;
       if (fileUrl) file = await this.fetcher.file(fileUrl, run.health);
     } catch (err) {
       return refuse(err instanceof SafeFetchError ? err.message : 'Không tải được tài liệu');
@@ -414,7 +421,7 @@ export class ScoutProposalsService {
   }
 
   // ── report_superseded ── văn bản chỉ đạo hết hiệu lực: CODE tải lại trang nguồn và kiểm câu trích, đúng mới tự ẩn.
-  async reportSuperseded(itemId: string, quote: string, tally?: SourceTally): Promise<{ hidden: boolean; reason: string }> {
+  async reportSuperseded(itemId: string, quote: string, tally?: SourceTally, cache?: PageCache): Promise<{ hidden: boolean; reason: string }> {
     if (!/^\d{1,18}$/.test(itemId)) return { hidden: false, reason: 'Mã tài liệu không hợp lệ' };
     const item = await this.prisma.libraryItem.findFirst({
       where: { id: BigInt(itemId), status: 'PUBLISHED', origin: 'AI_SCOUT', scoutType: 'GUIDANCE', sourcePageUrl: { not: null } },
@@ -423,7 +430,7 @@ export class ScoutProposalsService {
     if (!item?.sourcePageUrl) return { hidden: false, reason: 'Không có văn bản chỉ đạo này trong danh sách cần đọc lại' };
     let text: string;
     try {
-      text = (await this.fetcher.page(item.sourcePageUrl, tally)).text;
+      text = (await this.fetcher.page(item.sourcePageUrl, tally, cache)).text;
     } catch (err) {
       return { hidden: false, reason: err instanceof SafeFetchError ? err.message : 'Không tải được trang nguồn' };
     }

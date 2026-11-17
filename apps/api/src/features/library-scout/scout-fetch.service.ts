@@ -6,18 +6,18 @@ import type { LibraryAllowedSource } from '../../generated/prisma/client.js';
 import { detectPrivateType, type PrivateFileType } from '../../infrastructure/storage/private-types.js';
 import { LibrarySourcesService } from './library-sources.service.js';
 import { FILE_MAX_BYTES, HTML_MAX_BYTES, safeFetch, SafeFetchError } from './safe-fetch.js';
-import { cleanSourceError, htmlToText, looksLikeFile } from './scout-rules.js';
+import { cleanSourceError, htmlToText, looksLikeFile, pickLinks } from './scout-rules.js';
 import { sourceFor } from './source-rules.js';
 
-// Giới hạn chữ trang nguồn đưa cho scout (khối DU_LIEU_TRANG_NGUON) và số liên kết.
-export const PAGE_TEXT_MAX = 20_000;
-const PAGE_LINKS_MAX = 80;
+// Bước 46: chữ trang đưa cho scout theo đoạn (SCOUT_PAGE_CHUNK, xem library-scout.tools.ts); liên kết ≤ SCOUT_PAGE_LINKS.
+// Bộ nhớ đệm trang của MỘT lượt (key = URL đã yêu cầu và URL cuối sau chuyển hướng): đọc tiếp hay kiểm trích dẫn không tải lại.
+export type PageCache = Map<string, SourcePage>;
 
 export interface SourcePage {
   url: string;
   source: LibraryAllowedSource;
   title: string;
-  // Toàn bộ chữ (để code kiểm trích dẫn); scout chỉ nhận PAGE_TEXT_MAX ký tự đầu.
+  // Toàn bộ chữ (để code kiểm trích dẫn); scout chỉ nhận từng đoạn.
   text: string;
   links: { url: string; text: string; file: boolean }[];
 }
@@ -85,9 +85,12 @@ export class ScoutFetchService {
   }
 
   // `tally` (bước 45): ghi đọc được/lỗi cho nguồn của URL (URL ngoài danh sách nguồn thì không ghi gì).
-  async page(url: string, tally?: SourceTally): Promise<SourcePage> {
+  // `cache` (bước 46): trang đã tải trong lượt thì trả lại, không tải lại.
+  async page(url: string, tally?: SourceTally, cache?: PageCache): Promise<SourcePage> {
+    const cached = cache?.get(url);
+    if (cached) return cached;
     const all = await this.sources.all();
-    return this.tracked(url, all, tally, async () => {
+    const page = await this.tracked(url, all, tally, async () => {
       const res = await safeFetch(url, { sources: all, maxBytes: HTML_MAX_BYTES, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', testLoopback: this.testLoopback });
       if (res.status !== 200) throw new SafeFetchError('network', `trang trả mã ${res.status}`);
       if (!/^(text\/html|application\/xhtml\+xml|text\/plain)$/.test(res.contentType)) {
@@ -95,12 +98,20 @@ export class ScoutFetchService {
       }
       const html = new TextDecoder('utf-8').decode(res.body);
       const parsed = res.contentType === 'text/plain' ? { title: '', text: html, links: [] } : htmlToText(html, res.url);
-      const links = parsed.links
-        .filter((l) => sourceFor(l.url, all, { testLoopback: this.testLoopback }).ok)
-        .slice(0, PAGE_LINKS_MAX)
-        .map((l) => ({ ...l, file: looksLikeFile(l.url) }));
+      // Chỉ link tệp (thuộc nguồn được phép) và link cùng nguồn với trang; bỏ trùng, ưu tiên link tệp, tối đa 40.
+      const links = pickLinks(
+        parsed.links.flatMap((l) => {
+          const checked = sourceFor(l.url, all, { testLoopback: this.testLoopback });
+          if (!checked.ok) return [];
+          const file = looksLikeFile(l.url);
+          return file || checked.source.id === res.source.id ? [{ ...l, file }] : [];
+        }),
+      );
       return { url: res.url, source: res.source, title: parsed.title, text: parsed.text, links };
     });
+    cache?.set(url, page);
+    cache?.set(page.url, page);
+    return page;
   }
 
   // Tệp tài liệu: nhận dạng loại thật bằng magic bytes (PDF, MP3, MP4/WebM), băm SHA-256.
