@@ -4,10 +4,11 @@ import { webSearchGate, WEB_SEARCH_TOOL } from '../agent/agent.service.js';
 import { AGENT_TOOL_MODES, ASSIST_TOOL_NAMES, SCOUT_TOOL_NAMES } from '../agent/readonly-tools.js';
 import { LibraryScoutTools } from './library-scout.tools.js';
 import { scoutSystemPrompt } from './scout-prompt.js';
+import { newScoutRun } from './scout-proposals.service.js';
 import { hostMatches } from './source-rules.js';
 
 describe('bộ tool của trợ lý tìm tài liệu', () => {
-  const tools = new LibraryScoutTools({} as never, {} as never).buildTools({ proposed: 0, discarded: 0, limit: 5 });
+  const tools = new LibraryScoutTools({} as never, {} as never).buildTools(newScoutRun());
 
   it('đúng danh sách viết tay SCOUT_TOOL_NAMES (WebSearch là tool phía máy chủ của SDK), mỗi tool có nhãn', () => {
     expect(tools.map((t) => t.name)).toEqual(SCOUT_TOOL_NAMES.filter((n) => n !== WEB_SEARCH_TOOL));

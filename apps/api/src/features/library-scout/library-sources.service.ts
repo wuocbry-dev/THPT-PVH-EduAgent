@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { LibrarySourceDto } from '@pvh/shared';
+import { SCOUT_SOURCE_FAIL_WARN, type LibrarySourceDto, type SourceHealthDto } from '@pvh/shared';
 import { assertPermission } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { parseId } from '../../common/utils/parse-id.js';
@@ -8,6 +8,7 @@ import type { LibraryAllowedSource } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import type { SourceInput } from './dto/library-scout.dto.js';
+import type { SourceTally } from './scout-fetch.service.js';
 import { hostMatches, normalizeDomain } from './source-rules.js';
 
 // Bước 44 – danh sách nguồn được phép của trợ lý tìm tài liệu. Xem/sửa: library:manage (thủ thư, BGH). Audit chỉ tên miền.
@@ -24,7 +25,67 @@ export class LibrarySourcesService {
       orderBy: [{ enabled: 'desc' }, { name: 'asc' }],
       include: { _count: { select: { candidates: true } } },
     });
-    return rows.map((r) => toDto(r, r._count.candidates));
+    const stats = await this.stats30d();
+    return rows.map((r) => toDto(r, r._count.candidates, stats.get(r.id.toString())));
+  }
+
+  // Bước 45 – số đề xuất 30 ngày (không tính bị bỏ) và số đã duyệt/bị từ chối, theo nguồn.
+  async stats30d(now = new Date()): Promise<Map<string, SourceStats>> {
+    const groups = await this.prisma.libraryCandidate.groupBy({
+      by: ['sourceId', 'status'],
+      where: { createdAt: { gte: new Date(now.getTime() - 30 * DAY_MS) }, status: { not: 'DISCARDED' } },
+      _count: { _all: true },
+    });
+    const out = new Map<string, SourceStats>();
+    for (const g of groups) {
+      const key = g.sourceId.toString();
+      const s = out.get(key) ?? { proposals: 0, approved: 0, rejected: 0 };
+      s.proposals += g._count._all;
+      if (g.status === 'APPROVED') s.approved += g._count._all;
+      if (g.status === 'REJECTED') s.rejected += g._count._all;
+      out.set(key, s);
+    }
+    return out;
+  }
+
+  // Cho list_library_gaps: nguồn đang bật kèm sức khoẻ, để scout ưu tiên nguồn ít đề xuất và đang đọc được.
+  async scoutStats() {
+    const [rows, stats] = await Promise.all([this.enabled(), this.stats30d()]);
+    return rows.map((r) => {
+      const h = sourceHealth(r, stats.get(r.id.toString()));
+      return {
+        name: r.name,
+        domain: r.domain,
+        proposals30d: h.proposals30d,
+        approvalRate30d: h.approvalRate30d,
+        status: h.status,
+        failStreak: h.failStreak,
+        lastOkAt: h.lastOkAt,
+      };
+    });
+  }
+
+  // Ghi sức khoẻ MỘT lần cuối lượt từ bộ đếm của lượt: có lần đọc được → fail_streak = 0; chỉ toàn lỗi → cộng số lần lỗi.
+  async recordHealth(tally: SourceTally, now = new Date()): Promise<{ used: number; failed: number; usedNames: string[] }> {
+    let used = 0;
+    let failed = 0;
+    const usedNames: string[] = [];
+    for (const e of tally.entries.values()) {
+      if (e.ok === 0 && e.fail === 0) continue;
+      const data =
+        e.ok > 0
+          ? { lastOkAt: now, failStreak: 0, ...(e.fail > 0 ? { lastFailAt: now, lastError: e.lastError } : {}) }
+          : { lastFailAt: now, failStreak: { increment: e.fail }, lastError: e.lastError };
+      if (e.ok > 0) {
+        used++;
+        usedNames.push(e.name);
+      } else {
+        failed++;
+      }
+      // Nguồn vừa bị xoá giữa lượt: bỏ qua.
+      await this.prisma.libraryAllowedSource.updateMany({ where: { id: e.sourceId }, data });
+    }
+    return { used, failed, usedNames };
   }
 
   // Nguồn đang bật (cho scout và hàm tải).
@@ -60,7 +121,7 @@ export class LibrarySourcesService {
         ? await this.prisma.libraryAllowedSource.update({ where: { id: parseId(id) }, data })
         : await this.prisma.libraryAllowedSource.create({ data });
       await this.record(user, id ? 'library.source_update' : 'library.source_create', row, ip, { enabled: row.enabled, maxLevel: row.maxLevel });
-      return toDto(row, 0);
+      return toDto(row, 0, (await this.stats30d()).get(row.id.toString()));
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('Tên miền này đã có trong danh sách nguồn');
       if ((err as { code?: string }).code === 'P2025') throw new NotFoundException('Không tìm thấy nguồn');
@@ -95,7 +156,33 @@ export class LibrarySourcesService {
   }
 }
 
-function toDto(row: LibraryAllowedSource, candidates: number): LibrarySourceDto {
+const DAY_MS = 24 * 3600 * 1000;
+
+export interface SourceStats {
+  proposals: number;
+  approved: number;
+  rejected: number;
+}
+
+// Trạng thái: còn lỗi liên tiếp → Đang lỗi; từng đọc được → Đọc được; chưa lượt nào chạm tới → Chưa dùng.
+export function sourceHealth(
+  row: Pick<LibraryAllowedSource, 'lastOkAt' | 'lastFailAt' | 'failStreak' | 'lastError'>,
+  stats: SourceStats | undefined,
+): SourceHealthDto {
+  const decided = (stats?.approved ?? 0) + (stats?.rejected ?? 0);
+  return {
+    status: row.failStreak > 0 ? 'FAILING' : row.lastOkAt ? 'OK' : row.lastFailAt ? 'FAILING' : 'UNUSED',
+    lastOkAt: row.lastOkAt?.toISOString() ?? null,
+    lastFailAt: row.lastFailAt?.toISOString() ?? null,
+    failStreak: row.failStreak,
+    lastError: row.lastError,
+    warning: row.failStreak >= SCOUT_SOURCE_FAIL_WARN,
+    proposals30d: stats?.proposals ?? 0,
+    approvalRate30d: decided > 0 ? Math.round(((stats?.approved ?? 0) / decided) * 100) / 100 : null,
+  };
+}
+
+function toDto(row: LibraryAllowedSource, candidates: number, stats: SourceStats | undefined): LibrarySourceDto {
   return {
     id: row.id.toString(),
     domain: row.domain,
@@ -107,6 +194,7 @@ function toDto(row: LibraryAllowedSource, candidates: number): LibrarySourceDto 
     enabled: row.enabled,
     note: row.note,
     candidates,
+    health: sourceHealth(row, stats),
     updatedAt: row.updatedAt.toISOString(),
   };
 }

@@ -6,7 +6,7 @@ import type { LibraryAllowedSource } from '../../generated/prisma/client.js';
 import { detectPrivateType, type PrivateFileType } from '../../infrastructure/storage/private-types.js';
 import { LibrarySourcesService } from './library-sources.service.js';
 import { FILE_MAX_BYTES, HTML_MAX_BYTES, safeFetch, SafeFetchError } from './safe-fetch.js';
-import { htmlToText, looksLikeFile } from './scout-rules.js';
+import { cleanSourceError, htmlToText, looksLikeFile } from './scout-rules.js';
 import { sourceFor } from './source-rules.js';
 
 // Giới hạn chữ trang nguồn đưa cho scout (khối DU_LIEU_TRANG_NGUON) và số liên kết.
@@ -32,6 +32,40 @@ export interface SourceFile {
 
 export const sha256 = (body: Buffer) => createHash('sha256').update(body).digest('hex');
 
+// Bước 45 – sức khoẻ nguồn trong MỘT lượt tìm: đếm lần đọc được/lỗi theo nguồn, ghi CSDL một lần khi lượt xong
+// (LibrarySourcesService.recordHealth), không ghi mỗi request.
+export interface SourceTallyEntry {
+  sourceId: bigint;
+  name: string;
+  ok: number;
+  fail: number;
+  lastError: string | null;
+}
+
+export class SourceTally {
+  readonly entries = new Map<string, SourceTallyEntry>();
+
+  private entry(source: { id: bigint; name: string }): SourceTallyEntry {
+    const key = source.id.toString();
+    let e = this.entries.get(key);
+    if (!e) {
+      e = { sourceId: source.id, name: source.name, ok: 0, fail: 0, lastError: null };
+      this.entries.set(key, e);
+    }
+    return e;
+  }
+
+  ok(source: { id: bigint; name: string }): void {
+    this.entry(source).ok++;
+  }
+
+  fail(source: { id: bigint; name: string }, message: string): void {
+    const e = this.entry(source);
+    e.fail++;
+    e.lastError = cleanSourceError(message);
+  }
+}
+
 // Bước 44 – mọi lần tải từ Internet của trợ lý tìm tài liệu và job theo dõi đi qua đây (safeFetch: danh sách nguồn + chống
 // SSRF). Kết quả là DỮ LIỆU của trang ngoài; nơi đưa cho Claude phải gói trong khối đánh dấu.
 @Injectable()
@@ -50,29 +84,49 @@ export class ScoutFetchService {
     return sourceFor(url, await this.sources.all(), { testLoopback: this.testLoopback });
   }
 
-  async page(url: string): Promise<SourcePage> {
+  // `tally` (bước 45): ghi đọc được/lỗi cho nguồn của URL (URL ngoài danh sách nguồn thì không ghi gì).
+  async page(url: string, tally?: SourceTally): Promise<SourcePage> {
     const all = await this.sources.all();
-    const res = await safeFetch(url, { sources: all, maxBytes: HTML_MAX_BYTES, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', testLoopback: this.testLoopback });
-    if (res.status !== 200) throw new SafeFetchError('network', `trang trả mã ${res.status}`);
-    if (!/^(text\/html|application\/xhtml\+xml|text\/plain)$/.test(res.contentType)) {
-      throw new SafeFetchError('network', 'đây không phải trang HTML (có thể là tệp – dùng propose_candidate với fileUrl)');
-    }
-    const html = new TextDecoder('utf-8').decode(res.body);
-    const parsed = res.contentType === 'text/plain' ? { title: '', text: html, links: [] } : htmlToText(html, res.url);
-    const links = parsed.links
-      .filter((l) => sourceFor(l.url, all, { testLoopback: this.testLoopback }).ok)
-      .slice(0, PAGE_LINKS_MAX)
-      .map((l) => ({ ...l, file: looksLikeFile(l.url) }));
-    return { url: res.url, source: res.source, title: parsed.title, text: parsed.text, links };
+    return this.tracked(url, all, tally, async () => {
+      const res = await safeFetch(url, { sources: all, maxBytes: HTML_MAX_BYTES, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', testLoopback: this.testLoopback });
+      if (res.status !== 200) throw new SafeFetchError('network', `trang trả mã ${res.status}`);
+      if (!/^(text\/html|application\/xhtml\+xml|text\/plain)$/.test(res.contentType)) {
+        throw new SafeFetchError('network', 'đây không phải trang HTML (có thể là tệp – dùng propose_candidate với fileUrl)');
+      }
+      const html = new TextDecoder('utf-8').decode(res.body);
+      const parsed = res.contentType === 'text/plain' ? { title: '', text: html, links: [] } : htmlToText(html, res.url);
+      const links = parsed.links
+        .filter((l) => sourceFor(l.url, all, { testLoopback: this.testLoopback }).ok)
+        .slice(0, PAGE_LINKS_MAX)
+        .map((l) => ({ ...l, file: looksLikeFile(l.url) }));
+      return { url: res.url, source: res.source, title: parsed.title, text: parsed.text, links };
+    });
   }
 
   // Tệp tài liệu: nhận dạng loại thật bằng magic bytes (PDF, MP3, MP4/WebM), băm SHA-256.
-  async file(url: string): Promise<SourceFile> {
-    const res = await safeFetch(url, { sources: await this.sources.all(), maxBytes: FILE_MAX_BYTES, testLoopback: this.testLoopback });
-    if (res.status !== 200) throw new SafeFetchError('network', `tệp trả mã ${res.status}`);
-    const type = detectPrivateType(res.body);
-    if (!type) throw new SafeFetchError('network', 'tệp không phải PDF, MP3, MP4 hoặc WebM');
-    return { url: res.url, source: res.source, type, body: res.body, sha256: sha256(res.body) };
+  async file(url: string, tally?: SourceTally): Promise<SourceFile> {
+    const all = await this.sources.all();
+    return this.tracked(url, all, tally, async () => {
+      const res = await safeFetch(url, { sources: all, maxBytes: FILE_MAX_BYTES, testLoopback: this.testLoopback });
+      if (res.status !== 200) throw new SafeFetchError('network', `tệp trả mã ${res.status}`);
+      const type = detectPrivateType(res.body);
+      if (!type) throw new SafeFetchError('network', 'tệp không phải PDF, MP3, MP4 hoặc WebM');
+      return { url: res.url, source: res.source, type, body: res.body, sha256: sha256(res.body) };
+    });
+  }
+
+  private async tracked<T extends { source: LibraryAllowedSource }>(url: string, all: LibraryAllowedSource[], tally: SourceTally | undefined, load: () => Promise<T>): Promise<T> {
+    try {
+      const result = await load();
+      tally?.ok(result.source);
+      return result;
+    } catch (err) {
+      const checked = tally ? sourceFor(url, all, { testLoopback: this.testLoopback }) : null;
+      if (checked?.ok && !(err instanceof SafeFetchError && err.code === 'blocked')) {
+        tally!.fail(checked.source, err instanceof Error ? err.message : String(err));
+      }
+      throw err;
+    }
   }
 
   // Theo dõi sau khi đăng: mã trạng thái và băm nội dung (lỗi mạng → 'error', không kết luận).

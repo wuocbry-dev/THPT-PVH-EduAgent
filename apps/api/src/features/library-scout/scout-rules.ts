@@ -3,12 +3,18 @@ import {
   CITATION_QUOTE_MAX,
   LIBRARY_SCOUT_HARD_MAX,
   normalizeSearch,
+  SCOUT_NO_RESULT_TEXT,
+  SCOUT_PER_DOMAIN_PER_RUN,
+  SCOUT_PER_SUBJECT_PER_RUN,
+  SCOUT_REQUEST_MAX_COUNT,
+  scoutUnderstoodText,
   type AnswerKeyKind,
   type CandidatePointDto,
   type CandidateType,
   type LibraryReportReason,
   type LibraryStoreLevel,
 } from '@pvh/shared';
+import { sanitizeErrorMessage } from '../../common/utils/sanitize-error.js';
 
 // Bước 44 – hàm thuần của trợ lý tìm tài liệu (unit test ở scout-rules.spec.ts): kiểm trích dẫn, mức lưu theo nguồn, đáp án
 // đề thi, trần đề xuất mỗi ngày, ngưỡng tự ẩn. Mọi quyết định ở đây do CODE làm; AI chỉ đề xuất, không bao giờ được tin.
@@ -153,6 +159,118 @@ function decodeEntities(text: string): string {
     }
     return ENTITIES[code.toLowerCase()] ?? all;
   });
+}
+
+// ───────────── Bước 45: định hướng, đa dạng nguồn, hạn mức yêu cầu tay ─────────────
+
+// Định hướng của lượt (ô chọn người dùng, hoặc hiểu từ ghi chú khi ô chọn trống). Là RÀNG BUỘC CỨNG: máy chủ kiểm trước khi tải.
+export interface ScoutFilters {
+  type: CandidateType | null;
+  subjectId: string | null;
+  subjectName: string | null;
+  gradeLevel: number | null;
+}
+
+export const hasFilters = (f: ScoutFilters | null): f is ScoutFilters => !!f && (!!f.type || !!f.subjectId || !!f.gradeLevel);
+
+// Đề xuất sai loại, sai môn, hoặc khối không khớp (gradeLevel khác và đối tượng khối không chứa) → lý do gửi lại cho AI.
+export function requestMismatch(
+  filters: ScoutFilters | null,
+  c: { type: CandidateType; subjectId: string | null; gradeLevel: number | null; gradeLevels: readonly number[] },
+): string | null {
+  if (!hasFilters(filters)) return null;
+  const wrongType = !!filters.type && c.type !== filters.type;
+  const wrongSubject = !!filters.subjectId && c.subjectId !== filters.subjectId;
+  const wrongGrade = !!filters.gradeLevel && c.gradeLevel !== filters.gradeLevel && !c.gradeLevels.includes(filters.gradeLevel);
+  if (!wrongType && !wrongSubject && !wrongGrade) return null;
+  const need = scoutUnderstoodText({ type: filters.type, subjectName: filters.subjectName, gradeLevel: filters.gradeLevel });
+  return `Không đúng yêu cầu: cần ${need} – hãy tìm tài liệu khác`;
+}
+
+// Đếm trong MỘT lượt. Cách đếm (unit test ghi rõ):
+//   - perSource: đề xuất được lưu (PENDING) + đề xuất bị bỏ SAU KHI đã tải tệp (DISCARDED vì sai trích dẫn), để AI không
+//     "thử" mãi một nguồn; bị luật từ chối trước khi tải thì KHÔNG tính;
+//   - perSubject, titles: chỉ đề xuất được lưu.
+export interface DiversityState {
+  perSource: Map<string, number>;
+  perSubject: Map<string, number>;
+  titles: string[];
+}
+
+export const newDiversity = (): DiversityState => ({ perSource: new Map(), perSubject: new Map(), titles: [] });
+
+export interface DiversityCandidate {
+  sourceId: string;
+  sourceName: string;
+  subjectId: string | null;
+  subjectName: string | null;
+  title: string;
+}
+
+// Cùng tác phẩm/đề: tên chuẩn hoá trùng, hoặc tên này nằm nguyên trong tên kia (đủ dài để không khớp nhầm).
+export function sameWork(a: string, b: string): boolean {
+  const x = citationText(a);
+  const y = citationText(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.length >= 12 && ` ${long} `.includes(` ${short} `);
+}
+
+export function diversityProblem(state: DiversityState, c: DiversityCandidate, filters: ScoutFilters | null): string | null {
+  if ((state.perSource.get(c.sourceId) ?? 0) >= SCOUT_PER_DOMAIN_PER_RUN) {
+    return `Đã đủ ${SCOUT_PER_DOMAIN_PER_RUN} đề xuất từ ${c.sourceName} trong lượt này – hãy dùng nguồn khác`;
+  }
+  if (!filters?.subjectId && c.subjectId && (state.perSubject.get(c.subjectId) ?? 0) >= SCOUT_PER_SUBJECT_PER_RUN) {
+    return `Đã đủ ${SCOUT_PER_SUBJECT_PER_RUN} đề xuất môn ${c.subjectName ?? 'này'} trong lượt này – hãy tìm môn khác`;
+  }
+  if (state.titles.some((t) => sameWork(t, c.title))) return 'Trùng tác phẩm/đề với một đề xuất khác trong lượt này – hãy tìm tài liệu khác';
+  return null;
+}
+
+export function recordDiversity(state: DiversityState, c: DiversityCandidate, outcome: 'proposed' | 'discarded'): void {
+  state.perSource.set(c.sourceId, (state.perSource.get(c.sourceId) ?? 0) + 1);
+  if (outcome !== 'proposed') return;
+  if (c.subjectId) state.perSubject.set(c.subjectId, (state.perSubject.get(c.subjectId) ?? 0) + 1);
+  state.titles.push(c.title);
+}
+
+// Trần đề xuất mỗi ngày theo yêu cầu tay: nhỏ nhất giữa cấu hình và biến môi trường.
+export const scoutManualMax = (setting: number, envMax: number): number => Math.max(0, Math.min(Number.isFinite(setting) ? setting : 0, envMax));
+
+// Số được chạy: còn ít hơn số xin thì chạy với số còn lại (0 = hết).
+export function manualGrant(requested: number, max: number, used: number): { count: number; remaining: number } {
+  const remaining = Math.max(0, max - used);
+  return { count: Math.max(0, Math.min(requested, remaining, SCOUT_REQUEST_MAX_COUNT)), remaining };
+}
+
+// Lỗi tải của một nguồn (hiện ở trang Nguồn tài liệu): không URL đầy đủ, một dòng, ≤ 200 ký tự.
+export function cleanSourceError(message: string): string {
+  return (
+    sanitizeErrorMessage(message)
+      .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[địa chỉ]')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200) || 'Lỗi không rõ'
+  );
+}
+
+// Lý do ghi vào lượt (hiện cho người bấm và ở "Lượt tìm gần đây"). null = không có gì đáng nói.
+export function scoutRunReason(input: {
+  trigger: 'AUTO' | 'MANUAL';
+  failedReason: string | null;
+  proposed: number;
+  sourcesUsed: number;
+  sourcesFailed: number;
+  usedSourceNames: readonly string[];
+}): string | null {
+  const parts: string[] = [];
+  if (input.failedReason) parts.push(input.failedReason);
+  else if (input.proposed === 0) parts.push(input.trigger === 'MANUAL' ? SCOUT_NO_RESULT_TEXT : 'Không tìm được tài liệu mới đạt yêu cầu trong các nguồn được phép.');
+  if (input.sourcesUsed === 1 && input.sourcesFailed >= 1) {
+    parts.push(`Chỉ đọc được 1 nguồn (${input.usedSourceNames[0] ?? 'không rõ'}); các nguồn khác lỗi – xem trang Nguồn tài liệu.`);
+  }
+  return parts.length ? parts.join(' ').slice(0, 300) : null;
 }
 
 // Liên kết trông như tệp tài liệu (để scout biết tải cái nào).

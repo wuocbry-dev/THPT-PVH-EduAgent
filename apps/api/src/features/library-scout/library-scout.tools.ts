@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { Injectable } from '@nestjs/common';
-import { CANDIDATE_POINTS_MAX, CANDIDATE_TYPES, CITATION_QUOTE_MAX } from '@pvh/shared';
+import { CANDIDATE_POINTS_MAX, CANDIDATE_TYPES, CITATION_QUOTE_MAX, SCOUT_PER_DOMAIN_PER_RUN } from '@pvh/shared';
 import { z } from 'zod';
 import { errorResult, jsonResult, type AgentTool } from '../agent/agent-tool.js';
 import { asData } from '../agent/prompts/system-prompt.js';
@@ -30,7 +30,7 @@ export class LibraryScoutTools {
         { url: z.string().max(1000).describe('Địa chỉ https của trang, thuộc một nguồn được phép') },
         async ({ url }) => {
           try {
-            const page = await this.fetcher.page(url);
+            const page = await this.fetcher.page(url, run.health);
             const text = page.text.slice(0, PAGE_TEXT_MAX);
             return jsonResult({
               note: DATA_NOTE,
@@ -49,7 +49,7 @@ export class LibraryScoutTools {
       ),
       tool(
         'list_library_gaps',
-        'Số tài liệu đã đăng trong Thư viện số theo môn × khối × loại, số đề xuất đang chờ theo môn, đề xuất bị từ chối gần đây (kèm lý do: không đề xuất lại), và văn bản chỉ đạo cần đọc lại trang nguồn để xem còn hiệu lực không.',
+        'Số tài liệu đã đăng trong Thư viện số theo môn × khối × loại, số đề xuất đang chờ theo môn, đề xuất bị từ chối gần đây (kèm lý do: không đề xuất lại), văn bản chỉ đạo cần đọc lại trang nguồn để xem còn hiệu lực không, và sourceStats: từng nguồn đang bật với số đề xuất 30 ngày, tỉ lệ được duyệt, trạng thái đọc (OK/FAILING/UNUSED) để xoay vòng nguồn.',
         {},
         async () => jsonResult(await this.proposals.gaps()),
         { annotations: { readOnlyHint: true } },
@@ -63,7 +63,7 @@ export class LibraryScoutTools {
       ),
       tool(
         'propose_candidate',
-        `Đề xuất MỘT tài liệu cho thủ thư/Ban giám hiệu duyệt (thao tác ghi duy nhất). Máy chủ tự tải tệp, nhận dạng, kiểm trùng, kiểm trích dẫn: mỗi ý mô tả phải kèm số trang (trang của tệp PDF; mức LINK hoặc bản scan thì để trống = trang nguồn) và một câu trích NGUYÊN VĂN ≤ ${CITATION_QUOTE_MAX} ký tự; dưới 2 ý đúng thì đề xuất bị bỏ. Không bao giờ viết đáp án hay lời giải; đề thi chỉ có đáp án khi đưa answerUrl là tệp đáp án chính thức của cùng nguồn.`,
+        `Đề xuất MỘT tài liệu cho thủ thư/Ban giám hiệu duyệt (thao tác ghi duy nhất). Máy chủ từ chối (status RULE, không tải gì) tài liệu sai loại/môn/khối của yêu cầu, quá ${SCOUT_PER_DOMAIN_PER_RUN} đề xuất từ cùng một nguồn, quá ${SCOUT_PER_DOMAIN_PER_RUN} đề xuất cùng môn khi không có môn yêu cầu, hoặc trùng tác phẩm/đề trong lượt. Máy chủ tự tải tệp, nhận dạng, kiểm trùng, kiểm trích dẫn: mỗi ý mô tả phải kèm số trang (trang của tệp PDF; mức LINK hoặc bản scan thì để trống = trang nguồn) và một câu trích NGUYÊN VĂN ≤ ${CITATION_QUOTE_MAX} ký tự; dưới 2 ý đúng thì đề xuất bị bỏ. Không bao giờ viết đáp án hay lời giải; đề thi chỉ có đáp án khi đưa answerUrl là tệp đáp án chính thức của cùng nguồn.`,
         {
           level: z.enum(['FILE', 'LINK']).describe('FILE = lưu tệp (chỉ khi được phép theo ba mức bản quyền), LINK = chỉ liên kết'),
           pageUrl: z.string().max(1000).describe('Trang nguồn mô tả tài liệu (https, nguồn được phép)'),
@@ -97,7 +97,7 @@ export class LibraryScoutTools {
         'report_superseded',
         'Báo văn bản chỉ đạo (trong guidanceToRecheck) đã hết hiệu lực hoặc được thay thế, kèm câu trích NGUYÊN VĂN từ trang nguồn nói điều đó. Máy chủ tải lại trang và kiểm câu trích; đúng thì tài liệu tự ẩn và người duyệt được báo.',
         { itemId: z.string().max(20), quote: z.string().min(10).max(CITATION_QUOTE_MAX) },
-        async ({ itemId, quote }) => jsonResult(await this.proposals.reportSuperseded(itemId, quote)),
+        async ({ itemId, quote }) => jsonResult(await this.proposals.reportSuperseded(itemId, quote, run.health)),
       ),
     ];
   }

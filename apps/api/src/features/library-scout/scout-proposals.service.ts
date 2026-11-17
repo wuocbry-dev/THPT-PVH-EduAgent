@@ -22,9 +22,26 @@ import { LibraryHideService } from '../library/library-hide.service.js';
 import { INDEX_LIMITS } from '../library/library-index.service.js';
 import { vnDayMark } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { LibrarySourcesService } from './library-sources.service.js';
 import { SafeFetchError } from './safe-fetch.js';
-import { answerKeyFor, effectiveLevel, enoughCitations, scoutDailyMax, supersededConfirmed, verifyCitations, type CitationInput } from './scout-rules.js';
-import { ScoutFetchService, type SourceFile } from './scout-fetch.service.js';
+import {
+  answerKeyFor,
+  diversityProblem,
+  effectiveLevel,
+  enoughCitations,
+  newDiversity,
+  recordDiversity,
+  requestMismatch,
+  scoutDailyMax,
+  scoutManualMax,
+  supersededConfirmed,
+  verifyCitations,
+  type CitationInput,
+  type DiversityCandidate,
+  type DiversityState,
+  type ScoutFilters,
+} from './scout-rules.js';
+import { ScoutFetchService, SourceTally, type SourceFile } from './scout-fetch.service.js';
 
 const DAY_SEC = 26 * 60 * 60;
 // Đọc chữ PDF của đề xuất: như chỉ mục thư viện nhưng ít trang hơn (đủ để kiểm trích dẫn).
@@ -55,15 +72,40 @@ export interface ProposeInput {
   examYear?: number | null;
 }
 
+// Trạng thái của MỘT lượt tìm (bước 45): lượt tự động dùng trần `library-scout-day`, lượt bấm tay dùng trần riêng
+// `library-scout-manual-day`; định hướng cứng; đếm đa dạng nguồn; sức khoẻ nguồn (ghi cuối lượt).
 export interface ScoutRun {
+  runId: bigint | null;
+  trigger: 'AUTO' | 'MANUAL';
+  limit: number;
+  filters: ScoutFilters | null;
   proposed: number;
   discarded: number;
-  limit: number;
+  rejectedByRules: number;
+  diversity: DiversityState;
+  health: SourceTally;
 }
+
+export function newScoutRun(init: { runId?: bigint | null; trigger?: 'AUTO' | 'MANUAL'; limit?: number; filters?: ScoutFilters | null } = {}): ScoutRun {
+  return {
+    runId: init.runId ?? null,
+    trigger: init.trigger ?? 'AUTO',
+    limit: init.limit ?? 5,
+    filters: init.filters ?? null,
+    proposed: 0,
+    discarded: 0,
+    rejectedByRules: 0,
+    diversity: newDiversity(),
+    health: new SourceTally(),
+  };
+}
+
+// Bộ đếm số đề xuất mỗi ngày (giờ VN): tự động và theo yêu cầu tách riêng.
+export const SCOUT_DAY_COUNTER = { AUTO: 'library-scout-day', MANUAL: 'library-scout-manual-day' } as const;
 
 export type ProposeResult =
   | { ok: true; status: 'PENDING'; candidateId: string; level: LibraryStoreLevel; answerKey: string; validPoints: number; remainingToday: number }
-  | { ok: false; status: 'DISCARDED' | 'REFUSED' | 'DUPLICATE' | 'LIMIT'; reason: string; remainingToday: number };
+  | { ok: false; status: 'DISCARDED' | 'REFUSED' | 'DUPLICATE' | 'LIMIT' | 'RULE'; reason: string; remainingToday: number };
 
 // Bước 44 – phần "ghi" của trợ lý tìm tài liệu (tool propose_candidate, report_superseded) và phần đọc số lượng (gaps, trùng).
 // AI chỉ gửi mô tả; CODE quyết định mọi thứ: nguồn và mức lưu, tải + nhận dạng + băm tệp, chống trùng, kiểm trích dẫn,
@@ -72,6 +114,7 @@ export type ProposeResult =
 export class ScoutProposalsService {
   private readonly logger = new Logger(ScoutProposalsService.name);
   private readonly envMax: number;
+  private readonly envManualMax: number;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -81,27 +124,31 @@ export class ScoutProposalsService {
     private readonly settings: SettingsService,
     private readonly audit: AuditLogService,
     private readonly hide: LibraryHideService,
+    private readonly sources: LibrarySourcesService,
     config: ConfigService<Env, true>,
   ) {
     this.envMax = config.get('LIBRARY_SCOUT_MAX_PER_DAY', { infer: true });
+    this.envManualMax = config.get('LIBRARY_SCOUT_MANUAL_MAX_PER_DAY', { infer: true });
   }
 
-  async dailyLimit(): Promise<number> {
+  // Trần mỗi ngày: lượt tự động (library.scout_daily_max ≤ env ≤ 10) và theo yêu cầu (library.scout_manual_daily_max ≤ env).
+  async dailyLimit(trigger: 'AUTO' | 'MANUAL' = 'AUTO'): Promise<number> {
+    if (trigger === 'MANUAL') return scoutManualMax(Number(await this.settings.effective('library.scout_manual_daily_max')), this.envManualMax);
     return scoutDailyMax(Number(await this.settings.effective('library.scout_daily_max')), this.envMax);
   }
 
   // Số đề xuất (không tính bị bỏ) đã tạo hôm nay theo giờ Việt Nam.
-  async todayCount(now = new Date()): Promise<number> {
-    return (await this.limits.peek('library-scout-day', vnDayMark(now))).count;
+  async todayCount(trigger: 'AUTO' | 'MANUAL' = 'AUTO', now = new Date()): Promise<number> {
+    return (await this.limits.peek(SCOUT_DAY_COUNTER[trigger], vnDayMark(now))).count;
   }
 
-  async remaining(): Promise<number> {
-    return Math.max(0, (await this.dailyLimit()) - (await this.todayCount()));
+  async remaining(trigger: 'AUTO' | 'MANUAL' = 'AUTO'): Promise<number> {
+    return Math.max(0, (await this.dailyLimit(trigger)) - (await this.todayCount(trigger)));
   }
 
   // ── list_library_gaps ──
   async gaps() {
-    const [subjects, counts, pending, rejected, guidance] = await Promise.all([
+    const [subjects, counts, pending, rejected, guidance, sourceStats] = await Promise.all([
       this.prisma.subject.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
       this.prisma.libraryItem.groupBy({ by: ['subjectId', 'gradeLevel', 'kind'], where: { status: 'PUBLISHED' }, _count: { _all: true } }),
       this.prisma.libraryCandidate.groupBy({ by: ['subjectId'], where: { status: 'PENDING' }, _count: { _all: true } }),
@@ -112,6 +159,7 @@ export class ScoutProposalsService {
         take: 30,
       }),
       this.guidanceToRecheck(),
+      this.sources.scoutStats(),
     ]);
     const name = new Map(subjects.map((s) => [s.id.toString(), s.name]));
     return {
@@ -130,6 +178,8 @@ export class ScoutProposalsService {
         reason: (r.rejectReason ?? '').slice(0, 200),
       })),
       guidanceToRecheck: guidance,
+      // Bước 45: xoay vòng nguồn – ưu tiên nguồn ít đề xuất 30 ngày và đang đọc được (status OK hoặc UNUSED).
+      sourceStats,
     };
   }
 
@@ -189,15 +239,39 @@ export class ScoutProposalsService {
 
   // ── propose_candidate ──
   async propose(input: ProposeInput, run: ScoutRun): Promise<ProposeResult> {
-    const remainingToday = async () => Math.max(0, Math.min(run.limit - run.proposed, (await this.dailyLimit()) - (await this.todayCount())));
-    if ((await remainingToday()) <= 0) return { ok: false, status: 'LIMIT', reason: 'Đã đủ số đề xuất của hôm nay. Dừng lượt tìm.', remainingToday: 0 };
+    const remainingToday = async () => Math.max(0, Math.min(run.limit - run.proposed, await this.remaining(run.trigger)));
+    const limitText = run.trigger === 'MANUAL' ? 'Đã đủ số đề xuất theo yêu cầu của lượt này. Dừng lượt tìm.' : 'Đã đủ số đề xuất của hôm nay. Dừng lượt tìm.';
+    if ((await remainingToday()) <= 0) return { ok: false, status: 'LIMIT', reason: limitText, remainingToday: 0 };
     const refuse = async (reason: string): Promise<ProposeResult> => ({ ok: false, status: 'REFUSED', reason, remainingToday: await remainingToday() });
+    // Bước 45: luật định hướng/đa dạng nguồn – từ chối TRƯỚC khi tải, không ghi gì, đếm vào rejected_by_rules.
+    const rule = async (reason: string): Promise<ProposeResult> => {
+      run.rejectedByRules++;
+      return { ok: false, status: 'RULE', reason, remainingToday: await remainingToday() };
+    };
 
     if (input.ageScore < AGE_SCORE_MIN) return refuse('Điểm phù hợp lứa tuổi thấp – không đề xuất tài liệu này.');
     const page = await this.fetcher.check(input.pageUrl);
     if (!page.ok) return refuse(`Trang nguồn: ${page.reason}`);
     const pageUrl = page.url.toString();
     const source = page.source;
+    const subject = await this.subject(input.subject);
+    const gradeLevels = input.audience === 'GRADE' ? [...new Set(input.gradeLevels ?? [])].filter((g) => g >= 10 && g <= 12) : [];
+    const mismatch = requestMismatch(run.filters, {
+      type: input.type,
+      subjectId: subject?.id.toString() ?? null,
+      gradeLevel: input.gradeLevel ?? null,
+      gradeLevels,
+    });
+    if (mismatch) return rule(mismatch);
+    const work: DiversityCandidate = {
+      sourceId: source.id.toString(),
+      sourceName: source.name,
+      subjectId: subject?.id.toString() ?? null,
+      subjectName: subject?.name ?? null,
+      title: input.title,
+    };
+    const diversity = diversityProblem(run.diversity, work, run.filters);
+    if (diversity) return rule(diversity);
     let level = effectiveLevel(input.level, source.maxLevel);
     const fileUrl = level === 'FILE' && input.fileUrl ? input.fileUrl : null;
     if (level === 'FILE' && !fileUrl) level = 'LINK';
@@ -214,8 +288,8 @@ export class ScoutProposalsService {
     let pageText: string;
     let file: SourceFile | null = null;
     try {
-      pageText = (await this.fetcher.page(pageUrl)).text;
-      if (fileUrl) file = await this.fetcher.file(fileUrl);
+      pageText = (await this.fetcher.page(pageUrl, run.health)).text;
+      if (fileUrl) file = await this.fetcher.file(fileUrl, run.health);
     } catch (err) {
       return refuse(err instanceof SafeFetchError ? err.message : 'Không tải được tài liệu');
     }
@@ -247,10 +321,11 @@ export class ScoutProposalsService {
       publisher: input.publisher?.slice(0, 200) || null,
       publishYear: input.publishYear ?? null,
       type: input.type,
-      subjectId: await this.subjectId(input.subject),
+      subjectId: subject?.id ?? null,
       gradeLevel: input.gradeLevel ?? null,
       audience: input.audience,
-      gradeLevels: input.audience === 'GRADE' ? [...new Set(input.gradeLevels ?? [])].filter((g) => g >= 10 && g <= 12) : [],
+      gradeLevels,
+      runId: run.runId,
       license: input.license.slice(0, 500),
       ageScore: Math.round(input.ageScore),
       ageReason: input.ageReason.slice(0, 300),
@@ -264,6 +339,8 @@ export class ScoutProposalsService {
         if (!isUniqueViolation(err)) throw err;
       });
       run.discarded++;
+      // Đã tải tệp/trang mà sai trích dẫn: vẫn tính vào trần 2 đề xuất/nguồn của lượt (AI không thử mãi một nguồn).
+      recordDiversity(run.diversity, work, 'discarded');
       return {
         ok: false,
         status: 'DISCARDED',
@@ -276,7 +353,7 @@ export class ScoutProposalsService {
     let answer: SourceFile | null = null;
     if (input.type === 'EXAM' && input.answerUrl) {
       try {
-        const a = await this.fetcher.file(input.answerUrl);
+        const a = await this.fetcher.file(input.answerUrl, run.health);
         if (a.source.id === source.id && a.type.mime === 'application/pdf' && a.sha256 !== file?.sha256) answer = a;
       } catch {
         answer = null;
@@ -315,15 +392,16 @@ export class ScoutProposalsService {
           answerSha256: answerKey === 'OFFICIAL' ? answer!.sha256 : null,
         },
       });
-      await this.limits.increment('library-scout-day', vnDayMark(), DAY_SEC);
+      await this.limits.increment(SCOUT_DAY_COUNTER[run.trigger], vnDayMark(), DAY_SEC);
       run.proposed++;
+      recordDiversity(run.diversity, work, 'proposed');
       await this.audit.record({
         userId: null,
         channel: 'scheduler',
         action: 'library.candidate_propose',
         targetType: 'library_candidate',
         targetId: row.id.toString(),
-        params: { domain: source.domain, type: row.type, level: row.level },
+        params: { domain: source.domain, type: row.type, level: row.level, trigger: run.trigger, ...(run.runId ? { runId: run.runId.toString() } : {}) },
         ok: true,
       });
       return { ok: true, status: 'PENDING', candidateId: row.id.toString(), level, answerKey, validPoints: valid.length, remainingToday: await remainingToday() };
@@ -336,7 +414,7 @@ export class ScoutProposalsService {
   }
 
   // ── report_superseded ── văn bản chỉ đạo hết hiệu lực: CODE tải lại trang nguồn và kiểm câu trích, đúng mới tự ẩn.
-  async reportSuperseded(itemId: string, quote: string): Promise<{ hidden: boolean; reason: string }> {
+  async reportSuperseded(itemId: string, quote: string, tally?: SourceTally): Promise<{ hidden: boolean; reason: string }> {
     if (!/^\d{1,18}$/.test(itemId)) return { hidden: false, reason: 'Mã tài liệu không hợp lệ' };
     const item = await this.prisma.libraryItem.findFirst({
       where: { id: BigInt(itemId), status: 'PUBLISHED', origin: 'AI_SCOUT', scoutType: 'GUIDANCE', sourcePageUrl: { not: null } },
@@ -345,7 +423,7 @@ export class ScoutProposalsService {
     if (!item?.sourcePageUrl) return { hidden: false, reason: 'Không có văn bản chỉ đạo này trong danh sách cần đọc lại' };
     let text: string;
     try {
-      text = (await this.fetcher.page(item.sourcePageUrl)).text;
+      text = (await this.fetcher.page(item.sourcePageUrl, tally)).text;
     } catch (err) {
       return { hidden: false, reason: err instanceof SafeFetchError ? err.message : 'Không tải được trang nguồn' };
     }
@@ -365,13 +443,13 @@ export class ScoutProposalsService {
   }
 
   // Tên môn do AI viết → môn trong CSDL (so không dấu); không khớp thì để trống (người duyệt chọn).
-  private async subjectId(name: string | null | undefined): Promise<bigint | null> {
+  private async subject(name: string | null | undefined): Promise<{ id: bigint; name: string } | null> {
     if (!name) return null;
     const wanted = normalizeSearch(name);
     const subjects = await this.prisma.subject.findMany({ select: { id: true, name: true } });
     return (
-      subjects.find((s) => normalizeSearch(s.name) === wanted)?.id ??
-      subjects.find((s) => wanted.length >= 3 && normalizeSearch(s.name).includes(wanted))?.id ??
+      subjects.find((s) => normalizeSearch(s.name) === wanted) ??
+      subjects.find((s) => wanted.length >= 3 && normalizeSearch(s.name).includes(wanted)) ??
       null
     );
   }

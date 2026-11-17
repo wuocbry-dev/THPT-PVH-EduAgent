@@ -1,15 +1,27 @@
+import { SCOUT_NO_RESULT_TEXT } from '@pvh/shared';
 import { describe, expect, it } from 'vitest';
 import {
   answerKeyFor,
   citationText,
+  cleanSourceError,
   deadLinkStep,
+  diversityProblem,
   effectiveLevel,
   enoughCitations,
   htmlToText,
+  manualGrant,
+  newDiversity,
+  recordDiversity,
   reportsHide,
+  requestMismatch,
+  sameWork,
   scoutDailyMax,
+  scoutManualMax,
+  scoutRunReason,
   supersededConfirmed,
   verifyCitations,
+  type DiversityCandidate,
+  type ScoutFilters,
 } from './scout-rules.js';
 
 const pages = [
@@ -132,5 +144,113 @@ describe('htmlToText', () => {
     expect(r.text).toContain('Đề thi môn Toán');
     expect(r.text).not.toContain('alert');
     expect(r.links).toEqual([{ url: 'https://moet.gov.vn/files/de.pdf', text: 'Tải đề' }]);
+  });
+});
+
+// ───────────── Bước 45 ─────────────
+
+const doc = (over: Partial<DiversityCandidate> = {}): DiversityCandidate => ({
+  sourceId: '1',
+  sourceName: 'Bộ GD&ĐT',
+  subjectId: '10',
+  subjectName: 'Lịch sử',
+  title: 'Đề thi tốt nghiệp THPT 2025 môn Lịch sử',
+  ...over,
+});
+const NO_FILTER: ScoutFilters | null = null;
+
+describe('diversityProblem / recordDiversity', () => {
+  // Cách đếm: tên miền nguồn = đề xuất ĐƯỢC LƯU + đề xuất BỊ BỎ SAU KHI ĐÃ TẢI (sai trích dẫn). Bị luật từ chối TRƯỚC khi tải
+  // (người gọi không gọi recordDiversity) thì không tính. Môn và tác phẩm chỉ đếm đề xuất được lưu.
+  it('tối đa 2 đề xuất cùng một nguồn trong lượt; đề xuất bị bỏ sau khi tải cũng tính', () => {
+    const state = newDiversity();
+    expect(diversityProblem(state, doc(), NO_FILTER)).toBeNull();
+    recordDiversity(state, doc({ title: 'Tài liệu A khác hẳn', subjectId: '11' }), 'proposed');
+    recordDiversity(state, doc({ title: 'Tài liệu B sai trích dẫn', subjectId: '12' }), 'discarded');
+    expect(diversityProblem(state, doc({ title: 'Tài liệu C', subjectId: '13' }), NO_FILTER)).toMatch(/Đã đủ 2 đề xuất từ Bộ GD&ĐT/);
+    // Nguồn khác vẫn được.
+    expect(diversityProblem(state, doc({ sourceId: '2', sourceName: 'Sở', title: 'Tài liệu C', subjectId: '13' }), NO_FILTER)).toBeNull();
+  });
+
+  it('tên miền con tính chung nguồn: đếm theo sourceId (sourceFor đã quy tên miền con về nguồn cha)', () => {
+    const state = newDiversity();
+    recordDiversity(state, doc({ title: 'a1 khác', subjectId: null }), 'proposed');
+    recordDiversity(state, doc({ title: 'a2 khác', subjectId: null }), 'proposed');
+    expect(diversityProblem(state, doc({ title: 'từ thi.moet.gov.vn', subjectId: null }), NO_FILTER)).toMatch(/Đã đủ 2/);
+  });
+
+  it('bị luật từ chối trước khi tải thì không tính (không gọi recordDiversity)', () => {
+    const state = newDiversity();
+    recordDiversity(state, doc({ title: 'x1' }), 'proposed');
+    expect(state.perSource.get('1')).toBe(1);
+    expect(diversityProblem(state, doc({ title: 'x2 khác hẳn', subjectId: '99' }), NO_FILTER)).toBeNull();
+  });
+
+  it('lượt không chọn môn: tối đa 2 đề xuất cùng môn (đếm đề xuất được lưu, không đếm bị bỏ)', () => {
+    const state = newDiversity();
+    recordDiversity(state, doc({ sourceId: '1', title: 'Sử 1' }), 'proposed');
+    recordDiversity(state, doc({ sourceId: '2', title: 'Sử 2 bị bỏ' }), 'discarded');
+    expect(diversityProblem(state, doc({ sourceId: '3', title: 'Sử 3' }), NO_FILTER)).toBeNull();
+    recordDiversity(state, doc({ sourceId: '3', title: 'Sử 3' }), 'proposed');
+    expect(diversityProblem(state, doc({ sourceId: '4', title: 'Sử 4' }), NO_FILTER)).toMatch(/Đã đủ 2 đề xuất môn Lịch sử/);
+    // Lượt có chọn môn thì không giới hạn theo môn.
+    expect(diversityProblem(state, doc({ sourceId: '4', title: 'Sử 4' }), { type: null, subjectId: '10', subjectName: 'Lịch sử', gradeLevel: null })).toBeNull();
+  });
+
+  it('không đề xuất hai tài liệu cùng tác phẩm/đề trong một lượt', () => {
+    const state = newDiversity();
+    recordDiversity(state, doc({ title: 'Truyện Kiều – Nguyễn Du' }), 'proposed');
+    expect(diversityProblem(state, doc({ sourceId: '2', title: 'truyen kieu nguyen du (ban day du)' }), NO_FILTER)).toMatch(/Trùng tác phẩm/);
+    expect(sameWork('Truyện Kiều', 'Truyện Kiều – Nguyễn Du')).toBe(false); // quá ngắn để kết luận
+    expect(sameWork('Truyện Kiều – Nguyễn Du', 'Truyện Kiều – Nguyễn Du (bản đầy đủ)')).toBe(true);
+    expect(sameWork('Đề thi Toán 2025', 'Đề thi Toán 2024')).toBe(false);
+  });
+});
+
+describe('requestMismatch (định hướng là ràng buộc cứng)', () => {
+  const filters: ScoutFilters = { type: 'EXAM', subjectId: '10', subjectName: 'Lịch sử', gradeLevel: 12 };
+  const ok = { type: 'EXAM' as const, subjectId: '10', gradeLevel: 12, gradeLevels: [] as number[] };
+  it('đúng loại/môn/khối → null; khối khớp qua đối tượng khối cũng được', () => {
+    expect(requestMismatch(filters, ok)).toBeNull();
+    expect(requestMismatch(filters, { ...ok, gradeLevel: null, gradeLevels: [11, 12] })).toBeNull();
+    expect(requestMismatch(null, { ...ok, type: 'READING' })).toBeNull();
+  });
+  it('sai loại, sai môn, thiếu/khác khối → lý do nêu rõ yêu cầu', () => {
+    expect(requestMismatch(filters, { ...ok, type: 'READING' })).toBe('Không đúng yêu cầu: cần Đề thi · Lịch sử · Khối 12 – hãy tìm tài liệu khác');
+    expect(requestMismatch(filters, { ...ok, subjectId: '11' })).toMatch(/^Không đúng yêu cầu/);
+    expect(requestMismatch(filters, { ...ok, subjectId: null })).toMatch(/^Không đúng yêu cầu/);
+    expect(requestMismatch(filters, { ...ok, gradeLevel: 11, gradeLevels: [11] })).toMatch(/^Không đúng yêu cầu/);
+    expect(requestMismatch(filters, { ...ok, gradeLevel: null })).toMatch(/^Không đúng yêu cầu/);
+  });
+});
+
+describe('hạn mức yêu cầu tay', () => {
+  it('trần toàn trường = nhỏ nhất giữa cấu hình và biến môi trường', () => {
+    expect(scoutManualMax(10, 20)).toBe(10);
+    expect(scoutManualMax(30, 20)).toBe(20);
+    expect(scoutManualMax(Number.NaN, 20)).toBe(0);
+  });
+  it('còn ít hơn số xin → chạy với số còn lại; hết → 0; không quá 5 mỗi lượt', () => {
+    expect(manualGrant(5, 10, 8)).toEqual({ count: 2, remaining: 2 });
+    expect(manualGrant(3, 10, 0)).toEqual({ count: 3, remaining: 10 });
+    expect(manualGrant(5, 10, 10)).toEqual({ count: 0, remaining: 0 });
+    expect(manualGrant(9, 20, 0).count).toBe(5);
+  });
+});
+
+describe('cleanSourceError / scoutRunReason', () => {
+  it('lỗi nguồn không chứa URL đầy đủ, ≤ 200 ký tự', () => {
+    const e = cleanSourceError('Không tải được trang nguồn: https://moet.gov.vn/x?token=abc trả mã 500 ' + 'x'.repeat(300));
+    expect(e).not.toContain('moet.gov.vn/x');
+    expect(e).not.toContain('token');
+    expect(e.length).toBeLessThanOrEqual(200);
+  });
+  it('lượt tay không ra gì → câu hướng dẫn; chỉ một nguồn đọc được → nói rõ', () => {
+    expect(scoutRunReason({ trigger: 'MANUAL', failedReason: null, proposed: 0, sourcesUsed: 0, sourcesFailed: 0, usedSourceNames: [] })).toBe(SCOUT_NO_RESULT_TEXT);
+    expect(scoutRunReason({ trigger: 'AUTO', failedReason: null, proposed: 2, sourcesUsed: 1, sourcesFailed: 3, usedSourceNames: ['Wikisource'] })).toBe(
+      'Chỉ đọc được 1 nguồn (Wikisource); các nguồn khác lỗi – xem trang Nguồn tài liệu.',
+    );
+    expect(scoutRunReason({ trigger: 'AUTO', failedReason: null, proposed: 2, sourcesUsed: 2, sourcesFailed: 0, usedSourceNames: [] })).toBeNull();
+    expect(scoutRunReason({ trigger: 'MANUAL', failedReason: 'Chạm trần chi phí', proposed: 0, sourcesUsed: 0, sourcesFailed: 0, usedSourceNames: [] })).toBe('Chạm trần chi phí');
   });
 });
