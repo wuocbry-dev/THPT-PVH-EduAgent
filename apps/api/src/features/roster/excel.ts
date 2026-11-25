@@ -91,8 +91,10 @@ function cellText(value: ExcelJS.CellValue): CellText {
 }
 
 // Đọc sheet đầu tiên: dòng 1 là tiêu đề, bỏ dòng trống. Quá số dòng cho phép hoặc thiếu cột bắt buộc thì từ chối cả file.
-export function readRoster(buffer: Buffer, kind: RosterKind): Promise<RawRow[]> {
-  return readSheet(buffer, columnsOf(kind), ROSTER_MAX_ROWS);
+// Bước 48: nhập học sinh theo MỘT lớp thì cột Lớp tuỳ chọn (cùng file mẫu).
+export function readRoster(buffer: Buffer, kind: RosterKind, options: { classOptional?: boolean } = {}): Promise<RawRow[]> {
+  const spec = columnsOf(kind).map((c) => (options.classOptional && c.key === 'className' ? { ...c, required: false } : c));
+  return readSheet(buffer, spec, ROSTER_MAX_ROWS);
 }
 
 // Dùng chung cho mọi file nhập (danh sách bước 14, điểm bước 18): không đánh giá công thức, giới hạn giải nén và số dòng.

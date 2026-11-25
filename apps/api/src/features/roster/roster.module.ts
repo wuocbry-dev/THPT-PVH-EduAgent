@@ -7,5 +7,6 @@ import { RosterService } from './roster.service.js';
   imports: [ActivationModule],
   controllers: [RosterController],
   providers: [RosterService],
+  exports: [RosterService],
 })
 export class RosterModule {}

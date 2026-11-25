@@ -16,6 +16,13 @@ export interface RosterContext {
   graduatedStudentCodes?: Map<string, string>;
   existingTeacherCodes: Set<string>;
   existingEmails: Set<string>;
+  // Bước 48 – thêm học sinh vào MỘT lớp (Học vụ → lớp, bổ sung hồ sơ học sinh): cột Lớp tuỳ chọn, trống thì lấy lớp này,
+  // ghi lớp khác thì dòng lỗi.
+  fixedClass?: RosterClass;
+  // Bước 48: học sinh đã có mã → họ tên + lớp năm hiện hành, để báo "Mã đã có … – dùng Chuyển lớp" khi thêm theo lớp.
+  existingStudents?: Map<string, { fullName: string; className: string | null }>;
+  // Bước 48 – bổ sung hồ sơ cho tài khoản đã có: email thuộc tài khoản đó rồi, không kiểm email.
+  profileOnly?: boolean;
 }
 
 export interface RosterData {
@@ -37,6 +44,13 @@ export interface ValidatedRow {
 }
 
 export const classKey = (name: string) => name.toUpperCase().replace(/\s+/g, '');
+
+// Bước 48: mã học sinh đã có khi thêm vào một lớp. Không tự chuyển lớp qua đường thêm.
+export function existingStudentMessage(info: { fullName: string; className: string | null }): string {
+  return info.className
+    ? `Mã đã có: ${info.fullName} đang ở lớp ${info.className} – dùng Chuyển lớp`
+    : `Mã đã có: ${info.fullName} chưa có lớp ở năm học hiện hành – xếp lớp ở mục Học sinh chờ xếp lớp`;
+}
 
 const CODE_RE = /^[A-Za-z0-9._-]{3,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -112,8 +126,11 @@ export function validateRows(kind: RosterKind, raw: RawRow[], ctx: RosterContext
     else if (BAD_NAME_START.test(fullName) || BAD_NAME_CHARS.test(fullName)) messages.push('Họ tên có ký tự không hợp lệ');
 
     // Lớp
-    const cls = classText ? ctx.classes.get(classKey(classText)) : undefined;
-    if (kind === 'STUDENT') {
+    const fixed = kind === 'STUDENT' ? ctx.fixedClass : undefined;
+    const cls = fixed ? (!classText || classKey(classText) === classKey(fixed.name) ? fixed : undefined) : classText ? ctx.classes.get(classKey(classText)) : undefined;
+    if (fixed) {
+      if (!cls) messages.push(`Dòng ghi lớp ${classText}, khác lớp đang thêm (${fixed.name})`);
+    } else if (kind === 'STUDENT') {
       if (!classText) messages.push('Thiếu lớp');
       else if (!cls) messages.push(`Lớp "${classText}" không tồn tại trong năm học hiện hành`);
     } else if (classText) {
@@ -127,7 +144,9 @@ export function validateRows(kind: RosterKind, raw: RawRow[], ctx: RosterContext
     }
 
     // Email: bắt buộc với giáo viên, tuỳ chọn với học sinh (email do trường cấp). Có thì phải hợp lệ và chưa ai dùng.
-    if (kind === 'TEACHER' && !email) messages.push('Thiếu email');
+    if (ctx.profileOnly) {
+      // Bổ sung hồ sơ: email đã thuộc tài khoản, không kiểm.
+    } else if (kind === 'TEACHER' && !email) messages.push('Thiếu email');
     else if (email) {
       if (email.length > 150 || !EMAIL_RE.test(email)) messages.push('Email không hợp lệ');
       else {
@@ -161,10 +180,11 @@ export function validateRows(kind: RosterKind, raw: RawRow[], ctx: RosterContext
     }
 
     const status = messages.length > 0 ? 'error' : skip ? 'skip' : 'ok';
+    const existing = fixed ? ctx.existingStudents?.get(upper) : undefined;
     const dto: RosterPreviewRow = {
       row: r.row,
       status,
-      messages: status === 'skip' ? ['Đã có trong hệ thống, bỏ qua'] : messages,
+      messages: status === 'skip' ? [existing ? existingStudentMessage(existing) : 'Đã có trong hệ thống, bỏ qua'] : messages,
       code: upper || code,
       fullName,
       className: cls?.name ?? (classText || null),
