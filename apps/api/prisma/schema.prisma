@@ -337,6 +337,9 @@ model Media {
   size        Int
   // Bước 49: ảnh/video quản trị tải lên riêng cho banner trang chủ (công khai, không cần nằm trong bài viết nào).
   forSite     Boolean          @default(false) @map("for_site")
+  // Bước 50: kích thước ảnh đọc từ phần đầu tệp lúc tải lên (EXIF Orientation 5–8 đã đổi chỗ); video/tệp để trống. CHECK > 0.
+  width       Int?
+  height      Int?
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
   post        Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
   uploader    User             @relation(fields: [uploadedBy], references: [id])

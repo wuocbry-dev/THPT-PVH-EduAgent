@@ -139,6 +139,9 @@ export interface MediaDto {
   mimeType: string;
   size: number;
   uploadedBy: string;
+  // Bước 50: kích thước ảnh đọc từ tệp lúc tải lên (null: video/tệp, hoặc ảnh không đọc được).
+  width: number | null;
+  height: number | null;
 }
 
 // Yêu cầu xin URL tải lên (POST /media/presign).

@@ -12,12 +12,20 @@ import {
 import {
   MEDIA_KIND_NAMES,
   POST_GALLERY_MAX,
+  POST_IMAGE_DEFAULT_LAYOUT,
   mediaMaxBytes,
   type MediaDto,
   type MediaKind,
   type MediaPresignDto,
 } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
+import {
+  IMAGE_SIZE_FULL_READ_MAX,
+  IMAGE_SIZE_HEAD_BYTES,
+  isJpeg,
+  readImageSize,
+  type ImageSize,
+} from '../../common/utils/image-dimensions.js';
 import { parseId } from '../../common/utils/parse-id.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Media } from '../../generated/prisma/client.js';
@@ -179,16 +187,23 @@ export class MediaService {
       return reject('Kích thước file không khớp với khai báo', 'size_mismatch');
     }
     // DOCX/XLSX/PPTX phải đọc cả tệp (mục lục ZIP nằm ở cuối); dung lượng đã giới hạn 20 MB khi xin URL.
+    // Bước 50: ảnh đọc thêm phần đầu tệp để lấy kích thước (JPEG: SOF có thể nằm sau EXIF).
     const declared = mediaTypeByMime(media.mimeType);
-    const bytes = await this.storage.readHead(media.storageKey, declared?.needsFullFile ? media.size : SNIFF_BYTES);
+    const headBytes = declared?.needsFullFile
+      ? media.size
+      : declared?.kind === 'IMAGE'
+        ? Math.min(media.size, IMAGE_SIZE_HEAD_BYTES)
+        : SNIFF_BYTES;
+    const bytes = await this.storage.readHead(media.storageKey, headBytes);
     const detected = bytes ? detectMediaType(bytes) : undefined;
     if (!detected || detected.mime !== media.mimeType) {
       return reject('Nội dung file không đúng loại đã chọn (hoặc là tệp có macro, tệp nén thường)', 'content_mismatch');
     }
+    const size = detected.kind === 'IMAGE' && bytes ? await this.imageSizeOf(media.storageKey, media.size, bytes) : null;
 
     const { count } = await this.prisma.media.updateMany({
       where: { id: media.id, status: 'PENDING' },
-      data: { status: 'READY' },
+      data: { status: 'READY', width: size?.width ?? null, height: size?.height ?? null },
     });
     const ready = await this.prisma.media.findUniqueOrThrow({ where: { id: media.id } });
     if (count === 1) {
@@ -240,6 +255,8 @@ export class MediaService {
           mimeType: type.mime,
           size: buffer.length,
           uploadedBy: BigInt(user.id),
+          // Bước 50: cả tệp đã trong bộ nhớ (ảnh Telegram, ảnh bìa dựng từ PDF…).
+          ...(type.kind === 'IMAGE' ? (readImageSize(buffer) ?? {}) : {}),
         },
       });
     } catch (err) {
@@ -299,7 +316,7 @@ export class MediaService {
       const chunk = images.slice(i, i + POST_GALLERY_MAX);
       parts.push(
         chunk.length === 1
-          ? `<figure class="img img-center">${img(chunk[0])}</figure>`
+          ? `<figure class="img ${POST_IMAGE_DEFAULT_LAYOUT}">${img(chunk[0])}</figure>`
           : `<figure class="gallery" data-layout="grid">${chunk.map(img).join('')}</figure>`,
       );
     }
@@ -423,6 +440,14 @@ export class MediaService {
   }
 
   // Người tạo hoặc người có post:approve; người khác nhận 404 như thể file không tồn tại.
+  // Bước 50: kích thước ảnh từ phần đầu tệp; JPEG chưa thấy SOF thì đọc cả tệp (≤ 10 MB). Không đọc được → null.
+  async imageSizeOf(key: string, size: number, head: Buffer): Promise<ImageSize | null> {
+    const found = readImageSize(head);
+    if (found || !isJpeg(head) || head.length >= size || size > IMAGE_SIZE_FULL_READ_MAX) return found;
+    const full = await this.storage.readHead(key, size);
+    return full ? readImageSize(full) : null;
+  }
+
   private async ownedOrThrow(user: AuthUser, id: string): Promise<Media> {
     const media = await this.prisma.media.findUnique({ where: { id: parseId(id) } });
     if (!media || (media.uploadedBy !== BigInt(user.id) && !can(user, 'post:approve'))) {
@@ -487,6 +512,8 @@ export function toMediaDto(media: Media): MediaDto {
     mimeType: media.mimeType,
     size: media.size,
     uploadedBy: media.uploadedBy.toString(),
+    width: media.width,
+    height: media.height,
   };
 }
 

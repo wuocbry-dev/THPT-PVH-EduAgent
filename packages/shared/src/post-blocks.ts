@@ -39,9 +39,14 @@ export interface PostBlockSpec {
 export const POST_ALIGN_VALUES = ['left', 'center', 'right', 'justify'] as const;
 export type PostAlign = (typeof POST_ALIGN_VALUES)[number];
 
-export const POST_IMAGE_LAYOUTS = ['img-full', 'img-center', 'img-small'] as const;
+// Bước 50: `img-auto` (mặc định cho ảnh mới) – trang xem chọn bố cục theo kích thước thật của ảnh (ngang → rộng hết khung,
+// vuông → giữa, dọc → bên cạnh chữ); `img-side` – ảnh một bên, chữ chảy cạnh (điện thoại: giữa, giới hạn chiều cao).
+export const POST_IMAGE_LAYOUTS = ['img-auto', 'img-full', 'img-center', 'img-small', 'img-side'] as const;
 export type PostImageLayout = (typeof POST_IMAGE_LAYOUTS)[number];
+export const POST_IMAGE_DEFAULT_LAYOUT: PostImageLayout = 'img-auto';
 export const POST_IMAGE_LAYOUT_NAMES: Record<PostImageLayout, string> = {
+  'img-auto': 'Tự động',
+  'img-side': 'Bên cạnh chữ',
   'img-full': 'Rộng hết khung',
   'img-center': 'Giữa, vừa phải',
   'img-small': 'Nhỏ',
@@ -145,9 +150,9 @@ export const POST_BLOCKS: readonly PostBlockSpec[] = [
   {
     key: 'image',
     label: 'Ảnh có chú thích',
-    hint: '<figure class="img img-full|img-center|img-small"><img data-media-id="…" alt="mô tả ảnh"><figcaption>chú thích</figcaption></figure>; figcaption tuỳ chọn, đặt ảnh xen giữa các đoạn đúng chỗ cần.',
+    hint: '<figure class="img img-auto"><img data-media-id="…" alt="mô tả ảnh"><figcaption>chú thích</figcaption></figure>; figcaption tuỳ chọn, đặt ảnh xen giữa các đoạn đúng chỗ cần. Luôn dùng img-auto (trang tự căn theo kích thước thật của ảnh); chỉ dùng img-full|img-center|img-small|img-side khi người dùng nói rõ.',
     example:
-      '<figure class="img img-center"><img data-media-id="12" alt="Học sinh đọc sách tại thư viện"><figcaption>Học sinh đọc sách tại thư viện</figcaption></figure>',
+      '<figure class="img img-auto"><img data-media-id="12" alt="Học sinh đọc sách tại thư viện"><figcaption>Học sinh đọc sách tại thư viện</figcaption></figure>',
     tags: {
       figure: ['class', 'data-layout'],
       figcaption: [],

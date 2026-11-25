@@ -8,6 +8,7 @@ export * from './auth.js';
 export * from './users.js';
 export * from './public.js';
 export * from './home.js';
+export * from './image-shape.js';
 export * from './admin.js';
 export * from './telegram.js';
 export * from './academic.js';
