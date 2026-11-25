@@ -3,6 +3,7 @@
 import {
   POST_GALLERY_MAX,
   POST_GALLERY_MIN,
+  POST_IMAGE_DEFAULT_LAYOUT,
   POST_IMAGE_LAYOUT_NAMES,
   POST_IMAGE_LAYOUTS,
   youtubeIdFromUrl,
@@ -115,7 +116,7 @@ export function ImageDialog({
           kind="IMAGE"
           onClose={onClose}
           onSelect={(m) => {
-            setImage((cur) => ({ caption: "", alt: "", layout: "img-center", ...cur, mediaId: m.id, src: mediaSrc(m.url) }));
+            setImage((cur) => ({ caption: "", alt: "", layout: POST_IMAGE_DEFAULT_LAYOUT, ...cur, mediaId: m.id, src: mediaSrc(m.url) }));
             setPicking(false);
           }}
         />
@@ -146,7 +147,7 @@ export function ImageDialog({
           <Field label="Mô tả ảnh (alt)" hint="Cho người dùng trình đọc màn hình; bỏ trống thì dùng chú thích hoặc tiêu đề bài.">
             <Input value={image.alt} onChange={(e) => setImage({ ...image, alt: e.target.value })} maxLength={300} />
           </Field>
-          <Field label="Kiểu hiển thị">
+          <Field label="Kiểu hiển thị" hint="Tự động: ảnh ngang rộng hết khung, ảnh vuông ở giữa, ảnh dọc đặt bên cạnh chữ (điện thoại: ảnh ở giữa).">
             <Select value={image.layout} onChange={(e) => setImage({ ...image, layout: e.target.value as PostImageLayout })}>
               {POST_IMAGE_LAYOUTS.map((l) => (
                 <option key={l} value={l}>

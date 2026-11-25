@@ -412,21 +412,67 @@ body {
 .rich-content figure.gallery {
   margin-inline: auto;
 }
-.rich-content figure.img-full {
+/* Bước 50: lớp `show-*` do renderRichHtml gắn ở HTML đầu ra theo kích thước thật của ảnh (không lưu trong bài);
+   nội dung trình soạn (chưa qua renderRichHtml) dùng lớp đã lưu: img-auto/img-full rộng hết khung. */
+.rich-content figure.img-full,
+.rich-content figure.img-auto,
+.rich-content figure.show-full {
   width: 100%;
 }
-.rich-content figure.img-full img {
+.rich-content figure.show-full img,
+.rich-content figure.img-full:not([class*="show-"]) img,
+.rich-content figure.img-auto:not([class*="show-"]) img {
   width: 100%;
 }
-.rich-content figure.img-center {
+.rich-content figure.img-center,
+.rich-content figure.show-center {
   max-width: 36rem;
 }
-.rich-content figure.img-small {
+.rich-content figure.img-small,
+.rich-content figure.show-small {
   max-width: 18rem;
 }
 .rich-content figure img {
   display: block;
   margin-inline: auto;
+  height: auto;
+}
+.rich-content figure.img img[role="button"],
+.rich-content .photo-rows img {
+  cursor: zoom-in;
+}
+/* Ảnh dọc ở kiểu cũ (rộng hết khung/giữa/nhỏ): không kéo dài cả màn hình, đặt giữa, không đổi lớp đã lưu. */
+.rich-content figure.is-upright:not(.show-side) img {
+  width: auto;
+  max-width: 100%;
+  max-height: 80svh;
+}
+/* Bên cạnh chữ: điện thoại – ảnh giữa, cao tối đa ~70svh; từ md – ảnh bên phải ~40% (≤ 360px), chữ chảy bên cạnh. */
+.rich-content figure.show-side img {
+  width: auto;
+  max-width: 100%;
+  max-height: 70svh;
+  object-fit: contain;
+}
+@media (min-width: 768px) {
+  .rich-content figure.show-side {
+    float: right;
+    width: min(40%, 22.5rem);
+    margin: 0.25rem 0 1rem 1.5rem;
+  }
+  .rich-content figure.show-side img {
+    width: 100%;
+    max-height: none;
+  }
+  /* Khối lớn sau ảnh cạnh chữ xuống dưới ảnh, không chen vào khe hẹp. */
+  .rich-content :is(h2, h3, h4, figure:not(.show-side), .table-scroll, table, aside, .embed-youtube, hr) {
+    clear: both;
+  }
+  .rich-content::after {
+    content: "";
+    display: block;
+    clear: both;
+  }
 }
 .rich-content figcaption {
   margin-top: 0.5rem;
@@ -435,24 +481,54 @@ body {
   font-style: italic;
   color: var(--muted);
 }
-.rich-content figure.gallery {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Bước 50 – hàng ảnh đều, không cắt (album trong bài và Thư viện ảnh dùng chung): mỗi ảnh nhận tỉ lệ thật `--ar`
+   (rộng/cao), giãn theo tỉ lệ đó nên mọi ảnh trong một hàng cao bằng nhau và hàng tràn đủ bề ngang; phần tử đệm cuối
+   (::after) ăn phần trống của hàng cuối để ảnh hàng cuối không bị phóng to. Không dùng JS đo bề ngang. */
+.photo-rows {
+  --row: 140px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
-@media (min-width: 640px) {
-  .rich-content figure.gallery {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (min-width: 768px) {
+  .photo-rows {
+    --row: 220px;
   }
 }
-.rich-content figure.gallery img {
+.photo-rows > * {
+  flex-grow: calc(var(--ar, 1.3333) * 100);
+  flex-basis: calc(var(--ar, 1.3333) * var(--row));
+  aspect-ratio: var(--ar, 1.3333);
+  min-width: 0;
+}
+.photo-rows::after {
+  content: "";
+  flex-grow: 1000000;
+}
+.photo-rows img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Trong trình soạn album vẫn là lưới ô vuông nhỏ (chỉ để sắp xếp; trang xem dùng hàng đều ở trên). */
+.rich-editor figure.gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.rich-editor figure.gallery img {
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
-  cursor: zoom-in;
 }
-.rich-content figure.gallery figcaption {
+.rich-editor figure.gallery figcaption {
   grid-column: 1 / -1;
+}
+.rich-content figure.gallery .photo-rows img {
+  margin: 0;
+  border-radius: 0.75rem;
+  background: var(--primary-soft);
 }
 .rich-content aside.callout {
   border-radius: 1rem;

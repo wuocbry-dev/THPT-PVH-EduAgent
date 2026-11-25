@@ -5,6 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import {
   POST_ALIGN_VALUES,
   POST_CALLOUT_TONES,
+  POST_IMAGE_DEFAULT_LAYOUT,
   POST_IMAGE_LAYOUTS,
   YOUTUBE_ID,
   type PostCalloutTone,
@@ -39,7 +40,8 @@ export const FigureImage = Node.create({
       src: { default: null },
       alt: { default: "" },
       caption: { default: "" },
-      layout: { default: "img-center" as PostImageLayout },
+      // Bước 50: ảnh mới mặc định "Tự động" (trang xem căn theo kích thước thật của ảnh).
+      layout: { default: POST_IMAGE_DEFAULT_LAYOUT as PostImageLayout },
     };
   },
 

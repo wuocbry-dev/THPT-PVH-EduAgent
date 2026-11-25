@@ -15,6 +15,7 @@ export { CoverImage } from "./cover-image";
 export { DataState, ErrorState } from "./data-state";
 export { DateInput, DateTimeInput, TimeInput } from "./date-input";
 export { Dialog } from "./dialog";
+export { ImageLightbox, type LightboxShot } from "./image-lightbox";
 export { EmptyState } from "./empty-state";
 export { Checkbox, errorClass, fieldClass, Input, Select, Textarea } from "./field";
 export { FileInput } from "./file-input";

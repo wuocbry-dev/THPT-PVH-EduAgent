@@ -280,7 +280,7 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
               className="w-[min(52rem,calc(100vw-2rem))]"
             >
               <div className="max-h-[70dvh] overflow-y-auto">
-                <PostArticle post={draft} />
+                <PostArticle post={draft} measure />
               </div>
             </Dialog>
           )}
