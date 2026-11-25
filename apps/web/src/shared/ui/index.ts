@@ -27,6 +27,7 @@ export { AppProviders } from "./providers";
 export { SafeMarkdown } from "./safe-markdown";
 export { Section } from "./section";
 export { Skeleton } from "./skeleton";
+export { Switch } from "./switch";
 export { Table } from "./table";
 export { Tabs, type TabItem } from "./tabs";
 export { ThemeToggle } from "./theme-toggle";

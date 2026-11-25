@@ -8,6 +8,8 @@ export class ApiError extends Error {
     message: string,
     // Mã máy đọc được do API trả (vd. PASSWORD_CHANGE_REQUIRED, bước 36); xử lý theo mã, không theo câu chữ.
     readonly code?: string,
+    // Lỗi kiểm tra dữ liệu theo từng ô (zod fieldErrors), để form chỉ đúng ô sai.
+    readonly fields?: Record<string, string[] | undefined>,
   ) {
     super(message);
   }
@@ -27,7 +29,8 @@ export async function parseResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null);
     const code = body && typeof body === "object" && typeof (body as { code?: unknown }).code === "string" ? (body as { code: string }).code : undefined;
-    throw new ApiError(res.status, errorMessage(body) ?? res.statusText, code);
+    const fields = body && typeof body === "object" ? (body as { fieldErrors?: Record<string, string[] | undefined> }).fieldErrors : undefined;
+    throw new ApiError(res.status, errorMessage(body) ?? res.statusText, code, fields);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
