@@ -18,13 +18,12 @@ async function heroImage(settings: PublicSettingsDto): Promise<string | null> {
 }
 
 // Banner trang chủ (bước 49): tràn màn hình (sát header, hết hai mép, không cuộn ngang nhờ .full-bleed) hoặc bằng bố cục;
-// chữ đè lên ảnh/video, lớp phủ navy đậm dần về phía chữ để chữ luôn đạt ≥ 4,5:1.
+// chữ đè lên ảnh/video, lớp phủ navy tuỳ chọn (mặc định không phủ, chữ có viền bóng).
 export async function HomeHero({ settings }: { settings: PublicSettingsDto }) {
   const config = heroConfigOf(settings);
   const style = heroStyle(config);
   const image = await heroImage(settings);
   const videoUrl = config.kind === "video" ? (settings["site.hero_video_url"] ?? null) : null;
-  const position = { objectPosition: style.objectPosition };
 
   return (
     <section
@@ -38,7 +37,7 @@ export async function HomeHero({ settings }: { settings: PublicSettingsDto }) {
           label={SCHOOL_NAME}
           loading="eager"
           fetchPriority="high"
-          style={position}
+          style={style.media}
           className="absolute inset-0 -z-10 size-full"
         />
       ) : (
@@ -46,13 +45,13 @@ export async function HomeHero({ settings }: { settings: PublicSettingsDto }) {
           <div className="paper-grid paper-grid-light absolute inset-0 [mask-image:none]" />
         </div>
       )}
-      {videoUrl && <HeroVideo src={mediaSrc(videoUrl)} postSlug={settings["site.hero_video_post"] ?? null} style={position} />}
+      {videoUrl && <HeroVideo src={mediaSrc(videoUrl)} postSlug={settings["site.hero_video_post"] ?? null} style={style.media} />}
       <div aria-hidden className={cn("pointer-events-none absolute inset-0 -z-10", style.overlayBase)} />
       <div aria-hidden className={cn("pointer-events-none absolute inset-0 -z-10", style.overlayGradient)} />
 
       <div className={cn("pt-16 pb-20 sm:pb-16", style.inner)}>
-        <div className="max-w-xl space-y-5">
-          <p className="inline-flex items-center rounded-full border border-white/40 bg-hero-to/40 px-3 py-1 text-sm">{config.badge}</p>
+        <div className="hero-text max-w-xl space-y-5">
+          <p className="inline-flex items-center rounded-full border border-white/40 bg-hero-to/75 px-3 py-1 text-sm">{config.badge}</p>
           <h1 className="text-4xl leading-tight font-bold tracking-tight text-balance sm:text-5xl">{SCHOOL_NAME}</h1>
           <p className="flex gap-2">
             <MapPin className="mt-1 size-4 shrink-0" aria-hidden />
@@ -62,13 +61,13 @@ export async function HomeHero({ settings }: { settings: PublicSettingsDto }) {
           <div className="flex flex-wrap gap-3 pt-1">
             <Link
               href="/tuyen-sinh"
-              className="inline-flex h-11 items-center rounded-xl bg-hero-foreground px-5 text-sm font-semibold text-hero-to transition-transform duration-150 hover:-translate-y-px active:translate-y-px focus-visible:ring-2 focus-visible:ring-hero-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-hero-to focus-visible:outline-none"
+              className="inline-flex h-11 items-center rounded-xl bg-hero-foreground px-5 text-sm font-semibold text-hero-to [text-shadow:none] transition-transform duration-150 hover:-translate-y-px active:translate-y-px focus-visible:ring-2 focus-visible:ring-hero-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-hero-to focus-visible:outline-none"
             >
               Thông tin tuyển sinh
             </Link>
             <Link
               href="/gioi-thieu"
-              className="inline-flex h-11 items-center rounded-xl border border-white/60 bg-hero-to/30 px-5 text-sm font-semibold transition-colors duration-150 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-hero-foreground focus-visible:outline-none"
+              className="inline-flex h-11 items-center rounded-xl border border-white/60 bg-hero-to/75 px-5 text-sm font-semibold transition-colors duration-150 hover:bg-hero-to focus-visible:ring-2 focus-visible:ring-hero-foreground focus-visible:outline-none"
             >
               Giới thiệu trường
             </Link>

@@ -268,11 +268,20 @@ body {
   animation: enter 450ms 120ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
-/* Bước 49 – khối trải hết bề ngang khung trang công khai (banner tràn màn hình). Khung bọc <main> công khai có
+/* Bước 49 – khối trải hết hai mép khung trang công khai (banner tràn màn hình). Khung bọc <main> công khai có
    container-type: inline-size nên 100cqi = bề ngang khung, KHÔNG tính thanh cuộn (khác 100vw), không cuộn ngang.
    Phần tử phải là con (hoặc con của con không có lề/đệm) của cột nội dung <main>. */
 .full-bleed {
   margin-inline: calc(50% - 50cqi);
+}
+
+/* Bước 49 – chữ đè trực tiếp lên ảnh/video banner khi không có lớp phủ: viền bóng màu hero-to (tối ở cả hai chế độ). */
+.hero-text {
+  text-shadow:
+    0 0 2px var(--hero-to),
+    0 1px 4px var(--hero-to),
+    0 0 14px var(--hero-to),
+    0 0 28px var(--hero-to);
 }
 
 /* Bước 49 – khối trang chủ hiện dần khi cuộn tới. Lớp .reveal-pending chỉ được JS gắn SAU khi trang chạy, cho khối còn
