@@ -21,24 +21,28 @@ export async function LatestPosts({ category, count, variant }: Props) {
   }
   if (result.items.length === 0) return <EmptyState>Chưa có bài viết nào.</EmptyState>;
 
+  // Bước 50: hai cột thẳng đáy – cột phải là lưới các hàng giãn đều (auto-rows-fr) cao bằng tin lớn bên trái.
   if (variant === "magazine") {
     const [lead, ...rest] = result.items;
     return (
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <NewsCard post={lead!} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <NewsCard post={lead!} lead />
         {rest.length > 0 && (
-          <ul className="space-y-3">
+          <ul className="grid auto-rows-fr gap-4">
             {rest.map((post) => (
-              <li key={post.id}>
+              <li key={post.id} className="min-h-0">
                 <Link
                   href={`/tin-tuc/${post.slug}`}
-                  className="group grid grid-cols-[7.5rem_1fr] gap-3 overflow-hidden rounded-2xl border border-border bg-surface p-2 shadow-(--shadow-card) transition-[border-color,box-shadow] duration-200 hover:border-primary-soft-border hover:shadow-(--shadow-raised) focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none sm:grid-cols-[9rem_1fr]"
+                  className="group grid h-full grid-cols-[7.5rem_1fr] items-center gap-3 overflow-hidden rounded-2xl border border-border bg-surface p-2 shadow-(--shadow-card) transition-[border-color,box-shadow] duration-200 hover:border-primary-soft-border hover:shadow-(--shadow-raised) focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none sm:grid-cols-[9rem_1fr]"
                 >
                   <span className="block overflow-hidden rounded-xl">
                     <CoverImage
                       src={post.thumbnailUrl ? mediaSrc(post.thumbnailUrl) : null}
                       label={post.categoryName ?? "Tin tức"}
                       compact
+                      width={post.thumbnailWidth}
+                      height={post.thumbnailHeight}
+                      frame={4 / 3}
                       className="aspect-[4/3] w-full transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transform-none"
                     />
                   </span>
@@ -46,7 +50,7 @@ export async function LatestPosts({ category, count, variant }: Props) {
                     <time dateTime={post.publishedAt} className="text-xs text-muted tabular-nums">
                       {formatDate(post.publishedAt)}
                     </time>
-                    <span className="line-clamp-3 font-semibold leading-snug text-navy">{post.title}</span>
+                    <span className="line-clamp-2 font-semibold leading-snug text-navy">{post.title}</span>
                   </span>
                 </Link>
               </li>

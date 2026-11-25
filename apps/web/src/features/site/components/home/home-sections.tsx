@@ -1,4 +1,4 @@
-import type { HomeSection as HomeSectionKey } from "@pvh/shared";
+import { MOSAIC_MAX, type HomeSection as HomeSectionKey } from "@pvh/shared";
 import {
   BookOpenText,
   CalendarDays,
@@ -19,7 +19,7 @@ import { PhotoGallery } from "@/features/gallery";
 import { getPublicPosts, LatestPosts } from "@/features/posts";
 import { formatDate, formatTime } from "@/shared/lib/format";
 import { mediaSrc } from "@/shared/lib/media-url";
-import { CoverImage, Skeleton } from "@/shared/ui";
+import { cn, CoverImage, Skeleton } from "@/shared/ui";
 import { getHomeEvents, getHomeGallery, getHomeLibrary, getHomeStats, getHomeVideos } from "../../api/home-data";
 import { CATEGORY_ANNOUNCEMENTS, CATEGORY_NEWS } from "../../lib/school-info";
 import { Reveal } from "./reveal";
@@ -28,28 +28,47 @@ import { VideoCards } from "./video-cards";
 const linkClass =
   "inline-flex h-10 items-center gap-1 rounded-xl px-2 text-sm font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none";
 
-// Tiêu đề khối + liên kết "Xem tất cả" (một đường kẻ dưới, theo hệ thiết kế).
+// Bước 50 – một thang khoảng cách cho mọi khối: giữa các khối `space-y-14` (home-page), tiêu đề → nội dung `space-y-5`,
+// giữa các thẻ `gap-4`. Thẻ cùng hàng cao bằng nhau (`h-full`), mép trái/phải thẳng với container.
+const CARD_GAP = "gap-4";
+const BLOCK_SPACE = "space-y-5";
+
+// Tiêu đề khối + liên kết "Xem tất cả" (một đường kẻ dưới, theo hệ thiết kế). Dùng chung cho mọi khối có tiêu đề.
+function BlockHeading({ title, href, linkLabel, description }: { title: string; href?: string; linkLabel?: string; description?: string }) {
+  return (
+    <div className="flex items-end justify-between gap-4 border-b border-border pb-3">
+      <div className="space-y-1">
+        <h2 className="text-2xl font-bold tracking-tight text-navy">{title}</h2>
+        {description && <p className="text-sm text-muted">{description}</p>}
+      </div>
+      {href && linkLabel && (
+        <Link href={href} className={linkClass}>
+          {linkLabel}
+          <ChevronRight className="size-4" aria-hidden />
+        </Link>
+      )}
+    </div>
+  );
+}
+
 function Block({ title, href, linkLabel, description, children }: { title: string; href?: string; linkLabel?: string; description?: string; children: ReactNode }) {
   return (
     <Reveal>
-      <section className="space-y-5">
-        <div className="flex items-end justify-between gap-4 border-b border-border pb-3">
-          <div className="space-y-1">
-            <h2 className="text-2xl font-bold tracking-tight text-navy">{title}</h2>
-            {description && <p className="text-sm text-muted">{description}</p>}
-          </div>
-          {href && linkLabel && (
-            <Link href={href} className={linkClass}>
-              {linkLabel}
-              <ChevronRight className="size-4" aria-hidden />
-            </Link>
-          )}
-        </div>
+      <section className={BLOCK_SPACE}>
+        <BlockHeading title={title} href={href} linkLabel={linkLabel} description={description} />
         {children}
       </section>
     </Reveal>
   );
 }
+
+// Số cột theo số ô đang hiện (ô bằng 0 bị ẩn): không để cột trống ở cuối hàng. Viết nguyên văn để Tailwind quét được.
+const STATS_COLUMNS: Record<number, string> = {
+  1: "grid-cols-1",
+  2: "grid-cols-2",
+  3: "grid-cols-1 sm:grid-cols-3",
+  4: "grid-cols-2 lg:grid-cols-4",
+};
 
 // ───────────── Số liệu ─────────────
 async function StatsBlock() {
@@ -65,7 +84,7 @@ async function StatsBlock() {
   return (
     <Reveal>
       <section aria-label="Số liệu của trường">
-        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <ul className={cn("grid", CARD_GAP, STATS_COLUMNS[items.length])}>
           {items.map(({ value, label, Icon }) => (
             <li key={label} className="flex items-center gap-4 rounded-2xl border border-border bg-surface p-4 shadow-(--shadow-card)">
               <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
@@ -121,7 +140,7 @@ async function NewBooks() {
   return (
     <div className="space-y-3">
       <h3 className="font-semibold text-navy">Sách mới trong thư viện</h3>
-      <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+      <ul className={cn("grid grid-cols-3 sm:grid-cols-6", CARD_GAP)}>
         {books.map((b) => (
           <li key={b.id}>
             <Link href={`/thu-vien/tai-lieu/${b.slug}`} className="group block space-y-1.5 rounded-xl focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none">
@@ -146,9 +165,9 @@ async function NewBooks() {
 function LearningBlock() {
   return (
     <Block title="Góc học tập trực tuyến" description="Học liệu của trường, mở được trên điện thoại và máy tính.">
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <ul className={cn("grid sm:grid-cols-2 lg:grid-cols-4", CARD_GAP)}>
         {LEARNING.map(({ href, title, text, note, Icon }) => (
-          <li key={title}>
+          <li key={title} className="h-full">
             <Link
               href={href}
               className="group flex h-full flex-col gap-3 rounded-2xl border border-border bg-surface p-5 shadow-(--shadow-card) transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-primary-soft-border hover:shadow-(--shadow-raised) focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none motion-reduce:transform-none"
@@ -171,9 +190,10 @@ function LearningBlock() {
 }
 
 // ───────────── Khoảnh khắc ở trường ─────────────
+// Bước 50: tối đa MOSAIC_MAX ảnh theo khuôn `mosaicTemplate` (lấp kín, không ô trống); thêm nữa thì "Xem thư viện ảnh".
 const MOMENTS_MIN = 3;
 async function MomentsBlock() {
-  const items = (await getHomeGallery())?.filter((i) => i.kind === "IMAGE").slice(0, 9) ?? [];
+  const items = (await getHomeGallery())?.filter((i) => i.kind === "IMAGE").slice(0, MOSAIC_MAX) ?? [];
   if (items.length < MOMENTS_MIN) return null;
   return (
     <Block title="Khoảnh khắc ở trường" href="/thu-vien/anh" linkLabel="Xem thư viện ảnh">
@@ -206,27 +226,15 @@ async function NoticesBlock() {
     <Reveal>
       <div className={hasNotices && upcoming.length > 0 ? "grid gap-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" : ""}>
         {hasNotices && (
-          <section className="space-y-5">
-            <div className="flex items-end justify-between gap-4 border-b border-border pb-3">
-              <h2 className="text-2xl font-bold tracking-tight text-navy">Thông báo mới</h2>
-              <Link href="/thong-bao" className={linkClass}>
-                Xem tất cả
-                <ChevronRight className="size-4" aria-hidden />
-              </Link>
-            </div>
+          <section className={BLOCK_SPACE}>
+            <BlockHeading title="Thông báo mới" href="/thong-bao" linkLabel="Xem tất cả" />
             <LatestPosts category={CATEGORY_ANNOUNCEMENTS} count={5} variant="list" />
           </section>
         )}
         {upcoming.length > 0 && (
-          <section className="space-y-5">
-            <div className="flex items-end justify-between gap-4 border-b border-border pb-3">
-              <h2 className="text-2xl font-bold tracking-tight text-navy">Sự kiện sắp tới</h2>
-              <Link href="/lich-su-kien" className={linkClass}>
-                Xem lịch
-                <ChevronRight className="size-4" aria-hidden />
-              </Link>
-            </div>
-            <ul className="space-y-3">
+          <section className={BLOCK_SPACE}>
+            <BlockHeading title="Sự kiện sắp tới" href="/lich-su-kien" linkLabel="Xem lịch" />
+            <ul className="space-y-4">
               {upcoming.map((e) => {
                 const [day, month] = formatDate(e.startAt).split("/");
                 return (
