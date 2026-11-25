@@ -1,15 +1,15 @@
 "use client";
 
-import { RETENTION_NOTE, type AuthMeDto, type GalleryItemDto, type SettingDto, type SettingKey, type UpdateSettingsRequest } from "@pvh/shared";
+import { heroConfigOf, RETENTION_NOTE, type AuthMeDto, type SettingDto, type SettingKey, type UpdateSettingsRequest } from "@pvh/shared";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/shared/lib/api-client";
 import { formatDateTime } from "@/shared/lib/format";
 import { Alert, Button, DataState, FormActions, Input, Section, Select, useToast } from "@/shared/ui";
 import { mediaSrc } from "@/shared/lib/media-url";
-import { getPublishedMedia, getSettings, updateSettings } from "../api/settings-api";
+import { getHeroMedia, getSettings, updateSettings, type HeroMediaItem } from "../api/settings-api";
 import { AI_BUDGET_KEYS, AiBudgetOverview } from "./ai-budget-overview";
-import { HeroFocusPicker } from "./hero-focus-picker";
-import { HeroMediaPicker } from "./hero-media-picker";
+import { HeroCropEditor } from "./hero-crop-editor";
+import { HeroMediaField } from "./hero-media-field";
 import { HeroPreview } from "./hero-preview";
 import { HomeSectionsChecklist } from "./home-sections-checklist";
 
@@ -52,9 +52,9 @@ export function SettingsForm() {
   const [version, setVersion] = useState(0);
   // Giá trị đang gõ (chưa lưu) của các ô liên quan chi phí AI, để khung "Tổng quan ngân sách AI" tính lại ngay.
   const [budgetDraft, setBudgetDraft] = useState<Record<string, string>>({});
-  // Bước 49: giá trị đang gõ/chọn của banner trang chủ (khung xem trước) và media của các bài đã đăng (ô chọn ảnh/video).
+  // Bước 49: giá trị đang gõ/chọn của banner trang chủ (khung xem trước) và ảnh/video chọn được làm banner.
   const [heroDraft, setHeroDraft] = useState<Record<string, string>>({});
-  const [media, setMedia] = useState<GalleryItemDto[] | null>(null);
+  const [media, setMedia] = useState<HeroMediaItem[] | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
   // Chỉ đặt state trong callback bất đồng bộ (gọi được từ effect); Thử lại thì xoá lỗi cũ trước.
@@ -73,7 +73,7 @@ export function SettingsForm() {
     fetchAll();
   };
   function fetchMedia() {
-    getPublishedMedia()
+    getHeroMedia()
       .then(setMedia)
       .catch((err) => setMediaError(errorText(err)));
   }
@@ -85,6 +85,8 @@ export function SettingsForm() {
       setMediaError(null);
       fetchMedia();
     },
+    onUploaded: (item: HeroMediaItem) => setMedia((list) => [item, ...(list ?? [])]),
+    onDeleted: (id: string) => setMedia((list) => list?.filter((m) => m.mediaId !== id) ?? null),
   };
   const setHero = (key: string) => (value: string) => setHeroDraft((d) => ({ ...d, [key]: value }));
 
@@ -96,6 +98,8 @@ export function SettingsForm() {
     for (const s of settings) {
       if (s.input === "json") continue; // khung tiết chỉnh ở trang Thời khoá biểu
       const value = String(form.get(s.key) ?? "").trim();
+      // Khoá chưa cấu hình mà ô vẫn là giá trị mặc định thì không gửi (không lưu cứng mặc định khi quản trị sửa ô khác).
+      if (s.value === null && value === s.defaultValue) continue;
       if (value !== (s.value ?? "")) changes[s.key as SettingKey] = value;
     }
     setError(null);
@@ -109,6 +113,7 @@ export function SettingsForm() {
       setVersion((v) => v + 1);
       setBudgetDraft({});
       setHeroDraft({});
+      fetchMedia(); // nhãn "đang dùng" của tệp tải lên đổi theo cấu hình vừa lưu
       toast.success("Đã lưu cấu hình.");
     } catch (err) {
       setError(errorText(err));
@@ -133,8 +138,10 @@ export function SettingsForm() {
   for (const s of settings ?? []) {
     if (isHeroKey(s.key)) heroValues[s.key] = heroDraft[s.key] ?? s.value ?? s.defaultValue;
   }
+  const heroConfig = heroConfigOf(heroValues);
   const heroImage = media?.find((m) => m.kind === "IMAGE" && m.mediaId === heroValues["site.hero_media_id"]) ?? null;
   const heroVideo = media?.find((m) => m.kind === "VIDEO" && m.mediaId === heroValues["site.hero_video_id"]) ?? null;
+  const heroVideoUrl = heroValues["site.hero_kind"] === "video" && heroVideo ? mediaSrc(heroVideo.url) : null;
   function trackDrafts(e: FormEvent<HTMLFormElement>) {
     const target = e.target as HTMLInputElement | HTMLSelectElement;
     if (!target.name) return;
@@ -152,29 +159,40 @@ export function SettingsForm() {
               {g.items.map((s) => {
                 const id = `cau-hinh-${s.key.replaceAll(".", "-")}`;
                 const hintId = `${id}-goi-y`;
+                // Ba khoá loại/ảnh/video banner là một ô chung (HeroMediaField), đặt ở vị trí của site.hero_kind.
+                // Độ phóng (site.hero_zoom) nằm trong ô căn chỉnh (site.hero_focus).
+                if (s.input === "media" || s.input === "video" || s.key === "site.hero_zoom") return null;
+                if (s.key === "site.hero_kind") {
+                  const saved = (key: string) => settings?.find((x) => x.key === key)?.value ?? "";
+                  return (
+                    <HeroMediaField
+                      key={s.key}
+                      initial={{
+                        kind: s.value === "video" ? "video" : "image",
+                        imageId: saved("site.hero_media_id"),
+                        videoId: saved("site.hero_video_id"),
+                      }}
+                      disabled={!canEdit}
+                      media={mediaState}
+                      onChange={(key, value) => setHero(key)(value)}
+                    />
+                  );
+                }
                 return (
                   <div key={s.key} className="space-y-1.5">
-                    <label htmlFor={["media", "video", "focus", "checklist"].includes(s.input) ? undefined : id} className="block text-sm font-medium">
+                    <label htmlFor={["focus", "checklist"].includes(s.input) ? undefined : id} className="block text-sm font-medium">
                       {s.label}
                     </label>
-                    {s.input === "media" || s.input === "video" ? (
-                      <HeroMediaPicker
-                        kind={s.input === "video" ? "VIDEO" : "IMAGE"}
-                        name={s.key}
-                        value={s.value ?? ""}
-                        disabled={!canEdit}
-                        describedBy={hintId}
-                        media={mediaState}
-                        onChange={setHero(s.key)}
-                      />
-                    ) : s.input === "focus" ? (
-                      <HeroFocusPicker
-                        name={s.key}
-                        value={s.value ?? s.defaultValue}
+                    {s.input === "focus" ? (
+                      <HeroCropEditor
+                        initial={{ focus: s.value ?? s.defaultValue, zoom: settings?.find((x) => x.key === "site.hero_zoom")?.value ?? "100" }}
+                        layout={heroConfig.layout}
+                        height={heroConfig.height}
                         imageUrl={heroImage ? mediaSrc(heroImage.url) : null}
+                        videoUrl={heroVideoUrl}
                         disabled={!canEdit}
                         describedBy={hintId}
-                        onChange={setHero(s.key)}
+                        onChange={(key, value) => setHero(key)(value)}
                       />
                     ) : s.input === "checklist" ? (
                       <HomeSectionsChecklist name={s.key} value={s.value ?? ""} disabled={!canEdit} describedBy={hintId} onChange={setHero(s.key)} />
@@ -223,7 +241,7 @@ export function SettingsForm() {
                   values={heroValues}
                   imageUrl={heroImage ? mediaSrc(heroImage.url) : null}
                   schoolName={heroValues["school.name"] || "Trường THPT Phan Văn Hớn"}
-                  hasVideo={!!heroVideo}
+                  videoUrl={heroVideoUrl}
                 />
               )}
             </div>
