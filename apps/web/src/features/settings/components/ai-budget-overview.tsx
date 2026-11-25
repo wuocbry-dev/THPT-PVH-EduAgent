@@ -24,14 +24,6 @@ const GROUP_KEYS: Record<AgentUserGroup, { cap: string; switch?: string }> = {
   library: { cap: "agent.library_scout_daily_cost_usd", switch: "library.scout_enabled" },
 };
 
-// Khoá form cần theo dõi để tính lại ngay khi gõ.
-export const AI_BUDGET_KEYS = [
-  ...Object.values(GROUP_KEYS).flatMap((k) => [k.cap, ...(k.switch ? [k.switch] : [])]),
-  "agent.proactive_daily_cost_usd",
-  "agent.monthly_budget_usd",
-  "library.scout_auto_schedule",
-];
-
 const SUGGESTED: [string, string][] = [
   ["agent.daily_cost_usd", "0,60"],
   ["agent.proactive_daily_cost_usd", "0,15 (nằm trong 0,60)"],
@@ -52,6 +44,19 @@ const usd = (value: string | undefined): number | null => {
   const n = Number((value ?? "").trim().replace(",", "."));
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+
+// Tổng trần × 30 ngày theo giá trị đang gõ (bỏ nhóm đang tắt), cho dòng tóm tắt và cảnh báo luôn hiện ở mục Trợ lý AI.
+export function aiBudgetSummary(values: Record<string, string>): { monthText: string; budgetText: string; over: boolean } {
+  const allOff = values["agent.enabled"] === "false";
+  const daily = allOff
+    ? 0
+    : AGENT_USER_GROUPS.reduce((sum, group) => {
+        const keys = GROUP_KEYS[group];
+        return keys.switch && values[keys.switch] === "false" ? sum : sum + (usd(values[keys.cap]) ?? 0);
+      }, 0);
+  const budget = usd(values["agent.monthly_budget_usd"]);
+  return { monthText: formatUsd(daily * 30), budgetText: formatUsd(budget ?? 0), over: budget !== null && daily * 30 > budget };
+}
 
 export function AiBudgetOverview({ values }: { values: Record<string, string> }) {
   const stats = useData(loadStats, undefined);
@@ -74,14 +79,11 @@ export function AiBudgetOverview({ values }: { values: Record<string, string> })
   const scheduleNote = SCHEDULE_NOTE[values["library.scout_auto_schedule"] ?? ""];
 
   return (
-    <div className="space-y-3 rounded-2xl border border-border bg-surface-muted p-4">
-      <div>
-        <h3 className="font-semibold text-navy">Tổng quan ngân sách AI</h3>
-        <p className="text-sm text-muted">
-          Sửa các ô trần chi phí ở trên thì bảng tính lại ngay (bấm &quot;Lưu cấu hình&quot; để áp dụng). Chi phí là ước tính theo giá Anthropic; nếu
-          dùng gateway, so với số tiền gateway báo đã trừ.
-        </p>
-      </div>
+    <div className="space-y-3 py-2">
+      <p className="text-sm text-muted">
+        Sửa các ô trần chi phí ở trên thì bảng tính lại ngay (bấm &quot;Lưu cấu hình&quot; để áp dụng). Chi phí là ước tính theo giá Anthropic; nếu
+        dùng gateway, so với số tiền gateway báo đã trừ.
+      </p>
       <Table dense label="Trần chi phí mỗi ngày và chi phí 7 ngày gần nhất theo nhóm">
         <thead>
           <tr>

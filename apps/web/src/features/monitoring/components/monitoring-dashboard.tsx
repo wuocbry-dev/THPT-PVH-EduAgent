@@ -110,7 +110,7 @@ function Overview({
         <span className="text-muted">Tự làm mới mỗi 30 giây</span>
         <span className="text-muted">
           Cảnh báo Telegram: <strong>{data.alertsEnabled ? "đang bật" : "đang tắt"}</strong> (
-          <Link className="underline" href={`${base}/cau-hinh`}>
+          <Link className="underline" href={`${base}/cau-hinh?muc=thong-bao`}>
             cấu hình
           </Link>
           )

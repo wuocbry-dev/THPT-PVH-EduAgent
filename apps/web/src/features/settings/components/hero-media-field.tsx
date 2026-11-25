@@ -12,7 +12,7 @@ const KINDS = [
 ] as const;
 
 // Banner trang chủ là ảnh HOẶC video (bước 49): chọn loại nào thì chỉ hiện khung của loại đó; chưa có gì thì mở luôn hộp chọn.
-// Giữ ba khoá site.hero_kind, site.hero_media_id, site.hero_video_id; mã của loại đang ẩn vẫn được gửi nên đổi qua lại không mất.
+// Giữ ba khoá site.hero_kind, site.hero_media_id, site.hero_video_id; mã của loại đang ẩn vẫn giữ nên đổi qua lại không mất.
 export function HeroMediaField({
   initial,
   disabled,
@@ -33,6 +33,7 @@ export function HeroMediaField({
 
   function chooseKind(next: HeroKind) {
     setKind(next);
+    onChange("site.hero_kind", next);
     if (next === "image" ? !imageId : !videoId) setOpen(next === "image" ? "IMAGE" : "VIDEO");
   }
   function chooseImage(id: string) {
@@ -60,9 +61,7 @@ export function HeroMediaField({
 
   return (
     <fieldset className="space-y-4">
-      <legend className="mb-2 text-sm font-medium">Banner trang chủ</legend>
-      <input type="hidden" name="site.hero_media_id" value={imageId} />
-      <input type="hidden" name="site.hero_video_id" value={videoId} />
+      <legend className="sr-only">Ảnh hoặc video banner</legend>
       <div className="inline-flex rounded-xl border border-field-border bg-surface p-1">
         {KINDS.map(({ value, label, Icon }) => (
           <label
@@ -74,7 +73,7 @@ export function HeroMediaField({
           >
             <input
               type="radio"
-              name="site.hero_kind"
+              name="hero-kind"
               value={value}
               checked={kind === value}
               onChange={() => chooseKind(value)}

@@ -20,13 +20,10 @@ export function HeroPreview({
 }) {
   const config = heroConfigOf(values);
   return (
-    <div className="space-y-3 rounded-2xl border border-border bg-surface-muted p-4">
-      <div className="space-y-1">
-        <h3 className="font-semibold text-navy">Xem trước banner</h3>
-        <p className="text-sm text-muted">
-          Theo giá trị đang chọn, chưa lưu. Chưa chọn ảnh thì trang chủ dùng ảnh đại diện của tin mới nhất (ở đây hiện khối navy).
-        </p>
-      </div>
+    <div className="space-y-3 py-2">
+      <p className="text-sm text-muted">
+        Theo giá trị đang chọn, chưa lưu. Chưa chọn ảnh thì trang chủ dùng ảnh đại diện của tin mới nhất (ở đây hiện khối navy).
+      </p>
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <Frame label="Máy tính" mode="desktop" className="aspect-[16/10] w-full max-w-xl" {...{ config, imageUrl, schoolName, videoUrl }} />
         <Frame label="Điện thoại" mode="mobile" className="aspect-[9/17] w-44 shrink-0" {...{ config, imageUrl, schoolName, videoUrl }} />

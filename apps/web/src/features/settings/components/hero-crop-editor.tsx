@@ -34,7 +34,6 @@ export function HeroCropEditor({
   imageUrl,
   videoUrl,
   disabled,
-  describedBy,
   onChange,
 }: {
   initial: { focus: string; zoom: string };
@@ -44,7 +43,6 @@ export function HeroCropEditor({
   // Banner là video: căn theo khung hình đầu của video.
   videoUrl: string | null;
   disabled: boolean;
-  describedBy?: string;
   onChange: (key: string, value: string) => void;
 }) {
   const [focus, setFocus] = useState<HeroFocus>(parseHeroFocus(initial.focus));
@@ -101,12 +99,15 @@ export function HeroCropEditor({
     apply({ x: clamp(focus.x + d[0]), y: clamp(focus.y + d[1]) }, zoom);
   }
 
+  if (!hasMedia) {
+    return (
+      <p className="text-sm text-muted">Chọn hoặc tải ảnh/video ở trên để căn chỉnh. Chưa chọn thì trang chủ dùng ảnh tin mới nhất, tự động cắt.</p>
+    );
+  }
+
   const style = heroMediaStyle({ focus, zoom });
   return (
-    <div className="space-y-3" aria-describedby={describedBy}>
-      <input type="hidden" name="site.hero_focus" value={formatHeroFocus(focus)} />
-      <input type="hidden" name="site.hero_zoom" value={zoom} />
-
+    <div className="space-y-3">
       <div role="radiogroup" aria-label="Cách cắt ảnh" className="inline-flex rounded-xl border border-field-border bg-surface p-1">
         {[
           { value: false, label: "Tự động cắt" },
@@ -119,7 +120,6 @@ export function HeroCropEditor({
               manual === o.value ? "bg-primary text-primary-foreground" : "text-muted hover:text-foreground",
             )}
           >
-            {/* Không gửi lên máy chủ: giá trị lưu là hai ô ẩn ở trên. */}
             <input type="radio" name="hero-crop-mode" checked={manual === o.value} onChange={() => chooseMode(o.value)} disabled={disabled} className="sr-only" />
             {o.label}
           </label>
@@ -144,13 +144,9 @@ export function HeroCropEditor({
       >
         {videoUrl ? (
           <video src={videoUrl} preload="metadata" muted playsInline aria-hidden style={style} className="pointer-events-none absolute inset-0 size-full object-cover" />
-        ) : imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageUrl} alt="" draggable={false} style={style} className="pointer-events-none absolute inset-0 size-full object-cover" />
         ) : (
-          <p className="absolute inset-0 grid place-items-center px-4 text-center text-sm text-muted">
-            Chọn hoặc tải ảnh/video ở trên để căn chỉnh. Chưa chọn thì trang chủ dùng ảnh tin mới nhất, tự động cắt.
-          </p>
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl ?? undefined} alt="" draggable={false} style={style} className="pointer-events-none absolute inset-0 size-full object-cover" />
         )}
         {active && (
           <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-full bg-hero-to/80 px-3 py-1 text-xs text-hero-foreground">
@@ -160,7 +156,7 @@ export function HeroCropEditor({
         )}
       </div>
 
-      {manual && hasMedia && (
+      {manual && (
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex min-w-60 flex-1 items-center gap-3 text-sm">
             <span className="shrink-0">Phóng to</span>

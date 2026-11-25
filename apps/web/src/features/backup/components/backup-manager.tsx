@@ -108,7 +108,7 @@ export function BackupManager() {
                   <dt className="text-muted">Lịch tự động</dt>
                   <dd className="mt-1 font-medium">
                     {d.enabled ? `Mỗi đêm lúc ${d.time}` : "Đang tắt"}{" "}
-                    <Link href={`${base}/cau-hinh`} className="text-primary underline-offset-2 hover:underline">
+                    <Link href={`${base}/cau-hinh?muc=he-thong`} className="text-primary underline-offset-2 hover:underline">
                       (đổi giờ)
                     </Link>
                   </dd>
