@@ -16,7 +16,15 @@ export function RelatedPosts({ posts }: { posts: PublicPostSummaryDto[] }) {
         {posts.map((p) => (
           <li key={p.id}>
             <Link href={`/tin-tuc/${p.slug}`} className="flex items-center gap-3 p-3 transition-colors duration-150 hover:bg-surface-muted focus-visible:bg-surface-muted focus-visible:outline-none">
-              <CoverImage src={p.thumbnailUrl ? mediaSrc(p.thumbnailUrl) : null} label={p.categoryName} compact className="aspect-video w-24 shrink-0 rounded-xl" />
+              <CoverImage
+                src={p.thumbnailUrl ? mediaSrc(p.thumbnailUrl) : null}
+                label={p.categoryName}
+                compact
+                width={p.thumbnailWidth}
+                height={p.thumbnailHeight}
+                frame={16 / 9}
+                className="aspect-video w-24 shrink-0 rounded-xl"
+              />
               <span className="min-w-0">
                 <span className="line-clamp-2 font-medium leading-snug text-foreground">{p.title}</span>
                 <time dateTime={p.publishedAt} className="mt-0.5 block text-xs text-muted">
