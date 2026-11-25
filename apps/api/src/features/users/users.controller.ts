@@ -16,12 +16,14 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import {
   bulkUserActionSchema,
+  completeProfileSchema,
   createUserSchema,
   listUsersQuerySchema,
   resetUserPasswordSchema,
   setUserStatusSchema,
   updateUserSchema,
   type BulkUserActionBody,
+  type CompleteProfileInput,
   type CreateUserInput,
   type ListUsersQuery,
   type ResetUserPasswordInput,
@@ -63,6 +65,18 @@ export class UsersController {
     @Req() req: Request,
   ) {
     return this.users.update(user, id, body, req.ip);
+  }
+
+  // Bước 48: bổ sung hồ sơ giáo viên/học sinh cho tài khoản thiếu hồ sơ.
+  @Post(':id/profile')
+  @HttpCode(200)
+  completeProfile(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(completeProfileSchema)) body: CompleteProfileInput,
+    @Req() req: Request,
+  ) {
+    return this.users.completeProfile(user, id, body, req.ip);
   }
 
   @Patch(':id/status')

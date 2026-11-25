@@ -84,6 +84,15 @@ export class ActivationService {
     return (await this.issueMany(tx, [userId], createdBy))[0]!;
   }
 
+  // Thu hồi mọi mã chưa dùng của tài khoản (bước 48: quản trị đặt lại mật khẩu → phiếu cũ còn hạn hết hiệu lực).
+  async revokeUnused(tx: Prisma.TransactionClient, userId: bigint): Promise<number> {
+    const { count } = await tx.activationCode.updateMany({
+      where: { userId, usedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return count;
+  }
+
   // Đổi mã lấy mật khẩu mới trong một transaction. Mã đúng, chưa dùng, chưa thu hồi, chưa hết hạn → true.
   // Cập nhật có điều kiện (used_at IS NULL) nên hai request song song chỉ một request thành công.
   async redeem(userId: string, rawCode: string, passwordHash: string): Promise<boolean> {
