@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { POST_BLOCK_KEYS, POST_BLOCKS, type MediaKind } from '@pvh/shared';
+import { POST_BLOCK_KEYS, POST_BLOCKS, POST_IMAGE_DEFAULT_LAYOUT, POST_IMAGE_LAYOUT_NAMES, POST_IMAGE_LAYOUTS, type MediaKind } from '@pvh/shared';
 import { ALLOWED_TAGS, sanitizeContent } from '../../common/utils/sanitize-content.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { buildSystemPrompt } from '../agent/prompts/system-prompt.js';
@@ -61,6 +61,25 @@ describe('POST_BLOCKS – một nguồn cho bộ lọc, trình soạn web và AI
     const source = readFileSync(file, 'utf8');
     const body = source.slice(source.indexOf('export const EDITOR_BLOCKS'), source.indexOf('satisfies Record<PostBlockKey'));
     for (const key of POST_BLOCK_KEYS) expect(body).toMatch(new RegExp(`\\n  ${key}: `));
+  });
+
+  // Bước 50: kiểu ảnh mới (img-auto mặc định, img-side) có ở đủ 3 nơi.
+  it('mọi kiểu ảnh (có img-auto, img-side) qua được bộ lọc, có trong prompt và trình soạn', () => {
+    expect(POST_IMAGE_LAYOUTS).toEqual(expect.arrayContaining(['img-auto', 'img-side']));
+    expect(POST_IMAGE_DEFAULT_LAYOUT).toBe('img-auto');
+    const user = { id: '1', fullName: 'Cô Lan', roles: ['TEACHER'], permissions: ['post:create'] } as unknown as AuthUser;
+    const prompt = buildSystemPrompt({ user, channel: 'telegram' });
+    for (const layout of POST_IMAGE_LAYOUTS) {
+      expect(save(`<figure class="img ${layout}"><img data-media-id="1" alt="Ảnh"></figure>`)).toContain(`class="img ${layout}"`);
+      expect(prompt).toContain(layout);
+      expect(POST_IMAGE_LAYOUT_NAMES[layout]).toBeTruthy();
+    }
+    expect(prompt).toContain('<figure class="img img-auto">');
+    const source = readFileSync(resolve(import.meta.dirname, '../../../../web/src/features/posts/components/editor/extensions.ts'), 'utf8');
+    expect(source).toContain('POST_IMAGE_LAYOUTS');
+    expect(source).toContain('default: POST_IMAGE_DEFAULT_LAYOUT');
+    const dialog = readFileSync(resolve(import.meta.dirname, '../../../../web/src/features/posts/components/editor/block-dialogs.tsx'), 'utf8');
+    expect(dialog).toContain('POST_IMAGE_LAYOUTS.map');
   });
 
   it('trình soạn web có node đọc/xuất đúng khối ảnh, album, video, hộp nổi bật, YouTube', () => {

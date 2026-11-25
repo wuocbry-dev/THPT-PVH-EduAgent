@@ -1,5 +1,5 @@
 import type { MediaKind } from '@pvh/shared';
-import { collectMediaRefs, mediaIdsInContent, normalizePostHtml, PostContentError, type ResolvedMedia } from './post-content.js';
+import { collectMediaRefs, mediaIdsInContent, normalizePostHtml, PostContentError, withImageSizes, type ResolvedMedia } from './post-content.js';
 
 const CDN = 'https://cdn.pvh.edu.vn';
 const KEY = '0b9c1d5e-1111-4222-8333-444455556666';
@@ -67,5 +67,36 @@ describe('normalizePostHtml – server dựng URL từ id, chuẩn hoá khối',
     expect(normalize('<div class="embed-youtube" data-youtube-id="dQw4w9WgXcQ" onclick="x"><iframe src="https://evil"></iframe>chữ</div>')).toBe(
       '<div class="embed-youtube" data-youtube-id="dQw4w9WgXcQ"></div>',
     );
+  });
+});
+
+// Bước 50 – kích thước ảnh không lưu trong nội dung; chèn lúc đọc từ bảng media.
+describe('kích thước ảnh', () => {
+  it('lưu bài: bỏ width/height do client gửi (video giữ nguyên)', () => {
+    const out = normalize('<figure class="img img-auto"><img data-media-id="1" width="9999" height="1" alt="A"></figure><figure class="video"><video data-media-id="3" width="640"></video></figure>');
+    expect(out).not.toMatch(/<img[^>]*(width|height)=/);
+    expect(out).toContain('width="640"');
+  });
+
+  const sizes = {
+    byId: new Map([['1', { width: 600, height: 900 }]]),
+    byKey: new Map([[`${KEY}.png`, { width: 1600, height: 900 }]]),
+  };
+
+  it('withImageSizes: theo data-media-id, theo src cũ, không đụng ảnh không tra được', () => {
+    const html =
+      `<figure class="img img-auto"><img data-media-id="1" src="${CDN}/a.png" alt="A"></figure>` +
+      `<img src="${CDN}/${KEY}.png" alt="B">` +
+      `<img data-media-id="7" src="${CDN}/c.png" alt="C"><img src="https://evil.example/x.png" alt="D">`;
+    const out = withImageSizes(html, sizes, keyFromUrl);
+    expect(out).toContain('data-media-id="1" src="https://cdn.pvh.edu.vn/a.png" alt="A" width="600" height="900"');
+    expect(out).toContain(`src="${CDN}/${KEY}.png" alt="B" width="1600" height="900"`);
+    expect(out).toContain('<img data-media-id="7" src="https://cdn.pvh.edu.vn/c.png" alt="C">');
+    expect(out).toContain('<img src="https://evil.example/x.png" alt="D">');
+  });
+
+  it('withImageSizes: không có ảnh tra được thì trả nguyên văn (không dựng lại HTML)', () => {
+    const html = '<p>Chữ &amp; số</p><img data-media-id="7" alt="x">';
+    expect(withImageSizes(html, sizes, keyFromUrl)).toBe(html);
   });
 });

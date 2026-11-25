@@ -347,10 +347,14 @@ describe('Ảnh và video: tải lên, kiểm tra, xoá (F13, e2e)', () => {
       const created = (
         await teacher.post('/posts').send({ title: `${TAG} nội dung`, content }).expect(201)
       ).body as { id: string };
-      const saved = (await teacher.get(`/posts/manage/${created.id}`).expect(200)).body.content as string;
+      // Nội dung lưu trong CSDL (bước 50: không chứa width/height; trang xem nhận kích thước lúc đọc).
+      const saved = (await prisma.post.findUniqueOrThrow({ where: { id: BigInt(created.id) } })).content;
       // Bước 30: server dựng lại URL tuyệt đối từ bản ghi media và gắn data-media-id (không giữ src do client gửi).
       const apiBase = `http://localhost:${process.env.API_PORT ?? 4000}/api`;
       expect(saved).toContain(`<img src="${apiBase}${img.url}" alt="a" data-media-id="${img.id}" loading="lazy" decoding="async" />`);
+      // Xem trong cổng: cùng ảnh, thêm kích thước thật của ảnh PNG 1×1 từ bảng media.
+      const viewed = (await teacher.get(`/posts/manage/${created.id}`).expect(200)).body.content as string;
+      expect(viewed).toContain(`data-media-id="${img.id}" loading="lazy" decoding="async" width="1" height="1">`);
       expect(saved).toContain(`src="${apiBase}${vid.url}"`);
       expect(saved).toContain('preload="metadata"');
       expect(saved).toContain('controls');

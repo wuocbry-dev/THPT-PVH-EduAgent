@@ -282,7 +282,7 @@ describe('Soạn bài đầy đủ, web và AI như nhau (bước 30, e2e)', () 
     expect(relatedIds).not.toContain(otherCategory.id);
     expect(relatedIds).not.toContain(draft.id);
     // Không lộ dữ liệu quản trị trong bài liên quan.
-    expect(Object.keys(page.related[0]).sort()).toEqual(['categoryName', 'categorySlug', 'excerpt', 'id', 'publishedAt', 'slug', 'thumbnailUrl', 'title', 'viewCount']);
+    expect(Object.keys(page.related[0]).sort()).toEqual(['categoryName', 'categorySlug', 'excerpt', 'id', 'publishedAt', 'slug', 'thumbnailHeight', 'thumbnailUrl', 'thumbnailWidth', 'title', 'viewCount']);
 
     const file = await request(app.getHttpServer())
       .get(`/public/posts/${main.slug}/attachments/${pdf.id}`)
