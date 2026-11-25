@@ -36,6 +36,7 @@ import {
   type AuditChannel,
 } from '../audit-log/audit-log.service.js';
 import { MediaService } from '../media/media.service.js';
+import { contentWithImageSizes } from '../media/media-sizes.js';
 import { contentMark, NotificationsService } from '../notifications/notifications.service.js';
 import {
   collectMediaRefs,
@@ -179,7 +180,9 @@ export class PostsService {
     if (!can(user, 'post:approve') && post.authorId.toString() !== user.id) {
       throw new ForbiddenException('Bạn không có quyền xem bài viết này');
     }
-    return toPostDto(post, user);
+    // Bước 50: người duyệt/biên tập thấy đúng bố cục ảnh như trang công khai (lúc lưu normalizePostHtml bỏ width/height).
+    const dto = toPostDto(post, user);
+    return { ...dto, content: await contentWithImageSizes(this.prisma, this.storage, dto.content) };
   }
 
   countByStatus(status: PostStatus): Promise<number> {

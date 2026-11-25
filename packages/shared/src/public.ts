@@ -7,6 +7,9 @@ export interface PublicPostSummaryDto {
   // Tóm tắt do tác giả nhập, hoặc đoạn đầu của nội dung nếu để trống.
   excerpt: string;
   thumbnailUrl: string | null;
+  // Bước 50: kích thước ảnh đại diện (tra theo khoá object của thumbnailUrl), null khi không tra được.
+  thumbnailWidth: number | null;
+  thumbnailHeight: number | null;
   categoryName: string | null;
   categorySlug: string | null;
   publishedAt: string;
@@ -91,6 +94,9 @@ export interface GalleryItemDto {
   postTitle: string;
   // Bước 49: dung lượng (byte), để ô chọn video banner báo video quá nặng.
   size: number;
+  // Bước 50: kích thước ảnh (null với video hoặc ảnh chưa đọc được kích thước).
+  width: number | null;
+  height: number | null;
 }
 
 // Bước 49 – ảnh/video quản trị tải lên riêng cho banner (GET /api/settings/media), không nằm trong bài viết.

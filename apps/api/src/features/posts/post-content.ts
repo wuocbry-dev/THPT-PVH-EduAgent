@@ -81,6 +81,11 @@ export function normalizePostHtml(html: string, opts: NormalizeOptions): string 
     el.attribs['data-media-id'] = id;
     el.attribs.src = media.url;
   }
+  // Bước 50: kích thước ảnh không lưu trong nội dung (luôn lấy từ kho lúc đọc, `withImageSizes`).
+  for (const img of elements(doc, 'img')) {
+    delete img.attribs.width;
+    delete img.attribs.height;
+  }
 
   // 2. Album: 2–20 ảnh; một ảnh thì thành khối ảnh thường.
   for (const fig of elements(doc, 'figure')) {
@@ -152,6 +157,28 @@ function normalizeTable(table: Element): void {
 function detach(el: Element): Element {
   DomUtils.removeElement(el);
   return el;
+}
+
+export interface ImageSizeLookup {
+  byId: ReadonlyMap<string, { width: number; height: number }>;
+  byKey: ReadonlyMap<string, { width: number; height: number }>;
+}
+
+// Bước 50 – chỉ dùng lúc ĐỌC để hiển thị (không bao giờ lưu kết quả): mỗi <img> nhận width/height của ảnh trong kho, tra
+// theo data-media-id, nội dung cũ chỉ có src thì theo khoá object. Ảnh không tra được giữ nguyên (kể cả width/height cũ).
+export function withImageSizes(html: string, sizes: ImageSizeLookup, keyFromUrl: (url: string) => string | null): string {
+  const doc = parseDocument(html);
+  let changed = false;
+  for (const img of elements(doc, 'img')) {
+    const id = img.attribs['data-media-id'];
+    const key = id === undefined && img.attribs.src ? keyFromUrl(img.attribs.src) : null;
+    const size = id !== undefined ? sizes.byId.get(id) : key ? sizes.byKey.get(key) : undefined;
+    if (!size) continue;
+    img.attribs.width = String(size.width);
+    img.attribs.height = String(size.height);
+    changed = true;
+  }
+  return changed ? DomUtils.getOuterHTML(doc.children, { encodeEntities: 'utf8' }) : html;
 }
 
 // Id media được dùng trong nội dung đã lưu (để biết media nào "đã thuộc bài" khi sửa).

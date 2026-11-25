@@ -17,7 +17,9 @@ import {
   type PublicSettingsDto,
 } from '@pvh/shared';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
+import type { ImageSize } from '../../common/utils/image-dimensions.js';
 import { stripHtml } from '../../common/utils/sanitize-content.js';
+import { contentWithImageSizes, imageSizesByUrl } from '../media/media-sizes.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { LocalStorageService } from '../../infrastructure/storage/local-storage.service.js';
@@ -84,8 +86,9 @@ export class PublicSiteService {
         take: query.pageSize,
       }),
     ]);
+    const sizeOf = await imageSizesByUrl(this.prisma, this.storage, posts.map((p) => p.thumbnailUrl));
     return {
-      items: posts.map(toSummary),
+      items: posts.map((p) => toSummary(p, sizeOf)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -111,10 +114,15 @@ export class PublicSiteService {
           take: RELATED_LIMIT,
         })
       : [];
+    // Bước 50: kích thước ảnh chèn lúc đọc (nội dung trong CSDL không đổi).
+    const [sizeOf, content] = await Promise.all([
+      imageSizesByUrl(this.prisma, this.storage, [post.thumbnailUrl, ...related.map((r) => r.thumbnailUrl)]),
+      contentWithImageSizes(this.prisma, this.storage, post.content),
+    ]);
     return {
-      ...toSummary(post),
+      ...toSummary(post, sizeOf),
       summary: post.summary,
-      content: post.content,
+      content,
       authorName: post.author.fullName,
       thumbnailCaption: post.thumbnailCaption,
       revisedAt: post.revisedAt?.toISOString() ?? null,
@@ -124,7 +132,7 @@ export class PublicSiteService {
         mimeType: a.media.mimeType,
         size: a.media.size,
       })),
-      related: related.map(toSummary),
+      related: related.map((r) => toSummary(r, sizeOf)),
     };
   }
 
@@ -223,14 +231,23 @@ export class PublicSiteService {
     if (firstPostOfKey.size === 0) return [];
     const rows = await this.prisma.media.findMany({
       where: { storageKey: { in: [...firstPostOfKey.keys()] }, status: 'READY', kind: { in: ['IMAGE', 'VIDEO'] } },
-      select: { id: true, storageKey: true, url: true, kind: true, size: true },
+      select: { id: true, storageKey: true, url: true, kind: true, size: true, width: true, height: true },
     });
     const byKey = new Map(rows.map((r) => [r.storageKey, r]));
     const items: GalleryItemDto[] = [];
     for (const [key, post] of firstPostOfKey) {
       const row = byKey.get(key);
       if (row && row.kind !== 'DOCUMENT')
-        items.push({ mediaId: row.id.toString(), url: row.url, kind: row.kind, postSlug: post.slug, postTitle: post.title, size: row.size });
+        items.push({
+          mediaId: row.id.toString(),
+          url: row.url,
+          kind: row.kind,
+          postSlug: post.slug,
+          postTitle: post.title,
+          size: row.size,
+          width: row.kind === 'IMAGE' ? row.width : null,
+          height: row.kind === 'IMAGE' ? row.height : null,
+        });
       if (items.length >= GALLERY_LIMIT) break;
     }
     return items;
@@ -314,13 +331,16 @@ export class PublicSiteService {
   }
 }
 
-function toSummary(post: PublishedPost): PublicPostSummaryDto {
+function toSummary(post: PublishedPost, sizeOf: (url: string | null) => ImageSize | null): PublicPostSummaryDto {
+  const thumb = sizeOf(post.thumbnailUrl);
   return {
     id: post.id.toString(),
     slug: post.slug,
     title: post.title,
     excerpt: post.summary || excerptOf(post.content),
     thumbnailUrl: post.thumbnailUrl,
+    thumbnailWidth: thumb?.width ?? null,
+    thumbnailHeight: thumb?.height ?? null,
     categoryName: post.category?.name ?? null,
     categorySlug: post.category?.slug ?? null,
     // Bài PUBLISHED luôn có published_at; dự phòng bằng created_at cho dữ liệu cũ.
