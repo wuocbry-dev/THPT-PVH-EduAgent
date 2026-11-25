@@ -2,8 +2,13 @@ import { HttpException, HttpStatus, Injectable, NotFoundException } from '@nestj
 import {
   MEDIA_DOCUMENT_EXTENSIONS,
   MEDIA_DOCUMENT_MIME_TYPES,
+  PUBLIC_HOME_KEYS,
   PUBLIC_SETTING_KEYS,
+  PUBLIC_VIDEOS_LIMIT,
   SETTING_META,
+  YOUTUBE_ID,
+  type PublicStatsDto,
+  type PublicVideoDto,
   type AdmissionStatDto,
   type GalleryItemDto,
   type PublicPostDto,
@@ -18,7 +23,9 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { LocalStorageService } from '../../infrastructure/storage/local-storage.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import type { ListPublicPostsQuery } from './dto/public.dto.js';
-import { findPublishedImage } from './published-image.js';
+import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { GUEST, publishedWhere } from '../library/library-audience.js';
+import { findPublishedImage, findPublishedMedia } from './published-image.js';
 
 const WITH_RELATIONS = {
   author: { select: { fullName: true } },
@@ -39,6 +46,8 @@ export type AttachmentDownload =
   | { kind: 'file'; root: string; key: string; mimeType: string; filename: string };
 // Địa chỉ trong thuộc tính src của nội dung bài (đã được lọc phía server khi lưu).
 const SRC_ATTR = /\bsrc="([^"]+)"/g;
+// Khối YouTube trong nội dung bài (bộ lọc chỉ giữ id 11 ký tự; kiểm lại bằng YOUTUBE_ID khi đọc).
+const YOUTUBE_ATTR = /data-youtube-id="([^"]+)"/g;
 
 // F01–F07 – dữ liệu cho website công khai. Chỉ trả bài PUBLISHED và không lộ thông tin cá nhân.
 @Injectable()
@@ -166,15 +175,24 @@ export class PublicSiteService {
   // Chỉ các khóa trong danh sách cho phép; khóa khác của system_settings không bao giờ ra công khai.
   async settings(): Promise<PublicSettingsDto> {
     const rows = await this.prisma.systemSetting.findMany({
-      where: { key: { in: [...PUBLIC_SETTING_KEYS, 'site.hero_media_id'] } },
+      where: { key: { in: [...PUBLIC_SETTING_KEYS, ...PUBLIC_HOME_KEYS, 'site.hero_media_id', 'site.hero_video_id'] } },
     });
+    const stored = new Map(rows.map((r) => [r.key, r.value]));
     const out: PublicSettingsDto = Object.fromEntries(
-      rows.filter((r) => r.key !== 'site.hero_media_id').map((r) => [r.key, r.value]),
+      PUBLIC_SETTING_KEYS.flatMap((k) => (stored.has(k) ? [[k, stored.get(k)!]] : [])),
     );
-    // Ảnh banner: chỉ trả URL (không lộ mã media) khi ảnh còn nằm trong một bài đã đăng.
-    const hero = rows.find((r) => r.key === 'site.hero_media_id')?.value;
+    // Bước 49: khoá banner/khối trang chủ luôn có giá trị (đã lưu hoặc mặc định) để web không phải biết mặc định.
+    for (const key of PUBLIC_HOME_KEYS) out[key] = stored.get(key) ?? SETTING_META[key].defaultValue;
+    // Ảnh/video banner: chỉ trả URL (không lộ mã media) khi media còn nằm trong một bài đã đăng.
+    const hero = stored.get('site.hero_media_id');
     const image = hero ? await findPublishedImage(this.prisma, hero) : null;
     if (image) out['site.hero_image_url'] = image.url;
+    const videoId = stored.get('site.hero_video_id');
+    const video = videoId ? await findPublishedMedia(this.prisma, videoId, 'VIDEO') : null;
+    if (video) {
+      out['site.hero_video_url'] = video.url;
+      out['site.hero_video_post'] = video.postSlug;
+    }
     // Bước 41: cờ hiển thị ô "Hỏi nhà trường" (đổi cấu hình nào cũng làm mới cache "settings" của web).
     const switches = await this.prisma.systemSetting.findMany({ where: { key: { in: ['agent.enabled', 'agent.public_enabled'] } } });
     const on = (key: 'agent.enabled' | 'agent.public_enabled') => (switches.find((s) => s.key === key)?.value ?? SETTING_META[key].defaultValue) === 'true';
@@ -205,16 +223,80 @@ export class PublicSiteService {
     if (firstPostOfKey.size === 0) return [];
     const rows = await this.prisma.media.findMany({
       where: { storageKey: { in: [...firstPostOfKey.keys()] }, status: 'READY', kind: { in: ['IMAGE', 'VIDEO'] } },
-      select: { id: true, storageKey: true, url: true, kind: true },
+      select: { id: true, storageKey: true, url: true, kind: true, size: true },
     });
     const byKey = new Map(rows.map((r) => [r.storageKey, r]));
     const items: GalleryItemDto[] = [];
     for (const [key, post] of firstPostOfKey) {
       const row = byKey.get(key);
-      if (row && row.kind !== 'DOCUMENT') items.push({ mediaId: row.id.toString(), url: row.url, kind: row.kind, postSlug: post.slug, postTitle: post.title });
+      if (row && row.kind !== 'DOCUMENT')
+        items.push({ mediaId: row.id.toString(), url: row.url, kind: row.kind, postSlug: post.slug, postTitle: post.title, size: row.size });
       if (items.length >= GALLERY_LIMIT) break;
     }
     return items;
+  }
+
+  // Bước 49 – dải số liệu trang chủ: chỉ tổng số, không danh sách, không dữ liệu cá nhân.
+  async stats(): Promise<PublicStatsDto> {
+    const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
+    const [students, classes, libraryItems, upcomingEvents] = await Promise.all([
+      year
+        ? this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ schoolYearId: year.id, student: { status: { not: 'LOCKED' } } }) })
+        : 0,
+      year ? this.prisma.schoolClass.count({ where: { schoolYearId: year.id } }) : 0,
+      this.prisma.libraryItem.count({ where: publishedWhere(GUEST) }),
+      // Cùng điều kiện "sắp tới" với GET /events: chưa kết thúc (gồm sự kiện đang diễn ra).
+      this.prisma.event.count({ where: { audience: 'SCHOOL', endAt: { gte: new Date() } } }),
+    ]);
+    return { students, classes, libraryItems, upcomingEvents };
+  }
+
+  // Bước 49 – video hoạt động: video trong kho nằm trong bài đã đăng và id YouTube nhúng trong bài đã đăng (mới nhất trước).
+  // Không trả URL ngoài: YouTube chỉ có id, web tự dựng iframe youtube-nocookie khi người xem bấm.
+  async videos(): Promise<PublicVideoDto[]> {
+    const posts = await this.prisma.post.findMany({
+      where: { status: 'PUBLISHED' },
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      take: 100,
+      select: { slug: true, title: true, content: true },
+    });
+    const keysOf = posts.map((post) => [
+      ...new Set(
+        [...post.content.matchAll(SRC_ATTR)].flatMap((m) => {
+          const key = this.storage.keyFromUrl(m[1].replaceAll('&amp;', '&'));
+          return key ? [key] : [];
+        }),
+      ),
+    ]);
+    const allKeys = [...new Set(keysOf.flat())];
+    const videos = allKeys.length
+      ? await this.prisma.media.findMany({
+          where: { storageKey: { in: allKeys }, status: 'READY', kind: 'VIDEO' },
+          select: { storageKey: true, url: true },
+        })
+      : [];
+    const urlOfKey = new Map(videos.map((v) => [v.storageKey, v.url]));
+    const out: PublicVideoDto[] = [];
+    const seen = new Set<string>();
+    for (const [i, post] of posts.entries()) {
+      const base = { postSlug: post.slug, postTitle: post.title };
+      for (const key of keysOf[i]!) {
+        const url = urlOfKey.get(key);
+        if (url && !seen.has(key)) {
+          seen.add(key);
+          out.push({ kind: 'FILE', url, ...base });
+        }
+      }
+      for (const m of post.content.matchAll(YOUTUBE_ATTR)) {
+        const id = m[1]!;
+        if (YOUTUBE_ID.test(id) && !seen.has(`yt:${id}`)) {
+          seen.add(`yt:${id}`);
+          out.push({ kind: 'YOUTUBE', youtubeId: id, ...base });
+        }
+      }
+      if (out.length >= PUBLIC_VIDEOS_LIMIT) break;
+    }
+    return out.slice(0, PUBLIC_VIDEOS_LIMIT);
   }
 
   // Chuyên mục theo slug cùng mọi chuyên mục con cháu; không có → danh sách rỗng (kết quả rỗng).

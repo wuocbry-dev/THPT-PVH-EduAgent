@@ -89,4 +89,16 @@ export class PublicSiteController {
   gallery() {
     return this.site.gallery();
   }
+
+  // Bước 49: dải số liệu trang chủ (chỉ tổng số).
+  @Get('stats')
+  stats() {
+    return this.site.stats();
+  }
+
+  // Bước 49: video trong bài đã đăng (kho của trường + id YouTube), tối đa 8.
+  @Get('videos')
+  videos() {
+    return this.site.videos();
+  }
 }
