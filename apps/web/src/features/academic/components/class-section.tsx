@@ -172,7 +172,13 @@ export function ClassSection() {
               Đóng
             </Button>
           </div>
-          <ClassStudents key={opened.id} classId={opened.id} classes={classes.data ?? []} onChanged={classes.reload} />
+          <ClassStudents
+            key={opened.id}
+            classId={opened.id}
+            classes={classes.data ?? []}
+            onChanged={classes.reload}
+            editable={!!years.data?.find((y) => y.id === opened.schoolYearId)?.isCurrent}
+          />
         </section>
       )}
 

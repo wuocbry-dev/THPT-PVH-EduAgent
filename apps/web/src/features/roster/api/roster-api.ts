@@ -1,5 +1,5 @@
 import { XLSX_MIME } from "@pvh/shared";
-import type { AccountSlipDto, RosterConfirmDto, RosterKind, RosterPreviewDto } from "@pvh/shared";
+import type { AccountSlipDto, Gender, RosterConfirmDto, RosterKind, RosterPreviewDto } from "@pvh/shared";
 import { api, apiFetch, parseResponse } from "@/shared/lib/api-client";
 
 const kindPath = (kind: RosterKind) => (kind === "STUDENT" ? "student" : "teacher");
@@ -11,6 +11,27 @@ export function previewRoster(kind: RosterKind, file: File) {
     body: file,
     headers: { "Content-Type": XLSX_MIME },
   });
+}
+
+// Bước 48: danh sách học sinh của MỘT lớp (cùng file mẫu, cột Lớp tuỳ chọn).
+export function previewClassRoster(classId: string, file: File) {
+  return api<RosterPreviewDto>(`/roster/classes/${classId}/import/preview`, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": XLSX_MIME },
+  });
+}
+
+export interface AddStudentBody {
+  code: string;
+  fullName: string;
+  birthDate?: string | null;
+  gender?: Gender | null;
+  email?: string | null;
+}
+
+export function addStudentToClass(classId: string, body: AddStudentBody) {
+  return api<AccountSlipDto>(`/roster/classes/${classId}/students`, { method: "POST", body: JSON.stringify(body) });
 }
 
 export function confirmRoster(previewId: string) {

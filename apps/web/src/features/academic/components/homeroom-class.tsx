@@ -3,7 +3,7 @@
 import type { AccountSlipDto, ClassStudentDto, ClassStudentFilter } from "@pvh/shared";
 import Link from "next/link";
 import { useState } from "react";
-import { reissueActivationCode, SlipSheet } from "@/features/roster";
+import { ClassSlipsButton, reissueActivationCode, SlipResult } from "@/features/roster";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
 import { getMyAcademicClient, listClassStudents } from "../api/academic-api";
@@ -20,7 +20,7 @@ const loadStudents = (key: string) => {
 };
 
 // Cổng giáo viên – lớp chủ nhiệm: danh sách học sinh (trạng thái tài khoản, lần đăng nhập gần nhất), cấp lại mã kích hoạt
-// và in phiếu cho các em quên mật khẩu/mất phiếu. Mã chỉ hiện một lần ngay sau khi cấp.
+// và in phiếu cho các em quên mật khẩu/mất phiếu; bước 48: in phiếu cả lớp (các em còn chờ kích hoạt). Mã chỉ hiện một lần.
 export function HomeroomClass() {
   const ask = useConfirm();
   const me = useData(getMyAcademicClient, undefined);
@@ -80,6 +80,14 @@ export function HomeroomClass() {
         <Link href="/giao-vien/thong-bao" className={smallButton}>
           Gửi thông báo cho lớp
         </Link>
+        {students.data && filter !== "left" && (
+          <ClassSlipsButton
+            classId={classId}
+            className={classes.find((c) => c.id === classId)?.name ?? ""}
+            pendingCount={pending}
+            onIssued={(issued) => (setSlips(issued), students.reload())}
+          />
+        )}
       </div>
 
       {students.error && <ErrorState message={students.error} onRetry={students.reload} />}
@@ -144,17 +152,7 @@ export function HomeroomClass() {
 
       {history && <StudentHistoryDialog userId={history.userId} fullName={history.fullName} onClose={() => setHistory(null)} />}
 
-      {slips.length > 0 && (
-        <section className="space-y-2" aria-label="Phiếu tài khoản vừa cấp">
-          <div className="flex flex-wrap items-center gap-3 print:hidden">
-            <p className="text-sm">Mã kích hoạt chỉ hiện một lần: hãy in phiếu và phát cho học sinh ngay.</p>
-            <Button variant="secondary" size="sm" onClick={() => window.print()}>
-              In phiếu
-            </Button>
-          </div>
-          <SlipSheet slips={slips} />
-        </section>
-      )}
+      <SlipResult slips={slips} onClose={() => setSlips([])} intro="Hãy phát phiếu cho học sinh ngay." />
     </div>
   );
 }

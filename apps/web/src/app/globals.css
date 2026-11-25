@@ -277,6 +277,10 @@ body {
   .paper-grid {
     background: none;
   }
+  /* Phiếu tài khoản (SlipResult): khi có bản in phiếu gắn ở <body> thì chỉ in phiếu, ẩn trang và hộp thoại. */
+  body:has(> [data-print-slips]) > :not([data-print-slips]) {
+    display: none !important;
+  }
 }
 
 /* Bảng dài: tiêu đề dính trong khung cuộn của bảng, cột đầu dính khi khung bật stickyFirstColumn. */

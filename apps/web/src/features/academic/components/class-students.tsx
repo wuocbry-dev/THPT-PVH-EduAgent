@@ -6,12 +6,14 @@ import {
   GENDER_NAMES,
   LEAVE_STATUSES,
   USER_STATUS_NAMES,
+  type AccountSlipDto,
   type ClassStudentDto,
   type ClassStudentFilter,
   type LeaveStatus,
 } from "@pvh/shared";
 import { useState, type FormEvent } from "react";
 
+import { AddStudentsDialog, ClassSlipsButton, SlipResult } from "@/features/roster";
 import { ApiError } from "@/shared/lib/api-client";
 import { formatIsoDay, vnToday } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
@@ -64,7 +66,18 @@ export function EnrollmentBadge({ student }: { student: Pick<ClassStudentDto, "e
 }
 
 // Học sinh của một lớp trong trang Học vụ: lọc theo trạng thái, cho nghỉ học/chuyển trường, học lại, chuyển lớp, lịch sử.
-export function ClassStudents({ classId, classes, onChanged }: { classId: string; classes: ClassOption[]; onChanged: () => void }) {
+// Bước 48: thêm học sinh (từng em hoặc Excel của lớp) và in phiếu kích hoạt cả lớp – chỉ lớp của năm học hiện hành (`editable`).
+export function ClassStudents({
+  classId,
+  classes,
+  onChanged,
+  editable,
+}: {
+  classId: string;
+  classes: ClassOption[];
+  onChanged: () => void;
+  editable: boolean;
+}) {
   const ask = useConfirm();
   const toast = useToast();
   const [filter, setFilter] = useState<ClassStudentFilter>("studying");
@@ -72,6 +85,8 @@ export function ClassStudents({ classId, classes, onChanged }: { classId: string
   const [moving, setMoving] = useState<ClassStudentDto | null>(null);
   const [leaving, setLeaving] = useState<ClassStudentDto | null>(null);
   const [history, setHistory] = useState<ClassStudentDto | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [slips, setSlips] = useState<AccountSlipDto[]>([]);
   const current = classes.find((c) => c.id === classId);
 
   function done(message: string) {
@@ -97,9 +112,26 @@ export function ClassStudents({ classId, classes, onChanged }: { classId: string
   }
 
   const list = students.data ?? [];
+  const pendingCount = list.filter((s) => s.enrollmentStatus === "STUDYING" && s.status === "PENDING").length;
   return (
     <div className="space-y-3 rounded-xl border border-border p-3 text-sm">
       <AssistantPageMark page={classId ? { kind: "class", id: classId, title: current?.name } : null} />
+      {editable && current && (
+        <div className="flex flex-wrap items-start gap-2">
+          <Button size="sm" onClick={() => setAdding(true)}>
+            Thêm học sinh
+          </Button>
+          {filter !== "left" && students.data && (
+            <ClassSlipsButton
+              classId={classId}
+              className={current.name}
+              pendingCount={pendingCount}
+              onIssued={(issued) => (setSlips(issued), students.reload())}
+            />
+          )}
+        </div>
+      )}
+      {slips.length > 0 && <SlipResult slips={slips} onClose={() => setSlips([])} />}
       <Tabs label="Lọc học sinh theo trạng thái" items={FILTER_TABS} value={filter} onChange={setFilter} />
       <DataState
         loading={!students.data}
@@ -110,7 +142,9 @@ export function ClassStudents({ classId, classes, onChanged }: { classId: string
         emptyText={
           filter === "left"
             ? "Học sinh nghỉ học hoặc chuyển trường sẽ hiện ở đây, kèm ngày nghỉ."
-            : "Thêm học sinh bằng trang Nhập danh sách, hoặc chuyển học sinh từ lớp khác sang."
+            : editable
+              ? "Lớp chưa có học sinh. Bấm Thêm học sinh để thêm từng em hoặc tải danh sách Excel của lớp."
+              : "Lớp không có học sinh trong năm học này."
         }
         skeleton="table"
       >
@@ -181,6 +215,22 @@ export function ClassStudents({ classId, classes, onChanged }: { classId: string
         />
       )}
       {history && <StudentHistoryDialog userId={history.userId} fullName={history.fullName} onClose={() => setHistory(null)} />}
+      {adding && current && (
+        <AddStudentsDialog
+          classId={classId}
+          className={current.name}
+          onClose={() => setAdding(false)}
+          onAdded={(created, skipped) => {
+            setAdding(false);
+            setSlips(created);
+            done(
+              created.length > 0
+                ? `Đã thêm ${created.length} học sinh vào lớp ${current.name}${skipped > 0 ? ` (bỏ qua ${skipped} dòng)` : ""}`
+                : `Không có học sinh mới nào (bỏ qua ${skipped} dòng)`,
+            );
+          }}
+        />
+      )}
     </div>
   );
 }
