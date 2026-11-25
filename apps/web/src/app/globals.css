@@ -268,6 +268,33 @@ body {
   animation: enter 450ms 120ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
+/* Bước 49 – khối trải hết bề ngang khung trang công khai (banner tràn màn hình). Khung bọc <main> công khai có
+   container-type: inline-size nên 100cqi = bề ngang khung, KHÔNG tính thanh cuộn (khác 100vw), không cuộn ngang.
+   Phần tử phải là con (hoặc con của con không có lề/đệm) của cột nội dung <main>. */
+.full-bleed {
+  margin-inline: calc(50% - 50cqi);
+}
+
+/* Bước 49 – khối trang chủ hiện dần khi cuộn tới. Lớp .reveal-pending chỉ được JS gắn SAU khi trang chạy, cho khối còn
+   nằm dưới màn hình đầu tiên (HTML từ máy chủ luôn hiện đủ, không nháy); giảm chuyển động và khi in thì hiện hết. */
+.reveal-pending {
+  opacity: 0;
+  transform: translateY(12px);
+}
+.reveal-shown {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 200ms ease-out,
+    transform 200ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal-pending {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* Khi in: bảng không cuộn, in đủ mọi dòng (maxHeight đặt bằng style nên cần !important). */
 @media print {
   .table-scroll {
@@ -276,6 +303,10 @@ body {
   }
   .paper-grid {
     background: none;
+  }
+  .reveal-pending {
+    opacity: 1 !important;
+    transform: none !important;
   }
   /* Phiếu tài khoản (SlipResult): khi có bản in phiếu gắn ở <body> thì chỉ in phiếu, ẩn trang và hộp thoại. */
   body:has(> [data-print-slips]) > :not([data-print-slips]) {

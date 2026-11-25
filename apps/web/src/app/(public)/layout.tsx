@@ -20,9 +20,14 @@ export default function PublicLayout({ children }: LayoutProps<"/">) {
           </Suspense>
         }
       />
-      <main id="noi-dung" tabIndex={-1} className={`${PUBLIC_CONTAINER} flex-1 py-8 focus:outline-none`}>
-        {children}
-      </main>
+      {/* Bước 49: khung bọc có container-type (lớp @container) để banner trang chủ trải hết bề ngang bằng .full-bleed (100cqi,
+          không dính thanh cuộn). Khung nhận flex-1 thay <main> để chân trang vẫn ở dưới cùng khi trang ngắn. container-type
+          bật layout containment: trong <main> không dùng position: fixed (lớp phủ dùng <dialog>/popover, nằm ở top layer). */}
+      <div className="@container flex-1">
+        <main id="noi-dung" tabIndex={-1} className={`${PUBLIC_CONTAINER} py-8 focus:outline-none`}>
+          {children}
+        </main>
+      </div>
       <Suspense fallback={<div className="mt-16 h-64 bg-band" aria-hidden />}>
         <SiteFooter />
       </Suspense>

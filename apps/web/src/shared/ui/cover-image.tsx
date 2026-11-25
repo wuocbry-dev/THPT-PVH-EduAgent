@@ -1,7 +1,7 @@
 "use client";
 
 import { ImageOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { cn, hasUtility } from "./cn";
 
 // Ảnh bìa/ảnh đại diện có ảnh thay thế: không có ảnh, hoặc ảnh tải lỗi (vd. kho R2 đổi địa chỉ, tệp đã xoá) thì hiện
@@ -14,6 +14,8 @@ export function CoverImage({
   className,
   loading = "lazy",
   compact = false,
+  fetchPriority,
+  style,
 }: {
   src?: string | null;
   alt?: string;
@@ -23,6 +25,9 @@ export function CoverImage({
   loading?: "lazy" | "eager";
   // Khung nhỏ (ảnh thu nhỏ trong danh sách): chữ nhỏ, không icon.
   compact?: boolean;
+  // Bước 49: ảnh banner trang chủ là phần tử LCP (fetchPriority="high"); `style` cho object-position theo điểm lấy nét.
+  fetchPriority?: "high" | "low" | "auto";
+  style?: CSSProperties;
 }) {
   const [failed, setFailed] = useState(false);
   const img = useRef<HTMLImageElement>(null);
@@ -37,7 +42,16 @@ export function CoverImage({
     return (
       // Ảnh từ API/R2 khác nguồn gốc; không dùng next/image để khỏi phải khai báo remotePatterns.
       // eslint-disable-next-line @next/next/no-img-element
-      <img ref={img} src={src} alt={alt} loading={loading} onError={() => setFailed(true)} className={cn("bg-primary-soft object-cover", className)} />
+      <img
+        ref={img}
+        src={src}
+        alt={alt}
+        loading={loading}
+        fetchPriority={fetchPriority}
+        style={style}
+        onError={() => setFailed(true)}
+        className={cn("bg-primary-soft object-cover", className)}
+      />
     );
   }
 
