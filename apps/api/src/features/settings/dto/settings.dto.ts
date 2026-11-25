@@ -1,4 +1,22 @@
-import { EVENT_REMIND_MAX, EVENT_REMIND_OPTIONS, QUIET_TIME_RE, RETENTION_MAX_DAYS, RETENTION_MIN_DAYS, SETTING_KEYS, type SettingKey } from '@pvh/shared';
+import {
+  EVENT_REMIND_MAX,
+  EVENT_REMIND_OPTIONS,
+  HERO_BADGE_MAX,
+  HERO_HEIGHTS,
+  HERO_KINDS,
+  HERO_LAYOUTS,
+  HERO_OVERLAYS,
+  HERO_TAGLINE_MAX,
+  HERO_TEXT_BAD,
+  HOME_SECTIONS,
+  HOME_SECTIONS_NONE,
+  QUIET_TIME_RE,
+  readHeroFocus,
+  RETENTION_MAX_DAYS,
+  RETENTION_MIN_DAYS,
+  SETTING_KEYS,
+  type SettingKey,
+} from '@pvh/shared';
 import { z } from 'zod';
 import { formulaSchema } from '../../scores/score-formula.js';
 import { rankingRulesSchema } from '../../term-results/ranking-rules.js';
@@ -15,6 +33,15 @@ const intIn = (min: number, max: number) =>
     .string()
     .regex(/^\d{1,6}$/,`Phải là số nguyên từ ${min} đến ${max}`)
     .refine((v) => Number(v) >= min && Number(v) <= max, `Phải từ ${min} đến ${max}`);
+
+// Chữ trên banner: văn bản thường (không ký tự điều khiển, không < >).
+const heroText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max, `Tối đa ${max} ký tự`)
+    .refine((v) => !HERO_TEXT_BAD.test(v), 'Không dùng ký tự < > hay ký tự điều khiển');
 
 // dd/mm/yyyy có thật (không nhận 31/02).
 function isVnDate(text: string): boolean {
@@ -42,6 +69,28 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
   ),
   // Mã media của ảnh banner trang chủ; service kiểm tra thêm: ảnh READY nằm trong một bài đã đăng.
   'site.hero_media_id': optionalOr(z.string().trim().regex(/^\d{1,18}$/, 'Mã ảnh không hợp lệ')),
+  // Bước 49 – banner và khối trang chủ. Mã video: service kiểm thêm (READY, trong bài đã đăng, ≤ 20 MB).
+  'site.hero_kind': z.enum(HERO_KINDS, 'Banner chỉ là ảnh hoặc video'),
+  'site.hero_video_id': optionalOr(z.string().trim().regex(/^\d{1,18}$/, 'Mã video không hợp lệ')),
+  'site.hero_layout': z.enum(HERO_LAYOUTS, 'Kiểu banner không hợp lệ'),
+  'site.hero_height': z.enum(HERO_HEIGHTS, 'Chiều cao banner không hợp lệ'),
+  'site.hero_overlay': z.enum(HERO_OVERLAYS, 'Độ đậm lớp phủ không hợp lệ'),
+  'site.hero_focus': z
+    .string()
+    .trim()
+    .refine((v) => readHeroFocus(v) !== null, 'Điểm lấy nét phải có dạng x,y (mỗi số từ 0 đến 100)'),
+  'site.hero_badge': optionalOr(heroText(HERO_BADGE_MAX)),
+  'site.hero_tagline': optionalOr(heroText(HERO_TAGLINE_MAX)),
+  'site.home_sections': optionalOr(
+    z
+      .string()
+      .trim()
+      .refine((v) => {
+        if (v === HOME_SECTIONS_NONE) return true;
+        const parts = v.split(',');
+        return new Set(parts).size === parts.length && parts.every((p) => (HOME_SECTIONS as readonly string[]).includes(p));
+      }, 'Danh sách khối trang chủ không hợp lệ'),
+  ),
   'report.daily_time': z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ phải có dạng HH:mm, ví dụ 17:00'),

@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  HERO_VIDEO_MAX_BYTES,
+  HERO_VIDEO_TOO_BIG,
   SETTING_KEYS,
   SETTING_META,
   type SettingDto,
@@ -13,7 +15,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { RevalidateService } from '../../infrastructure/revalidate/revalidate.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
-import { findPublishedImage } from '../public-site/published-image.js';
+import { findPublishedImage, findPublishedMedia } from '../public-site/published-image.js';
 import type { UpdateSettingsInput } from './dto/settings.dto.js';
 
 // F17 – cấu hình hệ thống (bảng system_settings). Xem: system:read (ADMIN, BGH); sửa: chỉ setting:manage (ADMIN).
@@ -47,6 +49,13 @@ export class SettingsService {
     const hero = input['site.hero_media_id'];
     if (hero && !(await findPublishedImage(this.prisma, hero))) {
       throw new BadRequestException('Ảnh banner phải là ảnh nằm trong một bài đã đăng. Hãy chọn ảnh khác trong danh sách.');
+    }
+    // Bước 49: video banner – video READY trong một bài đã đăng, đủ nhẹ để tự phát.
+    const video = input['site.hero_video_id'];
+    if (video) {
+      const found = await findPublishedMedia(this.prisma, video, 'VIDEO');
+      if (!found) throw new BadRequestException('Video banner phải là video nằm trong một bài đã đăng. Hãy chọn video khác trong danh sách.');
+      if (found.size > HERO_VIDEO_MAX_BYTES) throw new BadRequestException(HERO_VIDEO_TOO_BIG);
     }
     const current = new Map(
       (

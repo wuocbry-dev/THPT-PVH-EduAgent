@@ -1,3 +1,4 @@
+import { HOME_SECTION_INFO, HOME_SECTIONS } from './home.js';
 import { DEFAULT_RANKING_RULES } from './ranking.js';
 import { DEFAULT_SCORE_FORMULA } from './scores.js';
 import { defaultTimetableFrame } from './timetable.js';
@@ -51,6 +52,15 @@ export const SETTING_KEYS = [
   'school.email',
   'school.map_url',
   'site.hero_media_id',
+  'site.hero_kind',
+  'site.hero_video_id',
+  'site.hero_layout',
+  'site.hero_height',
+  'site.hero_overlay',
+  'site.hero_focus',
+  'site.hero_badge',
+  'site.hero_tagline',
+  'site.home_sections',
   'report.daily_time',
   'reminder.hours_before',
   'backup.time',
@@ -122,7 +132,9 @@ export interface SettingMeta {
   // Kiểu ô nhập trên giao diện.
   // toggle = công tắc bật/tắt, giá trị lưu là 'true' hoặc 'false'.
   // media = chọn một ảnh trong thư viện ảnh của các bài đã đăng (lưu mã media).
-  input: 'text' | 'tel' | 'email' | 'url' | 'time' | 'number' | 'toggle' | 'json' | 'media' | 'select';
+  // Bước 49: video = chọn một video trong bài đã đăng; focus = bấm lên ảnh banner để đặt điểm lấy nét ("x,y");
+  // checklist = ô đánh dấu theo `options`, lưu danh sách phân cách dấu phẩy.
+  input: 'text' | 'tel' | 'email' | 'url' | 'time' | 'number' | 'toggle' | 'json' | 'media' | 'select' | 'video' | 'focus' | 'checklist';
   // Bước 46: input = 'select' – các giá trị được chọn (máy chủ kiểm lại bằng zod).
   options?: readonly { value: string; label: string }[];
 }
@@ -170,6 +182,89 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     defaultValue: '',
     optional: true,
     input: 'media',
+  },
+  'site.hero_kind': {
+    label: 'Banner là',
+    description: 'Ảnh hoặc video. Video chỉ tự phát trên màn hình lớn; điện thoại và người bật giảm chuyển động/tiết kiệm dữ liệu chỉ thấy ảnh bìa (ảnh banner ở trên) kèm nút phát.',
+    defaultValue: 'image',
+    optional: false,
+    input: 'select',
+    options: [
+      { value: 'image', label: 'Ảnh' },
+      { value: 'video', label: 'Video' },
+    ],
+  },
+  'site.hero_video_id': {
+    label: 'Video banner',
+    description: 'Chọn một video trong các bài đã đăng (tối đa 20 MB; nên 720p hoặc 1080p, 10–30 giây, không tiếng). Video của bài bị gỡ sẽ tự thôi hiển thị.',
+    defaultValue: '',
+    optional: true,
+    input: 'video',
+  },
+  'site.hero_layout': {
+    label: 'Kiểu banner',
+    description: 'Tràn màn hình (rộng hết hai mép) hoặc bằng bố cục (thẳng mép với nội dung bên dưới).',
+    defaultValue: 'full',
+    optional: false,
+    input: 'select',
+    options: [
+      { value: 'full', label: 'Tràn màn hình' },
+      { value: 'contained', label: 'Bằng bố cục' },
+    ],
+  },
+  'site.hero_height': {
+    label: 'Chiều cao banner',
+    description: 'Thấp, vừa hoặc cao (tính theo chiều cao màn hình, điện thoại thấp hơn).',
+    defaultValue: 'medium',
+    optional: false,
+    input: 'select',
+    options: [
+      { value: 'low', label: 'Thấp' },
+      { value: 'medium', label: 'Vừa' },
+      { value: 'high', label: 'Cao' },
+    ],
+  },
+  'site.hero_overlay': {
+    label: 'Lớp phủ trên banner',
+    description: 'Độ đậm lớp phủ xanh navy để chữ luôn dễ đọc trên ảnh/video.',
+    defaultValue: 'medium',
+    optional: false,
+    input: 'select',
+    options: [
+      { value: 'light', label: 'Nhạt' },
+      { value: 'medium', label: 'Vừa' },
+      { value: 'strong', label: 'Đậm' },
+    ],
+  },
+  'site.hero_focus': {
+    label: 'Điểm lấy nét',
+    description: 'Bấm lên ảnh để chọn phần luôn hiện khi banner bị cắt theo khung (hoặc dùng phím mũi tên).',
+    defaultValue: '50,50',
+    optional: false,
+    input: 'focus',
+  },
+  'site.hero_badge': {
+    label: 'Nhãn trên tiêu đề',
+    description: 'Dòng chữ nhỏ phía trên tên trường, tối đa 40 ký tự. Để trống thì dùng mặc định.',
+    defaultValue: 'Năm học 2026–2027',
+    optional: true,
+    input: 'text',
+  },
+  'site.hero_tagline': {
+    label: 'Câu giới thiệu',
+    description: 'Đoạn ngắn dưới tên trường, tối đa 200 ký tự, chữ thường. Để trống thì dùng mặc định.',
+    defaultValue:
+      'Năm đặt nền móng: ổn định chuyên môn, xây dựng nền nếp và văn hóa trường học, từng bước phát triển giáo dục STEM, môi trường tiếng Anh và tiếp cận công nghệ.',
+    optional: true,
+    input: 'text',
+  },
+  'site.home_sections': {
+    label: 'Các khối trên trang chủ',
+    description: 'Bỏ chọn để ẩn khối. Thứ tự cố định; khối không có dữ liệu tự ẩn.',
+    defaultValue: '',
+    optional: true,
+    input: 'checklist',
+    options: HOME_SECTIONS.map((s) => ({ value: s, label: `${HOME_SECTION_INFO[s].label} – ${HOME_SECTION_INFO[s].description}` })),
   },
   'report.daily_time': {
     label: 'Giờ gửi báo cáo ngày',

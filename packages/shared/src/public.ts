@@ -63,7 +63,22 @@ export type PublicSettingKey = (typeof PUBLIC_SETTING_KEYS)[number];
 // ảnh còn nằm trong một bài đã đăng.
 // Bước 41: `site.assistant_enabled` = "true" khi ô "Hỏi nhà trường" đang bật (agent.enabled và agent.public_enabled); website ẩn
 // ô hỏi đáp khi tắt. Chỉ là cờ hiển thị, API /public/ask vẫn tự chặn.
-export type PublicSettingsDto = Partial<Record<PublicSettingKey | 'site.hero_image_url' | 'site.assistant_enabled', string>>;
+// Bước 49: các khoá banner/khối trang chủ (luôn có giá trị: đã lưu hoặc mặc định) và `site.hero_video_url` (chỉ khi video
+// banner còn nằm trong bài đã đăng; không lộ mã media), kèm `site.hero_video_post` (slug bài chứa video).
+export const PUBLIC_HOME_KEYS = [
+  'site.hero_kind',
+  'site.hero_layout',
+  'site.hero_height',
+  'site.hero_overlay',
+  'site.hero_focus',
+  'site.hero_badge',
+  'site.hero_tagline',
+  'site.home_sections',
+] as const;
+export type PublicHomeKey = (typeof PUBLIC_HOME_KEYS)[number];
+export type PublicSettingsDto = Partial<
+  Record<PublicSettingKey | PublicHomeKey | 'site.hero_image_url' | 'site.hero_video_url' | 'site.hero_video_post' | 'site.assistant_enabled', string>
+>;
 
 export interface GalleryItemDto {
   // Mã media (string): trang Cấu hình dùng để chọn ảnh banner trang chủ.
@@ -73,6 +88,8 @@ export interface GalleryItemDto {
   kind: 'IMAGE' | 'VIDEO';
   postSlug: string;
   postTitle: string;
+  // Bước 49: dung lượng (byte), để ô chọn video banner báo video quá nặng.
+  size: number;
 }
 
 // ───────────────────────────── Liên hệ (F07) ─────────────────────────────
