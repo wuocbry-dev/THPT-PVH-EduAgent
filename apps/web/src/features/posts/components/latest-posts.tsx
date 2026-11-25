@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { formatDate } from "@/shared/lib/format";
+import { mediaSrc } from "@/shared/lib/media-url";
 import { getPublicPosts } from "../api/public-posts";
 import { NewsCard } from "./news-card";
-import { Alert, EmptyState } from "@/shared/ui";
+import { Alert, CoverImage, EmptyState } from "@/shared/ui";
 
 interface Props {
   category: string;
   count: number;
-  variant: "cards" | "list";
+  // magazine (bước 49): một tin ảnh lớn + 2–4 tin nhỏ có ảnh thu nhỏ (khối "Tin nổi bật" của trang chủ).
+  variant: "cards" | "list" | "magazine";
 }
 
 // Các bài mới nhất của một chuyên mục, dùng ở trang chủ (tin nổi bật, thông báo mới).
@@ -18,6 +20,42 @@ export async function LatestPosts({ category, count, variant }: Props) {
     return <Alert tone="warning">Không tải được dữ liệu lúc này. Hãy tải lại trang sau ít phút.</Alert>;
   }
   if (result.items.length === 0) return <EmptyState>Chưa có bài viết nào.</EmptyState>;
+
+  if (variant === "magazine") {
+    const [lead, ...rest] = result.items;
+    return (
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <NewsCard post={lead!} />
+        {rest.length > 0 && (
+          <ul className="space-y-3">
+            {rest.map((post) => (
+              <li key={post.id}>
+                <Link
+                  href={`/tin-tuc/${post.slug}`}
+                  className="group grid grid-cols-[7.5rem_1fr] gap-3 overflow-hidden rounded-2xl border border-border bg-surface p-2 shadow-(--shadow-card) transition-[border-color,box-shadow] duration-200 hover:border-primary-soft-border hover:shadow-(--shadow-raised) focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none sm:grid-cols-[9rem_1fr]"
+                >
+                  <span className="block overflow-hidden rounded-xl">
+                    <CoverImage
+                      src={post.thumbnailUrl ? mediaSrc(post.thumbnailUrl) : null}
+                      label={post.categoryName ?? "Tin tức"}
+                      compact
+                      className="aspect-[4/3] w-full transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transform-none"
+                    />
+                  </span>
+                  <span className="flex min-w-0 flex-col justify-center gap-1 py-1 pr-2">
+                    <time dateTime={post.publishedAt} className="text-xs text-muted tabular-nums">
+                      {formatDate(post.publishedAt)}
+                    </time>
+                    <span className="line-clamp-3 font-semibold leading-snug text-navy">{post.title}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
 
   if (variant === "cards") {
     return (
