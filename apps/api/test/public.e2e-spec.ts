@@ -283,6 +283,144 @@ describe('Website công khai & liên hệ (F01–F07, e2e)', () => {
     });
   });
 
+  // Bước 49 – banner ảnh/video, khối trang chủ, số liệu và video công khai.
+  describe('trang chủ: banner video, số liệu, video hoạt động', () => {
+    const HOME_KEYS = [
+      'site.hero_kind',
+      'site.hero_video_id',
+      'site.hero_layout',
+      'site.hero_height',
+      'site.hero_overlay',
+      'site.hero_focus',
+      'site.hero_badge',
+      'site.hero_tagline',
+      'site.home_sections',
+    ];
+    const clearHomeSettings = () => prisma.systemSetting.deleteMany({ where: { key: { in: HOME_KEYS } } });
+
+    it('video banner: chỉ video của bài đã đăng, ≤ 20 MB; /public/settings trả URL + slug bài, gỡ bài thì mất', async () => {
+      const editor = await loginAs(EDITOR);
+      const admin = await loginAs(ADMIN);
+      const video = (await uploadMedia(app, editor, MP4, 'video/mp4')).body as { id: string; url: string };
+      const heavy = (await uploadMedia(app, editor, MP4, 'video/mp4')).body as { id: string; url: string };
+      const draft = (await uploadMedia(app, editor, MP4, 'video/mp4')).body as { id: string; url: string };
+      const image = (await uploadMedia(app, editor, PNG, 'image/png')).body as { id: string; url: string };
+      const live = await createPost(editor, 'banner video', 'PUBLISHED', {
+        content: `<p>Video</p><video src="${video.url}" controls></video><video src="${heavy.url}" controls></video>`,
+        thumbnailUrl: image.url,
+      });
+      await createPost(editor, 'banner video nháp', 'DRAFT', { content: `<p>Nháp</p><video src="${draft.url}"></video>` });
+      await prisma.media.update({ where: { id: BigInt(heavy.id) }, data: { size: 25 * 1024 * 1024 } });
+
+      try {
+        await admin.patch('/settings').send({ 'site.hero_video_id': draft.id }).expect(400);
+        await admin.patch('/settings').send({ 'site.hero_video_id': image.id }).expect(400);
+        const tooBig = await admin.patch('/settings').send({ 'site.hero_video_id': heavy.id }).expect(400);
+        expect(tooBig.body.message).toContain('tối đa 20 MB');
+
+        // Gallery trả dung lượng để ô chọn video báo quá nặng.
+        const gallery = (await http().get('/public/gallery').expect(200)).body as { mediaId: string; size: number }[];
+        expect(gallery.find((g) => g.mediaId === heavy.id)?.size).toBe(25 * 1024 * 1024);
+
+        await admin.patch('/settings').send({ 'site.hero_kind': 'video', 'site.hero_video_id': video.id }).expect(200);
+        const pub = (await http().get('/public/settings').expect(200)).body;
+        expect(pub).toMatchObject({ 'site.hero_kind': 'video', 'site.hero_video_url': video.url, 'site.hero_video_post': live.slug });
+        expect(Object.values(pub)).not.toContain(video.id);
+
+        await editor.post(`/posts/${live.id}/unpublish`).expect(200);
+        const after = (await http().get('/public/settings').expect(200)).body;
+        expect(after).not.toHaveProperty('site.hero_video_url');
+        expect(after).not.toHaveProperty('site.hero_video_post');
+      } finally {
+        await clearHomeSettings();
+      }
+    });
+
+    it('khoá mới: zod chặn giá trị sai; chưa cấu hình thì /public/settings trả mặc định', async () => {
+      const admin = await loginAs(ADMIN);
+      try {
+        await clearHomeSettings();
+        const defaults = (await http().get('/public/settings').expect(200)).body;
+        expect(defaults).toMatchObject({
+          'site.hero_kind': 'image',
+          'site.hero_layout': 'full',
+          'site.hero_height': 'medium',
+          'site.hero_overlay': 'medium',
+          'site.hero_focus': '50,50',
+          'site.home_sections': '',
+        });
+        for (const bad of [
+          { 'site.hero_kind': 'gif' },
+          { 'site.hero_layout': 'wide' },
+          { 'site.hero_height': 'huge' },
+          { 'site.hero_overlay': 'none' },
+          { 'site.hero_focus': '101,20' },
+          { 'site.hero_focus': '50' },
+          { 'site.hero_badge': 'x'.repeat(41) },
+          { 'site.hero_badge': '<b>Đậm</b>' },
+          { 'site.hero_tagline': 'y'.repeat(201) },
+          { 'site.home_sections': 'stats,khong-co' },
+          { 'site.home_sections': 'stats,stats' },
+          { 'site.hero_video_id': 'abc' },
+        ]) {
+          await admin.patch('/settings').send(bad).expect(400);
+        }
+        await admin
+          .patch('/settings')
+          .send({ 'site.hero_layout': 'contained', 'site.hero_focus': '30,70', 'site.hero_badge': 'Khai giảng 05/9', 'site.home_sections': 'news,stats' })
+          .expect(200);
+        const pub = (await http().get('/public/settings').expect(200)).body;
+        expect(pub).toMatchObject({
+          'site.hero_layout': 'contained',
+          'site.hero_focus': '30,70',
+          'site.hero_badge': 'Khai giảng 05/9',
+          'site.home_sections': 'news,stats',
+        });
+        await admin.patch('/settings').send({ 'site.home_sections': 'none' }).expect(200);
+      } finally {
+        await clearHomeSettings();
+      }
+    });
+
+    it('/public/stats chỉ có tổng số; học sinh đã nghỉ không được đếm', async () => {
+      const keys = (body: object) => Object.keys(body).sort((a, b) => a.localeCompare(b));
+      const before = (await http().get('/public/stats').expect(200)).body as Record<string, number>;
+      expect(keys(before)).toEqual(['classes', 'libraryItems', 'students', 'upcomingEvents']);
+      for (const v of Object.values(before)) expect(typeof v).toBe('number');
+
+      const enrollment = await prisma.classEnrollment.findFirstOrThrow({
+        where: { status: 'STUDYING', schoolYear: { isCurrent: true }, student: { status: { not: 'LOCKED' } } },
+      });
+      await prisma.classEnrollment.update({ where: { id: enrollment.id }, data: { status: 'DROPPED', leftAt: new Date() } });
+      try {
+        const after = (await http().get('/public/stats').expect(200)).body as Record<string, number>;
+        expect(after.students).toBe(before.students! - 1);
+      } finally {
+        await prisma.classEnrollment.update({ where: { id: enrollment.id }, data: { status: 'STUDYING', leftAt: null } });
+      }
+    });
+
+    it('/public/videos: video trong kho và YouTube của bài đã đăng, bài nháp không lọt, không URL ngoài', async () => {
+      const editor = await loginAs(EDITOR);
+      const video = (await uploadMedia(app, editor, MP4, 'video/mp4')).body as { url: string };
+      const draftVideo = (await uploadMedia(app, editor, MP4, 'video/mp4')).body as { url: string };
+      const live = await createPost(editor, 'video hoạt động', 'PUBLISHED', {
+        content: `<p>Hoạt động</p><video src="${video.url}" controls></video><div class="embed-youtube" data-youtube-id="aBcDeFgHiJ1"></div>`,
+      });
+      await createPost(editor, 'video hoạt động nháp', 'DRAFT', {
+        content: `<p>Nháp</p><video src="${draftVideo.url}"></video><div class="embed-youtube" data-youtube-id="zYxWvUtSrQ9"></div>`,
+      });
+      const list = (await http().get('/public/videos').expect(200)).body as Record<string, string>[];
+      expect(list.length).toBeLessThanOrEqual(8);
+      expect(list).toContainEqual({ kind: 'FILE', url: video.url, postSlug: live.slug, postTitle: `${TAG} video hoạt động` });
+      expect(list).toContainEqual({ kind: 'YOUTUBE', youtubeId: 'aBcDeFgHiJ1', postSlug: live.slug, postTitle: `${TAG} video hoạt động` });
+      const text = JSON.stringify(list);
+      expect(text).not.toContain(draftVideo.url);
+      expect(text).not.toContain('zYxWvUtSrQ9');
+      expect(text).not.toContain('youtube.com');
+    });
+  });
+
   describe('revalidate cache của web', () => {
     it('đăng, gỡ bài và đổi chuyên mục thì API gọi web kèm bí mật chung', async () => {
       const editor = await loginAs(EDITOR);
