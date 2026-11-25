@@ -292,6 +292,7 @@ describe('Website công khai & liên hệ (F01–F07, e2e)', () => {
       'site.hero_height',
       'site.hero_overlay',
       'site.hero_focus',
+      'site.hero_zoom',
       'site.hero_badge',
       'site.hero_tagline',
       'site.home_sections',
@@ -336,6 +337,71 @@ describe('Website công khai & liên hệ (F01–F07, e2e)', () => {
       }
     });
 
+    it('tải ảnh/video từ máy lên cho banner: không cần bài viết; chỉ setting:manage; đang dùng thì không xoá được', async () => {
+      const admin = await loginAs(ADMIN);
+      const editor = await loginAs(EDITOR);
+      const createdIds: string[] = [];
+      // Luồng như trình duyệt: presign → PUT → complete.
+      const upload = async (buffer: Buffer, mimeType: string) => {
+        const presign = (await admin.post('/settings/media/presign').send({ mimeType, size: buffer.length }).expect(201)).body;
+        createdIds.push(presign.id);
+        await http().put(presign.uploadUrl).set(presign.headers).send(buffer).expect(204);
+        return presign.id as string;
+      };
+      const complete = (id: string) => admin.post(`/settings/media/${id}/complete`);
+
+      try {
+        await editor.post('/settings/media/presign').send({ mimeType: 'image/png', size: PNG.length }).expect(403);
+        await editor.get('/settings/media').expect(403);
+        const heavy = await admin.post('/settings/media/presign').send({ mimeType: 'video/mp4', size: 21 * 1024 * 1024 }).expect(400);
+        expect(heavy.body.message).toContain('tối đa 20 MB');
+        await admin.post('/settings/media/presign').send({ mimeType: 'application/pdf', size: 1000 }).expect(400);
+
+        const imageId = await upload(PNG, 'image/png');
+        // Chưa hoàn tất kiểm tra thì chưa dùng làm banner được.
+        await admin.patch('/settings').send({ 'site.hero_media_id': imageId }).expect(400);
+        const image = (await complete(imageId).expect(200)).body as { mediaId: string; url: string };
+        const videoId = await upload(MP4, 'video/mp4');
+        const video = (await complete(videoId).expect(200)).body as { mediaId: string; url: string };
+        // Nội dung không đúng loại khai báo bị từ chối và xoá.
+        await complete(await upload(PNG, 'image/jpeg')).expect(400);
+        // Media thường (của bài) không hoàn tất qua đường này.
+        const normal = (await editor.post('/media/presign').send({ filename: 'a.png', mimeType: 'image/png', size: PNG.length }).expect(201)).body;
+        createdIds.push(normal.id);
+        await complete(normal.id).expect(404);
+
+        await admin
+          .patch('/settings')
+          .send({ 'site.hero_kind': 'video', 'site.hero_media_id': imageId, 'site.hero_video_id': videoId })
+          .expect(200);
+        const pub = (await http().get('/public/settings').expect(200)).body;
+        expect(pub).toMatchObject({ 'site.hero_image_url': image.url, 'site.hero_video_url': video.url });
+        expect(pub).not.toHaveProperty('site.hero_video_post');
+
+        // Không lẫn vào thư viện media của người soạn bài, không dùng/xoá được ở đó.
+        const library = (await editor.get('/media').expect(200)).body as { id: string }[];
+        expect(library.some((m) => m.id === imageId || m.id === videoId)).toBe(false);
+        await editor
+          .post('/posts')
+          .send({ title: `${TAG} dùng ảnh banner`, content: `<img data-media-id="${imageId}">` })
+          .expect(400);
+        await editor.delete(`/media/${imageId}`).expect(409);
+
+        const list = (await admin.get('/settings/media').expect(200)).body as { mediaId: string; inUse: boolean }[];
+        expect(list.find((m) => m.mediaId === imageId)?.inUse).toBe(true);
+        await editor.delete(`/settings/media/${imageId}`).expect(403);
+        await admin.delete(`/settings/media/${imageId}`).expect(409);
+
+        await admin.patch('/settings').send({ 'site.hero_media_id': '', 'site.hero_video_id': '' }).expect(200);
+        await admin.delete(`/settings/media/${imageId}`).expect(204);
+        await admin.patch('/settings').send({ 'site.hero_media_id': imageId }).expect(400);
+      } finally {
+        await clearHomeSettings();
+        await prisma.systemSetting.deleteMany({ where: { key: 'site.hero_media_id' } });
+        await prisma.media.deleteMany({ where: { id: { in: createdIds.map((id) => BigInt(id)) } } });
+      }
+    });
+
     it('khoá mới: zod chặn giá trị sai; chưa cấu hình thì /public/settings trả mặc định', async () => {
       const admin = await loginAs(ADMIN);
       try {
@@ -345,17 +411,20 @@ describe('Website công khai & liên hệ (F01–F07, e2e)', () => {
           'site.hero_kind': 'image',
           'site.hero_layout': 'full',
           'site.hero_height': 'medium',
-          'site.hero_overlay': 'medium',
+          'site.hero_overlay': 'none',
           'site.hero_focus': '50,50',
+          'site.hero_zoom': '100',
           'site.home_sections': '',
         });
         for (const bad of [
           { 'site.hero_kind': 'gif' },
           { 'site.hero_layout': 'wide' },
           { 'site.hero_height': 'huge' },
-          { 'site.hero_overlay': 'none' },
+          { 'site.hero_overlay': 'dam' },
           { 'site.hero_focus': '101,20' },
           { 'site.hero_focus': '50' },
+          { 'site.hero_zoom': '99' },
+          { 'site.hero_zoom': '301' },
           { 'site.hero_badge': 'x'.repeat(41) },
           { 'site.hero_badge': '<b>Đậm</b>' },
           { 'site.hero_tagline': 'y'.repeat(201) },

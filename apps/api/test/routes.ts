@@ -162,6 +162,10 @@ export const ROUTES: Record<string, Access> = {
 
   'GET /settings': ['system:read'],
   'PATCH /settings': ['setting:manage'],
+  'GET /settings/media': ['system:read'], // bước 49: ảnh/video tải từ máy lên cho banner trang chủ
+  'POST /settings/media/presign': ['setting:manage'],
+  'POST /settings/media/:id/complete': ['setting:manage'],
+  'DELETE /settings/media/:id': ['setting:manage'],
 
   'GET /system/health': 'public',
   'GET /system/status': ['system:read'],

@@ -5,8 +5,10 @@ import {
   formatHomeSections,
   HERO_DEFAULT_BADGE,
   HERO_DEFAULT_TAGLINE,
+  clampHeroZoom,
   heroConfigOf,
   HOME_SECTIONS,
+  panHeroFocus,
   parseHeroFocus,
   parseHomeSections,
   readHeroFocus,
@@ -16,9 +18,9 @@ import {
 
 // hero-style.ts nằm ở apps/web (để Tailwind quét được lớp): nạp động theo đường dẫn vì tsc của api không nhận tệp ngoài rootDir.
 type HeroStyleFn = (
-  config: Pick<HeroConfig, 'layout' | 'height' | 'overlay' | 'focus'>,
+  config: Pick<HeroConfig, 'layout' | 'height' | 'overlay' | 'focus' | 'zoom'>,
   mode?: 'responsive' | 'desktop' | 'mobile',
-) => { frame: string; height: string; overlayBase: string; overlayGradient: string; inner: string; objectPosition: string };
+) => { frame: string; height: string; overlayBase: string; overlayGradient: string; inner: string; media: { objectPosition: string; transform?: string; transformOrigin?: string } };
 let heroStyle: HeroStyleFn;
 beforeAll(async () => {
   const file = resolve(import.meta.dirname, '../../web/src/shared/lib/hero-style.ts');
@@ -33,6 +35,23 @@ describe('điểm lấy nét (site.hero_focus)', () => {
       expect(readHeroFocus(bad)).toBeNull();
     }
     expect(parseHeroFocus('x')).toEqual({ x: 50, y: 50 });
+  });
+});
+
+describe('tự căn chỉnh banner', () => {
+  it('độ phóng luôn trong 100–300, sai → 100', () => {
+    expect([clampHeroZoom('150'), clampHeroZoom('50'), clampHeroZoom('999'), clampHeroZoom('abc'), clampHeroZoom(undefined)]).toEqual([150, 100, 300, 100, 100]);
+  });
+
+  it('kéo ảnh sang phải thì lộ phần bên trái; chiều vừa khít khung không dời được; phóng to thì dời được cả hai chiều', () => {
+    const frame = { width: 800, height: 300 };
+    const media = { width: 1600, height: 900 }; // phủ kín: 800 × 450, dư 150 px chiều dọc
+    const center = { x: 50, y: 50 };
+    expect(panHeroFocus(center, { x: 100, y: 75 }, frame, media, 100)).toEqual({ x: 50, y: 0 });
+    expect(panHeroFocus(center, { x: 0, y: -30 }, frame, media, 100)).toEqual({ x: 50, y: 70 });
+    // Phóng 200%: 1600 × 900, dư 800 px ngang.
+    expect(panHeroFocus(center, { x: 80, y: 0 }, frame, media, 200)).toEqual({ x: 40, y: 50 });
+    expect(panHeroFocus(center, { x: -9999, y: 0 }, frame, media, 200).x).toBe(100);
   });
 });
 
@@ -55,7 +74,7 @@ describe('khối trang chủ (site.home_sections)', () => {
 describe('cấu hình banner', () => {
   it('giá trị sai hoặc trống → mặc định; chữ có < > bị bỏ qua', () => {
     const c = heroConfigOf({ 'site.hero_kind': 'gif', 'site.hero_height': 'high', 'site.hero_badge': '<b>x</b>', 'site.hero_tagline': '' });
-    expect(c).toMatchObject({ kind: 'image', layout: 'full', height: 'high', overlay: 'medium', focus: { x: 50, y: 50 } });
+    expect(c).toMatchObject({ kind: 'image', layout: 'full', height: 'high', overlay: 'none', focus: { x: 50, y: 50 } });
     expect(c.badge).toBe(HERO_DEFAULT_BADGE);
     expect(c.tagline).toBe(HERO_DEFAULT_TAGLINE);
     expect(heroConfigOf({ 'site.hero_badge': 'Khai giảng 05/9' }).badge).toBe('Khai giảng 05/9');
@@ -66,7 +85,9 @@ describe('cấu hình banner', () => {
     expect(full.frame).toContain('full-bleed');
     expect(full.frame).toContain('-mt-8');
     expect(full.height).toContain('md:min-h-[75svh]');
-    expect(full.objectPosition).toBe('20% 80%');
+    expect(full.media).toEqual({ objectPosition: '20% 80%' });
+    const zoomed = heroStyle(heroConfigOf({ 'site.hero_focus': '20,80', 'site.hero_zoom': '150' }));
+    expect(zoomed.media).toEqual({ objectPosition: '20% 80%', transform: 'scale(1.5)', transformOrigin: '20% 80%' });
     expect(full.inner).toContain('max-w-7xl');
 
     const contained = heroStyle(heroConfigOf({ 'site.hero_layout': 'contained', 'site.hero_height': 'medium' }));
@@ -77,6 +98,7 @@ describe('cấu hình banner', () => {
 
   it('lớp phủ đậm dần theo mức; xem trước dựng đúng kiểu máy tính/điện thoại (không phụ thuộc màn hình người sửa)', () => {
     const at = (overlay: string, mode?: 'desktop' | 'mobile') => heroStyle(heroConfigOf({ 'site.hero_overlay': overlay }), mode);
+    expect(at('none')).toMatchObject({ overlayBase: '', overlayGradient: '' });
     expect(at('light').overlayBase).toBe('bg-hero-to/20');
     expect(at('strong').overlayBase).toBe('bg-hero-to/45');
     expect(at('light').overlayGradient).toContain('lg:bg-linear-to-r');
