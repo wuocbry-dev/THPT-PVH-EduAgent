@@ -1,3 +1,4 @@
+import type { ImageShape } from './image-shape.js';
 import type { AgentPlanStepDto } from './agent-plans.js';
 
 export interface AgentChatRequest {
@@ -51,6 +52,8 @@ export interface AgentAttachment {
   caption?: string;
   // Các tệp cùng albumId được gửi chung một album Telegram (mặc định thành khối album ảnh).
   albumId?: string;
+  // Bước 50: hình dạng ảnh theo kích thước thật (ngang/vuông/dọc) để agent viết chú thích hợp; bố cục do code chọn.
+  shape?: ImageShape;
 }
 
 export interface AgentChatResponse {

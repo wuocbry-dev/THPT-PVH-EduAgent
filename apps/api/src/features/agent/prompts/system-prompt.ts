@@ -1,3 +1,4 @@
+import { IMAGE_SHAPE_NAMES } from '@pvh/shared';
 import { NEWS_LAYOUT, postBlocksGuide } from '../../posts/post-blocks-prompt.js';
 import type { AgentContext } from '../agent-tool.js';
 import { allowedToolNames } from '../agent-tool-rules.js';
@@ -44,12 +45,14 @@ function contextBlocks({ attachments, history, documents }: AgentContext): strin
     const lines = attachments.map((a) =>
       [
         `- mediaId ${a.mediaId}: ${KIND_NAMES[a.kind]} "${asData(a.name, 80)}" (${(a.size / MB).toFixed(1)} MB)`,
+        // Bước 50: chỉ nhãn từ danh sách đóng (không phải chữ người dùng nhập).
+        a.kind === 'IMAGE' && a.shape && a.shape !== 'unknown' ? `, ${IMAGE_SHAPE_NAMES[a.shape]}` : '',
         a.albumId ? `, album A${albums.indexOf(a.albumId) + 1}` : '',
         a.caption ? `, chú thích người gửi: "${asData(a.caption.replace(/\s+/g, ' '), CAPTION_MAX)}"` : '',
       ].join(''),
     );
     blocks.push(
-      `Tệp người dùng đã gửi và CHƯA gắn vào bài nào (bạn không xem được nội dung tệp, chỉ biết thông tin dưới đây; dùng mediaId để gắn vào bài). Ảnh cùng album mặc định thành một khối album; chú thích người gửi dùng làm figcaption; tệp (PDF, Word, Excel, PowerPoint) đưa vào attachments:\n<<<TEP_DINH_KEM\n${lines.join('\n')}\nTEP_DINH_KEM>>>`,
+      `Tệp người dùng đã gửi và CHƯA gắn vào bài nào (bạn không xem được nội dung tệp, chỉ biết thông tin dưới đây; dùng mediaId để gắn vào bài). Ảnh cùng album mặc định thành một khối album; một ảnh dùng kiểu img-auto (trang tự căn theo kích thước thật, ảnh dọc tự đặt cạnh chữ); chú thích người gửi dùng làm figcaption; tệp (PDF, Word, Excel, PowerPoint) đưa vào attachments:\n<<<TEP_DINH_KEM\n${lines.join('\n')}\nTEP_DINH_KEM>>>`,
     );
   }
   if (history && history.length > 0) {

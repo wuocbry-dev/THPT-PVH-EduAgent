@@ -10,6 +10,7 @@ import {
   mediaKindOf,
   TELEGRAM_MAX_FILE_BYTES,
   type AgentActionDto,
+  imageShape,
   type AgentAttachment,
   type AgentDocument,
   type MediaDto,
@@ -776,6 +777,8 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
         name: file.name.slice(0, 80),
         ...(caption ? { caption: caption.slice(0, CAPTION_MAX) } : {}),
         ...(albumId ? { albumId } : {}),
+        // Bước 50: ảnh ngang/dọc/vuông theo kích thước thật (để agent viết chú thích hợp; bố cục do trang tự chọn).
+        ...(saved.kind === 'IMAGE' ? { shape: imageShape(saved.width, saved.height) } : {}),
       },
     };
   }
