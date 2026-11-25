@@ -19,6 +19,7 @@ import { stripHtml } from '../../common/utils/sanitize-content.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { activeTeacherWhere } from '../academic/teacher.js';
 import { assertYearOpen } from '../academic/school-year-guard.js';
 import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
 import { contentMark, NotificationsService } from '../notifications/notifications.service.js';
@@ -170,7 +171,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
   private async candidates(date: string, slot: SlotRow, session: PeriodSession, extraAbsences: AbsenceLike[]): Promise<SubstituteCandidateDto[]> {
     const [teachers, daySlots, daySubs, absences, monthCounts, unavailable] = await Promise.all([
       this.prisma.user.findMany({
-        where: { status: 'ACTIVE', teacherProfile: { isNot: null }, id: { not: slot.teacherId } },
+        where: activeTeacherWhere({ status: 'ACTIVE', id: { not: slot.teacherId } }),
         select: {
           id: true,
           fullName: true,
@@ -523,7 +524,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
 
   private async teacherOrThrow(id: string) {
     const t = await this.prisma.user.findFirst({
-      where: { id: parseId(id), status: 'ACTIVE', teacherProfile: { isNot: null } },
+      where: activeTeacherWhere({ id: parseId(id), status: 'ACTIVE' }),
       select: { id: true, fullName: true },
     });
     if (!t) throw new BadRequestException('Không tìm thấy giáo viên đang hoạt động');

@@ -53,6 +53,7 @@ import type {
 import { activeEnrollmentWhere, enrolledThroughYearWhere } from './enrollment.js';
 import { assertYearOpen, closedYearName } from './school-year-guard.js';
 import { isHomeroomOf } from './homeroom.js';
+import { activeTeacherProfileWhere, activeTeacherWhere } from './teacher.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (v: string) => new Date(`${v}T00:00:00Z`);
@@ -398,7 +399,7 @@ export class AcademicService {
   async teacherOptions(actor: AuthUser): Promise<TeacherOptionDto[]> {
     assertPermission(actor, 'academic:manage');
     const rows = await this.prisma.teacherProfile.findMany({
-      where: { user: { status: { not: 'LOCKED' } } },
+      where: activeTeacherProfileWhere(),
       include: { user: { select: { fullName: true } } },
       orderBy: { teacherCode: 'asc' },
     });
@@ -437,7 +438,12 @@ export class AcademicService {
     const current = await this.classOrThrow(id);
     await assertYearOpen(this.prisma, current.schoolYearId);
     const homeroomTeacherId =
-      input.homeroomTeacherId === undefined ? undefined : await this.teacherIdOrNull(input.homeroomTeacherId);
+      input.homeroomTeacherId === undefined
+        ? undefined
+        : // Giữ nguyên chủ nhiệm hiện tại thì không kiểm lại (sửa tên lớp không bị chặn vì chủ nhiệm vừa bị khoá).
+          input.homeroomTeacherId !== null && current.homeroomTeacherId?.toString() === input.homeroomTeacherId
+          ? current.homeroomTeacherId
+          : await this.teacherIdOrNull(input.homeroomTeacherId);
     if (input.sessions) await this.assertSessionsFree([current], input.sessions);
     try {
       const row = await this.prisma.schoolClass.update({
@@ -853,9 +859,9 @@ export class AcademicService {
 
   private async teacherIdOrNull(id: string | null | undefined): Promise<bigint | null> {
     if (!id) return null;
-    const teacher = await this.prisma.teacherProfile.findUnique({ where: { userId: parseId(id) } });
-    if (!teacher) throw new BadRequestException('Giáo viên chủ nhiệm phải là giáo viên có hồ sơ giáo viên');
-    return teacher.userId;
+    const teacher = await this.prisma.user.findFirst({ where: activeTeacherWhere({ id: parseId(id) }), select: { id: true } });
+    if (!teacher) throw new BadRequestException('Giáo viên chủ nhiệm phải là giáo viên (có hồ sơ giáo viên, vai trò Giáo viên, chưa khoá)');
+    return teacher.id;
   }
 
   private conflictOr(err: unknown, message: string): unknown {

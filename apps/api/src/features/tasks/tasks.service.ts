@@ -36,6 +36,7 @@ import {
   type AuditChannel,
 } from '../audit-log/audit-log.service.js';
 import { NotificationsService, vnDayMark } from '../notifications/notifications.service.js';
+import { activeTeacherProfileWhere, activeTeacherWhere } from '../academic/teacher.js';
 import { PrivateFilesService, toPrivateFileDto } from '../private-files/private-files.service.js';
 import type {
   AssigneeSelection,
@@ -887,7 +888,7 @@ export class TasksService {
         throw new BadRequestException('Không tìm thấy tổ chuyên môn đã chọn');
       }
       const teachers = await this.prisma.teacherProfile.findMany({
-        where: { departmentId: { in: ids }, user: { status: 'ACTIVE' } },
+        where: activeTeacherProfileWhere({ departmentId: { in: ids } }, { status: 'ACTIVE' }),
         select: { userId: true },
       });
       for (const t of teachers) out.add(t.userId.toString());
@@ -909,7 +910,7 @@ export class TasksService {
       return [...new Set(classes.map((c) => c.homeroomTeacherId!.toString()))].map((u) => BigInt(u));
     }
     const teachers = await this.prisma.user.findMany({
-      where: { status: 'ACTIVE', roles: { some: { role: { code: 'TEACHER' } } } },
+      where: activeTeacherWhere({ status: 'ACTIVE' }),
       select: { id: true },
     });
     return teachers.map((t) => t.id);

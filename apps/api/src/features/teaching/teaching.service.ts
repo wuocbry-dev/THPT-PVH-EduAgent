@@ -41,6 +41,7 @@ import { computeSummary } from './teaching-summary.js';
 import { assertYearOpen } from '../academic/school-year-guard.js';
 import { vnToday } from '../timetable/timetable-dates.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { activeTeacherProfileWhere, activeTeacherWhere } from '../academic/teacher.js';
 
 const ASSIGNMENT_INCLUDE = {
   semester: true,
@@ -486,7 +487,7 @@ export class TeachingService {
       }),
       // Giáo viên đã khoá (nghỉ việc) chỉ lấy khi còn phân công trong năm, để cảnh báo chuyển phân công.
       this.prisma.teacherProfile.findMany({
-        where: { OR: [{ user: { status: { not: 'LOCKED' } } }, { user: { teachingAssignments: { some: { schoolYearId: year.id } } } }] },
+        where: { OR: [activeTeacherProfileWhere(), { user: { teachingAssignments: { some: { schoolYearId: year.id } } } }] },
         include: { user: { select: { fullName: true, status: true } }, department: true },
       }),
     ]);
@@ -643,10 +644,11 @@ export class TeachingService {
 
   private async teacherOrThrow(id: string) {
     const teacher = await this.prisma.user.findFirst({
-      where: { id: parseId(id), teacherProfile: { isNot: null } },
+      // status: undefined → lấy cả người đã khoá để báo đúng lý do bên dưới.
+      where: activeTeacherWhere({ id: parseId(id), status: undefined }),
       include: { teacherProfile: { include: { department: true } } },
     });
-    if (!teacher) throw new BadRequestException('Giáo viên không tồn tại hoặc chưa có hồ sơ giáo viên');
+    if (!teacher) throw new BadRequestException('Giáo viên không tồn tại, chưa có hồ sơ giáo viên hoặc không còn vai trò Giáo viên');
     if (teacher.status === 'LOCKED') throw new BadRequestException('Giáo viên đang bị khóa');
     return teacher;
   }

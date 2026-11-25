@@ -7,6 +7,7 @@ import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { PostsService } from '../posts/posts.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { activeTeacherProfileWhere } from '../academic/teacher.js';
 
 const TZ = 'Asia/Ho_Chi_Minh';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -77,7 +78,7 @@ export class SystemService {
     const [classes, students, teachers] = await Promise.all([
       year ? this.prisma.schoolClass.count({ where: { schoolYearId: year.id } }) : 0,
       year ? this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ schoolYearId: year.id, student: { status: { not: 'LOCKED' } } }) }) : 0,
-      this.prisma.teacherProfile.count({ where: { user: { status: { not: 'LOCKED' } } } }),
+      this.prisma.teacherProfile.count({ where: activeTeacherProfileWhere() }),
     ]);
     return { schoolYearName: year?.name ?? null, classes, students, teachers };
   }
