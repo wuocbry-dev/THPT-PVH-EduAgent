@@ -1,6 +1,10 @@
 import type {
   ClassDto,
+  CompleteProfileRequest,
+  CompleteProfileResultDto,
   CreateUserRequest,
+  CreateUserResultDto,
+  DepartmentDto,
   Permission,
   Role,
   RoleDto,
@@ -17,6 +21,8 @@ export interface UserFilters {
   status: UserStatus | "";
   role: Role | "";
   classId: string;
+  // Bước 48: chỉ tài khoản có vai trò Giáo viên/Học sinh mà thiếu hồ sơ.
+  missingProfile: boolean;
   page: number;
 }
 
@@ -28,15 +34,20 @@ export function listUsers(filters: UserFilters) {
   if (filters.status) params.set("status", filters.status);
   if (filters.role) params.set("role", filters.role);
   if (filters.classId) params.set("classId", filters.classId);
+  if (filters.missingProfile) params.set("missingProfile", "true");
   return api<UserListDto>(`/users?${params}`);
 }
 
 export function createUser(body: CreateUserRequest) {
-  return api<UserDto>("/users", { method: "POST", body: JSON.stringify(body) });
+  return api<CreateUserResultDto>("/users", { method: "POST", body: JSON.stringify(body) });
 }
 
 export function updateUser(id: string, body: UpdateUserRequest) {
   return api<UserDto>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export function completeProfile(id: string, body: CompleteProfileRequest) {
+  return api<CompleteProfileResultDto>(`/users/${id}/profile`, { method: "POST", body: JSON.stringify(body) });
 }
 
 export function setUserStatus(id: string, status: UserStatus) {
@@ -55,7 +66,12 @@ export function updateRolePermissions(role: Role, permissions: Permission[]) {
   return api<RoleDto>(`/roles/${role}/permissions`, { method: "PUT", body: JSON.stringify({ permissions }) });
 }
 
-// Lớp của năm học hiện hành, để lọc danh sách người dùng theo lớp.
+// Lớp của năm học hiện hành, để lọc danh sách người dùng theo lớp (và chọn lớp chủ nhiệm/lớp học khi nhập hồ sơ).
 export function listClassOptions() {
   return api<ClassDto[]>("/academic/classes");
+}
+
+// Tổ chuyên môn, để chọn khi nhập hồ sơ giáo viên (bước 48).
+export function listDepartmentOptions() {
+  return api<DepartmentDto[]>("/academic/departments");
 }

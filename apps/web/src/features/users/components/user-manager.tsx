@@ -12,24 +12,42 @@ import {
 } from "@pvh/shared";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { reissueActivationCode, SlipSheet } from "@/features/roster";
+import { reissueActivationCode, SlipResult } from "@/features/roster";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 
 import {
   listClassOptions,
+  listDepartmentOptions,
   listUsers,
   resetUserPassword,
   setUserStatus,
   USERS_PAGE_SIZE,
   type UserFilters,
 } from "../api/users-api";
+import { CompleteProfileDialog } from "./complete-profile-dialog";
+import type { ProfileOptions } from "./profile-fields";
 import { UserForm } from "./user-form";
-import { Button, buttonStyles, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, useConfirm, usePrompt, useToast } from "@/shared/ui";
+import {
+  Badge,
+  Button,
+  buttonStyles,
+  Checkbox,
+  EmptyState,
+  errorClass,
+  ErrorState,
+  Input,
+  Select,
+  Skeleton,
+  Table,
+  useConfirm,
+  usePrompt,
+  useToast,
+} from "@/shared/ui";
 import { BulkVerifyButton, setNotifyLoginFor } from "@/features/notify-email";
 
 type Editing = { mode: "create" } | { mode: "edit"; user: UserDto } | null;
 
-const EMPTY_FILTERS: UserFilters = { q: "", status: "", role: "", classId: "", page: 1 };
+const EMPTY_FILTERS: UserFilters = { q: "", status: "", role: "", classId: "", missingProfile: false, page: 1 };
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function UserManager() {
@@ -42,8 +60,10 @@ export function UserManager() {
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
-  const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
-  // Phiếu vừa cấp lại: mã kích hoạt chỉ có ở đây, đóng panel là mất.
+  const [options, setOptions] = useState<ProfileOptions>({ departments: [], classes: [] });
+  const classes = options.classes;
+  const [completing, setCompleting] = useState<UserDto | null>(null);
+  // Phiếu vừa cấp (tạo mới, bổ sung hồ sơ, cấp lại): mã kích hoạt chỉ có ở đây, đóng panel là mất.
   const [slip, setSlip] = useState<AccountSlipDto | null>(null);
   // Tăng sau mỗi thay đổi để tải lại danh sách.
   const [version, setVersion] = useState(0);
@@ -63,10 +83,10 @@ export function UserManager() {
   }, [filters, version]);
 
   useEffect(() => {
-    // Người không có quyền học vụ không lọc được theo lớp (lỗi bỏ qua).
-    listClassOptions()
-      .then(setClasses)
-      .catch(() => undefined);
+    // Lớp (lọc, chọn lớp chủ nhiệm/lớp học) và tổ (hồ sơ giáo viên). Người không có quyền học vụ thì danh sách trống (lỗi bỏ qua).
+    void Promise.all([listClassOptions().catch(() => []), listDepartmentOptions().catch(() => [])]).then(([cls, departments]) =>
+      setOptions({ classes: cls, departments }),
+    );
   }, []);
 
   const reload = () => setVersion((v) => v + 1);
@@ -79,6 +99,7 @@ export function UserManager() {
       status: String(form.get("status")) as UserFilters["status"],
       role: String(form.get("role")) as UserFilters["role"],
       classId: String(form.get("classId")),
+      missingProfile: form.get("missingProfile") === "on",
       page: 1,
     });
   }
@@ -98,7 +119,7 @@ export function UserManager() {
     const newPassword = await promptFor({
       title: `Đặt mật khẩu hộ cho ${user.fullName}`,
       message:
-        "Nên dùng “Cấp lại mã kích hoạt” thay thế: người dùng tự đặt mật khẩu, quản trị không biết mật khẩu. Nếu vẫn đặt hộ: mọi phiên đăng nhập của người này bị đăng xuất, và họ phải đổi mật khẩu ngay lần đăng nhập tới (web và Telegram đều bị chặn đến khi đổi).",
+        "Nên dùng “Cấp lại mã kích hoạt” thay thế: người dùng tự đặt mật khẩu, quản trị không biết mật khẩu. Nếu vẫn đặt hộ: mọi phiên đăng nhập của người này bị đăng xuất, họ phải đổi mật khẩu ngay lần đăng nhập tới (web và Telegram đều bị chặn đến khi đổi), và phiếu kích hoạt chưa dùng của họ hết hiệu lực.",
       label: "Mật khẩu mới",
       hint: `Ít nhất ${PASSWORD_MIN_LENGTH} ký tự.`,
       kind: "password",
@@ -176,6 +197,7 @@ export function UserManager() {
               </option>
             ))}
           </Select>
+          <Checkbox name="missingProfile" label="Thiếu hồ sơ" />
           <Button type="submit" variant="secondary">
             Lọc
           </Button>
@@ -190,9 +212,25 @@ export function UserManager() {
         <UserForm
           key={editing.mode === "edit" ? editing.user.id : "create"}
           user={editing.mode === "edit" ? editing.user : undefined}
+          options={options}
           onCancel={() => setEditing(null)}
-          onSaved={() => {
+          onSaved={(created) => {
+            toast.success(created ? `Đã tạo tài khoản cho ${created.fullName}. In phiếu kích hoạt bên dưới.` : "Đã lưu thay đổi");
             setEditing(null);
+            if (created) setSlip(created);
+            reload();
+          }}
+        />
+      )}
+      {completing && (
+        <CompleteProfileDialog
+          user={completing}
+          options={options}
+          onClose={() => setCompleting(null)}
+          onDone={(issued) => {
+            toast.success(`Đã bổ sung hồ sơ cho ${completing.fullName}`);
+            setCompleting(null);
+            if (issued) setSlip(issued);
             reload();
           }}
         />
@@ -201,22 +239,7 @@ export function UserManager() {
       {error && <p className={errorClass}>{error}</p>}
       {loadError && <ErrorState message={loadError} onRetry={reload} />}
 
-      {slip && (
-        <section className="space-y-3 rounded-xl border border-warning/40 p-4 print:border-0 print:p-0" aria-label="Phiếu tài khoản mới">
-          <p className="text-sm print:hidden">
-            <strong>Mã kích hoạt chỉ hiện một lần ngay bây giờ.</strong> Hãy in phiếu cho {slip.fullName} trước khi đóng.
-          </p>
-          <SlipSheet slips={[slip]} />
-          <div className="flex gap-2 print:hidden">
-            <Button onClick={() => window.print()} >
-              In phiếu
-            </Button>
-            <Button onClick={() => setSlip(null)} variant="secondary">
-              Đóng
-            </Button>
-          </div>
-        </section>
-      )}
+      {slip && <SlipResult slips={[slip]} onClose={() => setSlip(null)} intro={`Phiếu của ${slip.fullName}.`} />}
 
       {result === null && !error ? (
         <Skeleton />
@@ -242,7 +265,14 @@ export function UserManager() {
                     <td className="py-2 pr-4 font-mono">{user.code ?? ""}</td>
                     <td className="py-2 pr-4">{user.email ?? "—"}</td>
                     <td className="py-2 pr-4">{user.className ?? ""}</td>
-                    <td className="py-2 pr-4">{user.roles.map((r) => ROLE_NAMES[r]).join(", ")}</td>
+                    <td className="py-2 pr-4">
+                      {user.roles.map((r) => ROLE_NAMES[r]).join(", ")}
+                      {user.missingProfile && (
+                        <div className="mt-1">
+                          <Badge tone="warning">Thiếu hồ sơ</Badge>
+                        </div>
+                      )}
+                    </td>
                     <td className={`py-2 pr-4 ${user.status === "LOCKED" ? "text-danger" : ""}`}>
                       {USER_STATUS_NAMES[user.status]}
                     </td>
@@ -251,6 +281,11 @@ export function UserManager() {
                       <Button size="sm" variant="ghost" onClick={() => setEditing({ mode: "edit", user })}>
                         Sửa
                       </Button>
+                      {user.missingProfile && (
+                        <Button size="sm" variant="secondary" onClick={() => setCompleting(user)}>
+                          Bổ sung hồ sơ
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" onClick={() => toggleLock(user)}>
                         {user.status === "LOCKED" ? "Mở khóa" : "Khóa"}
                       </Button>
@@ -266,7 +301,7 @@ export function UserManager() {
                           {user.personalEmailLogin ? "Tắt đăng nhập bằng email cá nhân" : "Cho đăng nhập bằng email cá nhân"}
                         </Button>
                       )}
-                      {user.code && user.status !== "LOCKED" && (
+                      {user.status !== "LOCKED" && (
                         <Button size="sm" variant="ghost" onClick={() => reissue(user)}>
                           Cấp lại mã kích hoạt
                         </Button>
