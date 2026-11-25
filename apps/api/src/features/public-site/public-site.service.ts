@@ -191,7 +191,7 @@ export class PublicSiteService {
     const video = videoId ? await findPublishedMedia(this.prisma, videoId, 'VIDEO') : null;
     if (video) {
       out['site.hero_video_url'] = video.url;
-      out['site.hero_video_post'] = video.postSlug;
+      if (video.postSlug) out['site.hero_video_post'] = video.postSlug;
     }
     // Bước 41: cờ hiển thị ô "Hỏi nhà trường" (đổi cấu hình nào cũng làm mới cache "settings" của web).
     const switches = await this.prisma.systemSetting.findMany({ where: { key: { in: ['agent.enabled', 'agent.public_enabled'] } } });

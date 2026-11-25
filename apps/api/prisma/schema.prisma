@@ -335,6 +335,8 @@ model Media {
   kind        MediaKind        @default(IMAGE)
   mimeType    String           @map("mime_type") @db.VarChar(80)
   size        Int
+  // Bước 49: ảnh/video quản trị tải lên riêng cho banner trang chủ (công khai, không cần nằm trong bài viết nào).
+  forSite     Boolean          @default(false) @map("for_site")
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
   post        Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
   uploader    User             @relation(fields: [uploadedBy], references: [id])

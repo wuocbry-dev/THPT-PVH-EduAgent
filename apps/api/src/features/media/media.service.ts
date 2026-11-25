@@ -73,6 +73,7 @@ export class MediaService {
     input: PresignInput,
     meta: ActionMeta = {},
     check: UploadPermissionCheck = canUploadForPosts,
+    opts: { forSite?: boolean } = {},
   ): Promise<MediaPresignDto> {
     check(user);
     const type = mediaTypeByMime(input.mimeType);
@@ -97,6 +98,7 @@ export class MediaService {
         kind: type.kind,
         mimeType: type.mime,
         size: input.size,
+        forSite: opts.forSite ?? false,
         uploadedBy: BigInt(user.id),
       },
     });
@@ -200,6 +202,15 @@ export class MediaService {
     return toMediaDto(ready);
   }
 
+  // Bước 49: hoàn tất media tải riêng cho banner; id của media thường → 404 (không dùng đường này để hoàn tất file của bài).
+  async completeSite(user: AuthUser, id: string, meta: ActionMeta, check: UploadPermissionCheck): Promise<Media> {
+    check(user);
+    const found = await this.prisma.media.findFirst({ where: { id: parseId(id), forSite: true }, select: { id: true } });
+    if (!found) throw new NotFoundException('Không tìm thấy file');
+    await this.complete(user, id, meta, check);
+    return this.prisma.media.findUniqueOrThrow({ where: { id: found.id } });
+  }
+
   // Tạo bản ghi từ dữ liệu phía server (vd. bot Telegram nhận ảnh): tự nhận dạng loại, kiểm tra dung lượng, tải lên kho.
   // Bước 44: `check` cho luồng khác bài viết (ảnh bìa thư viện khi thủ thư/BGH duyệt đề xuất: library:manage).
   async createFromBuffer(
@@ -261,7 +272,8 @@ export class MediaService {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return [];
     const rows = await this.prisma.media.findMany({
-      where: { id: { in: unique.map((id) => parseId(id)) }, status: 'READY' },
+      // Bước 49: media tải riêng cho banner trang chủ không dùng trong bài (xoá banner sẽ làm hỏng bài).
+      where: { id: { in: unique.map((id) => parseId(id)) }, status: 'READY', forSite: false },
     });
     const allowOthers = opts.allowOthers ?? can(user, 'post:approve');
     const usable = rows.filter(
@@ -302,6 +314,7 @@ export class MediaService {
     const items = await this.prisma.media.findMany({
       where: {
         status: 'READY',
+        forSite: false,
         kind: kind ?? { in: ['IMAGE', 'VIDEO'] },
         ...(can(user, 'post:approve') ? {} : { uploadedBy: BigInt(user.id) }),
       },
@@ -315,7 +328,27 @@ export class MediaService {
   async remove(user: AuthUser, id: string, meta: ActionMeta = {}): Promise<void> {
     assertPermission(user, 'post:create');
     const media = await this.ownedOrThrow(user, id);
+    if (media.forSite) throw new ConflictException('Ảnh/video này tải lên cho banner trang chủ, chỉ xoá được ở trang Cấu hình');
+    await this.removeUnused(user, media, meta);
+  }
 
+  // ── Bước 49: ảnh/video quản trị tải lên riêng cho banner trang chủ (người gọi kiểm quyền setting:manage trước) ──
+
+  listSite(): Promise<Media[]> {
+    return this.prisma.media.findMany({
+      where: { status: 'READY', forSite: true, kind: { in: ['IMAGE', 'VIDEO'] } },
+      orderBy: { id: 'desc' },
+      take: MAX_LIST,
+    });
+  }
+
+  async removeSite(user: AuthUser, id: string, meta: ActionMeta = {}): Promise<void> {
+    const media = await this.prisma.media.findFirst({ where: { id: parseId(id), forSite: true } });
+    if (!media) throw new NotFoundException('Không tìm thấy file');
+    await this.removeUnused(user, media, meta);
+  }
+
+  private async removeUnused(user: AuthUser, media: Media, meta: ActionMeta): Promise<void> {
     const using = await this.prisma.post.findMany({
       where: {
         status: { in: [...PROTECTED_POST_STATUSES] },

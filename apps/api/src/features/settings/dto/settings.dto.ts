@@ -8,8 +8,12 @@ import {
   HERO_OVERLAYS,
   HERO_TAGLINE_MAX,
   HERO_TEXT_BAD,
+  HERO_ZOOM_MAX,
+  HERO_ZOOM_MIN,
   HOME_SECTIONS,
   HOME_SECTIONS_NONE,
+  MEDIA_IMAGE_MIME_TYPES,
+  MEDIA_VIDEO_MIME_TYPES,
   QUIET_TIME_RE,
   readHeroFocus,
   RETENTION_MAX_DAYS,
@@ -51,6 +55,15 @@ function isVnDate(text: string): boolean {
   return d.getUTCDate() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1;
 }
 
+// Bước 49: tải ảnh/video từ máy lên cho banner (dung lượng kiểm ở service/MediaService).
+export const siteMediaPresignSchema = z
+  .object({
+    mimeType: z.enum([...MEDIA_IMAGE_MIME_TYPES, ...MEDIA_VIDEO_MIME_TYPES], 'Chỉ chấp nhận ảnh JPEG, PNG, WebP, GIF hoặc video MP4, WebM'),
+    size: z.number().int().positive(),
+  })
+  .strict();
+export type SiteMediaPresignInput = z.infer<typeof siteMediaPresignSchema>;
+
 export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
   'school.name': text(150),
   'school.address': text(255),
@@ -79,6 +92,7 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .string()
     .trim()
     .refine((v) => readHeroFocus(v) !== null, 'Điểm lấy nét phải có dạng x,y (mỗi số từ 0 đến 100)'),
+  'site.hero_zoom': intIn(HERO_ZOOM_MIN, HERO_ZOOM_MAX),
   'site.hero_badge': optionalOr(heroText(HERO_BADGE_MAX)),
   'site.hero_tagline': optionalOr(heroText(HERO_TAGLINE_MAX)),
   'site.home_sections': optionalOr(

@@ -71,6 +71,7 @@ export const PUBLIC_HOME_KEYS = [
   'site.hero_height',
   'site.hero_overlay',
   'site.hero_focus',
+  'site.hero_zoom',
   'site.hero_badge',
   'site.hero_tagline',
   'site.home_sections',
@@ -90,6 +91,17 @@ export interface GalleryItemDto {
   postTitle: string;
   // Bước 49: dung lượng (byte), để ô chọn video banner báo video quá nặng.
   size: number;
+}
+
+// Bước 49 – ảnh/video quản trị tải lên riêng cho banner (GET /api/settings/media), không nằm trong bài viết.
+export interface SiteMediaDto {
+  mediaId: string;
+  url: string;
+  kind: 'IMAGE' | 'VIDEO';
+  size: number;
+  createdAt: string;
+  // Đang được chọn làm ảnh/video banner (không xoá được).
+  inUse: boolean;
 }
 
 // ───────────────────────────── Liên hệ (F07) ─────────────────────────────
