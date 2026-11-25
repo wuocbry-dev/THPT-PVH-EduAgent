@@ -147,11 +147,13 @@ export const ROUTES: Record<string, Access> = {
   'POST /public/ask/stream': 'public', // bước 42: theo luồng SSE; tối đa 3 luồng đang chạy mỗi IP
   'POST /public/ask': 'public', // bước 41: "Hỏi nhà trường" – chỉ tool đọc dữ liệu công khai; công tắc agent.public_enabled, câu/giờ/IP, trần chi phí riêng
 
-  'GET /roster/templates/:kind': ['student:import'],
+  'GET /roster/templates/:kind': ['student:import|academic:manage'], // mẫu giáo viên vẫn cần student:import
   'POST /roster/import/:kind/preview': ['student:import'],
-  'POST /roster/import/:previewId/confirm': ['student:import'],
+  'POST /roster/classes/:classId/import/preview': ['academic:manage'],
+  'POST /roster/classes/:classId/students': ['academic:manage'],
+  'POST /roster/import/:previewId/confirm': ['student:import|academic:manage'], // bản cả trường: student:import; theo lớp: academic:manage
   'POST /roster/users/:userId/activation-code': ['student:import'], // hoặc giáo viên chủ nhiệm của học sinh đó
-  'POST /roster/classes/:classId/activation-codes': ['student:import'],
+  'POST /roster/classes/:classId/activation-codes': ['academic:manage'], // hoặc giáo viên chủ nhiệm đúng lớp
 
   'GET /roles': ['user:manage'],
   'PUT /roles/:code/permissions': ['user:manage'],
@@ -397,6 +399,7 @@ export const ROUTES: Record<string, Access> = {
   'GET /users': ['user:manage'],
   'POST /users': ['user:manage'],
   'PATCH /users/:id': ['user:manage'],
+  'POST /users/:id/profile': ['user:manage'],
   'PATCH /users/:id/status': ['user:manage'],
   'POST /users/:id/reset-password': ['user:manage'],
   // Bước 26: phiên đăng nhập, buộc đăng xuất, khoá/đăng xuất hàng loạt (nhập lại mật khẩu).

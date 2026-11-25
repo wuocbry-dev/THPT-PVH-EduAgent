@@ -49,21 +49,25 @@ describe('Người dùng & phân quyền (F11, e2e)', () => {
     return agent;
   }
 
+  // Bước 48: tạo không có mật khẩu (chờ kích hoạt + phiếu), rồi kích hoạt bằng mã trong phiếu để đăng nhập được.
+  // Nhân sự không phải giáo viên để khỏi phải nhập hồ sơ giáo viên.
   async function createUser(
     admin: ReturnType<typeof request.agent>,
     tag: string,
-    roles: string[] = ['TEACHER'],
+    roles: string[] = ['EDITOR'],
   ) {
     const res = await admin
       .post('/users')
-      .send({
-        email: newEmail(tag),
-        fullName: `Người dùng ${tag}`,
-        password: PASSWORD,
-        roles,
-      })
+      .send({ email: newEmail(tag), fullName: `Người dùng ${tag}`, roles })
       .expect(201);
-    return res.body as { id: string; email: string; status: string };
+    const { user, slip } = res.body as { user: { id: string; email: string; status: string }; slip: { loginId: string; activationCode: string } };
+    expect(user.status).toBe('PENDING');
+    expect(slip.loginId).toBe(user.email);
+    await request(app.getHttpServer())
+      .post('/auth/activate')
+      .send({ identifier: slip.loginId, activationCode: slip.activationCode, newPassword: PASSWORD })
+      .expect(200);
+    return { ...user, status: 'ACTIVE', activationCode: slip.activationCode };
   }
 
   async function auditCount(action: string, targetId: string) {
@@ -86,12 +90,7 @@ describe('Người dùng & phân quyền (F11, e2e)', () => {
       await agent.get('/users').expect(403);
       await agent
         .post('/users')
-        .send({
-          email: newEmail('trai-phep'),
-          fullName: 'Trái phép',
-          password: PASSWORD,
-          roles: ['TEACHER'],
-        })
+        .send({ email: newEmail('trai-phep'), fullName: 'Trái phép', roles: ['EDITOR'] })
         .expect(403);
       await agent.patch('/users/1').send({ fullName: 'Đổi tên' }).expect(403);
       await agent.patch('/users/1/status').send({ status: 'LOCKED' }).expect(403);
@@ -142,20 +141,15 @@ describe('Người dùng & phân quyền (F11, e2e)', () => {
 
       await admin
         .post('/users')
-        .send({
-          email: created.email,
-          fullName: 'Trùng email',
-          password: PASSWORD,
-          roles: ['TEACHER'],
-        })
+        .send({ email: created.email, fullName: 'Trùng email', roles: ['EDITOR'] })
         .expect(409);
 
       const updated = await admin
         .patch(`/users/${created.id}`)
-        .send({ fullName: 'Tên mới', phone: '0901234567', roles: ['EDITOR', 'TEACHER'] })
+        .send({ fullName: 'Tên mới', phone: '0901234567', roles: ['EDITOR', 'PRINCIPAL'] })
         .expect(200);
       expect(updated.body.fullName).toBe('Tên mới');
-      expect(updated.body.roles.sort()).toEqual(['EDITOR', 'TEACHER']);
+      expect(updated.body.roles.sort()).toEqual(['EDITOR', 'PRINCIPAL']);
       expect(await auditCount('user.update', created.id)).toBe(1);
 
       const me = await (await loginAs(created.email)).get('/auth/me').expect(200);
@@ -235,7 +229,7 @@ describe('Người dùng & phân quyền (F11, e2e)', () => {
         await helperSession.get('/users').expect(401);
         await admin
           .patch(`/users/${adminId}`)
-          .send({ roles: ['TEACHER'] })
+          .send({ roles: ['EDITOR'] })
           .expect(400);
         const still = await admin.get('/auth/me').expect(200);
         expect(still.body.roles).toContain('ADMIN');
@@ -247,10 +241,12 @@ describe('Người dùng & phân quyền (F11, e2e)', () => {
       }
     });
 
-    it('đặt lại mật khẩu: mật khẩu cũ hết hiệu lực, phiên cũ bị đăng xuất', async () => {
+    it('đặt lại mật khẩu: mật khẩu cũ hết hiệu lực, phiên cũ bị đăng xuất, phiếu kích hoạt cũ hết hiệu lực', async () => {
       const admin = await loginAs(ADMIN);
       const created = await createUser(admin, 'dat-lai');
       const session = await loginAs(created.email);
+      // Bước 48: phiếu còn hạn (cấp lại mã) không được dùng để đặt mật khẩu khác sau khi quản trị đặt lại.
+      const reissued = await admin.post(`/roster/users/${created.id}/activation-code`).expect(200);
 
       await admin
         .post(`/users/${created.id}/reset-password`)
@@ -268,6 +264,11 @@ describe('Người dùng & phân quyền (F11, e2e)', () => {
         .expect(401);
       await loginAs(created.email, 'MatKhauMoi@1');
       await session.post('/auth/refresh').expect(401);
+      await request(app.getHttpServer())
+        .post('/auth/activate')
+        .send({ identifier: created.email, activationCode: reissued.body.activationCode, newPassword: 'MatKhauKhac@2' })
+        .expect(400);
+      await loginAs(created.email, 'MatKhauMoi@1');
     });
   });
 
@@ -285,7 +286,11 @@ describe('Người dùng & phân quyền (F11, e2e)', () => {
 
     it('sửa quyền của vai trò có hiệu lực ngay và ghi audit log', async () => {
       const admin = await loginAs(ADMIN);
-      const created = await createUser(admin, 'hoc-sinh', ['STUDENT']);
+      // Bước 48: không tạo được vai trò Học sinh qua trang Người dùng; đặt thẳng vai trò bằng Prisma (chỉ để thử quyền).
+      const created = await createUser(admin, 'hoc-sinh');
+      const studentRole = await prisma.role.findUniqueOrThrow({ where: { code: 'STUDENT' } });
+      await prisma.userRole.deleteMany({ where: { userId: BigInt(created.id) } });
+      await prisma.userRole.create({ data: { userId: BigInt(created.id), roleId: studentRole.id } });
       const student = await loginAs(created.email);
       await student.get('/posts/manage').expect(403);
 

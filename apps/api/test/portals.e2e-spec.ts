@@ -100,32 +100,34 @@ describe('Cổng theo vai trò (bước 15, e2e)', () => {
 
   describe('đổi vai trò thì thu hồi phiên đăng nhập', () => {
     it('đổi vai trò → refresh token cũ không dùng được; chỉ sửa tên thì phiên giữ nguyên', async () => {
-      const created = (
-        await admin
-          .post('/users')
-          .send({ email: TEMP_EMAIL, fullName: 'Người thử cổng', password: PASSWORD, roles: ['TEACHER'] })
-          .expect(201)
-      ).body as { id: string };
+      // Bước 48: tài khoản mới chờ kích hoạt; kích hoạt bằng mã trong phiếu rồi mới đăng nhập.
+      const { user: created, slip } = (
+        await admin.post('/users').send({ email: TEMP_EMAIL, fullName: 'Người thử cổng', roles: ['EDITOR'] }).expect(201)
+      ).body as { user: { id: string }; slip: { loginId: string; activationCode: string } };
+      await http()
+        .post('/auth/activate')
+        .send({ identifier: slip.loginId, activationCode: slip.activationCode, newPassword: PASSWORD })
+        .expect(200);
 
       const login = await http().post('/auth/login').send({ identifier: TEMP_EMAIL, password: PASSWORD }).expect(200);
       const cookies = login.headers['set-cookie'] as unknown as string[];
-      expect(claims(cookies).roles).toEqual(['TEACHER']);
+      expect(claims(cookies).roles).toEqual(['EDITOR']);
 
       // Sửa tên (không đổi vai trò): phiên còn.
       await admin.patch(`/users/${created.id}`).send({ fullName: 'Người thử cổng 2' }).expect(200);
       // Gửi lại đúng vai trò hiện có (thứ tự khác) cũng không phải là thay đổi.
-      await admin.patch(`/users/${created.id}`).send({ roles: ['TEACHER'] }).expect(200);
+      await admin.patch(`/users/${created.id}`).send({ roles: ['EDITOR'] }).expect(200);
       const stillOk = await http().post('/auth/refresh').set('Cookie', cookies).expect(200);
       const newCookies = stillOk.headers['set-cookie'] as unknown as string[];
 
       // Đổi vai trò: mọi refresh token bị thu hồi.
-      await admin.patch(`/users/${created.id}`).send({ roles: ['EDITOR', 'TEACHER'] }).expect(200);
+      await admin.patch(`/users/${created.id}`).send({ roles: ['LIBRARIAN', 'EDITOR'] }).expect(200);
       await http().post('/auth/refresh').set('Cookie', newCookies).expect(401);
       expect(await prisma.refreshToken.count({ where: { userId: BigInt(created.id), revokedAt: null } })).toBe(0);
 
       // Đăng nhập lại: claim phản ánh vai trò mới.
       const again = await http().post('/auth/login').send({ identifier: TEMP_EMAIL, password: PASSWORD }).expect(200);
-      expect(claims(again.headers['set-cookie']).roles?.sort()).toEqual(['EDITOR', 'TEACHER']);
+      expect(claims(again.headers['set-cookie']).roles?.sort()).toEqual(['EDITOR', 'LIBRARIAN']);
     });
   });
 
@@ -151,7 +153,8 @@ describe('Cổng theo vai trò (bước 15, e2e)', () => {
       ['get', '/academic/school-years'],
       ['post', '/academic/classes'],
       ['get', '/roster/templates/student'],
-      ['post', '/roster/classes/1/activation-codes'],
+      // Bước 48: chủ nhiệm in phiếu được lớp mình (giáo viên mẫu chủ nhiệm lớp id 1), nên thử lớp không phải của mình.
+      ['post', '/roster/classes/999999999/activation-codes'],
       ['get', '/contacts'],
     ];
 

@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import ExcelJS from 'exceljs';
 import { assertZipSafe, buildTemplate, normalizeHeader, readRoster, safeCell, type RawRow } from './excel.js';
-import { classKey, parseBirthDate, parseGender, validateRows, type RosterContext } from './roster-validate.js';
+import { classKey, existingStudentMessage, parseBirthDate, parseGender, validateRows, type RosterContext } from './roster-validate.js';
 
 async function xlsx(rows: unknown[][], sheetName = 'Sheet1'): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -205,6 +205,64 @@ describe('kiểm tra từng dòng học sinh', () => {
     const [r] = validateRows('STUDENT', [{ row: 2, cells: { code: 'HS001', fullName: '', className: '10A1' }, formula: true }], ctx());
     expect(r!.dto.status).toBe('error');
     expect(r!.dto.messages[0]).toMatch(/công thức/);
+  });
+});
+
+describe('thêm học sinh vào một lớp (bước 48)', () => {
+  const fixedClass = { id: 7n, name: '10A3', homeroomTeacherId: null };
+
+  it('cột Lớp trống → lấy lớp đang thêm; ghi đúng lớp (không phân biệt hoa thường) → hợp lệ; ghi lớp khác → lỗi', () => {
+    const rows = validateRows(
+      'STUDENT',
+      [
+        student(2, { code: 'hs101', fullName: 'Nguyễn A' }),
+        student(3, { code: 'hs102', fullName: 'Trần B', className: '10 a3' }),
+        student(4, { code: 'hs103', fullName: 'Lê C', className: '10A1' }),
+      ],
+      ctx({ fixedClass }),
+    );
+    expect(rows.map((r) => r.dto.status)).toEqual(['ok', 'ok', 'error']);
+    expect(rows[0]!.data).toMatchObject({ classId: 7n, className: '10A3' });
+    expect(rows[1]!.data).toMatchObject({ classId: 7n, className: '10A3' });
+    expect(rows[2]!.dto.messages).toEqual(['Dòng ghi lớp 10A1, khác lớp đang thêm (10A3)']);
+  });
+
+  it('mã đã có → bỏ qua kèm "Mã đã có … – dùng Chuyển lớp"; không ở lớp nào năm nay thì nói rõ', () => {
+    const rows = validateRows(
+      'STUDENT',
+      [student(2, { code: 'HS001', fullName: 'X' }), student(3, { code: 'HS002', fullName: 'Y' })],
+      ctx({
+        fixedClass,
+        existingStudentCodes: new Set(['HS001', 'HS002']),
+        existingStudents: new Map([
+          ['HS001', { fullName: 'Nguyễn Văn A', className: '10A1' }],
+          ['HS002', { fullName: 'Trần Thị B', className: null }],
+        ]),
+      }),
+    );
+    expect(rows[0]!.dto).toMatchObject({ status: 'skip', messages: ['Mã đã có: Nguyễn Văn A đang ở lớp 10A1 – dùng Chuyển lớp'] });
+    expect(rows[1]!.dto.messages[0]).toContain('chưa có lớp ở năm học hiện hành');
+    expect(existingStudentMessage({ fullName: 'A', className: '11B2' })).toBe('Mã đã có: A đang ở lớp 11B2 – dùng Chuyển lớp');
+  });
+
+  it('nhập cả trường vẫn báo "Đã có trong hệ thống" như cũ', () => {
+    const [r] = validateRows(
+      'STUDENT',
+      [student(2, { code: 'HS001', fullName: 'X', className: '10A1' })],
+      ctx({ existingStudentCodes: new Set(['HS001']), existingStudents: new Map([['HS001', { fullName: 'X', className: '10A1' }]]) }),
+    );
+    expect(r!.dto.messages).toEqual(['Đã có trong hệ thống, bỏ qua']);
+  });
+
+  it('bổ sung hồ sơ (profileOnly): không đòi và không kiểm email', () => {
+    const [r] = validateRows(
+      'TEACHER',
+      [student(1, { code: 'GV9', fullName: 'Giáo viên', department: 'Tổ Toán', email: 'trung@pvh.edu.vn' })],
+      ctx({ profileOnly: true, existingEmails: new Set(['trung@pvh.edu.vn']) }),
+    );
+    expect(r!.dto.status).toBe('ok');
+    const [noEmail] = validateRows('TEACHER', [student(1, { code: 'GV9', fullName: 'Giáo viên', department: 'Tổ Toán' })], ctx({ profileOnly: true }));
+    expect(noEmail!.dto.status).toBe('ok');
   });
 });
 

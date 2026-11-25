@@ -99,15 +99,23 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
   });
 
   describe('quyền và kiểm tra file', () => {
-    it('chỉ ADMIN nhập được: BGH, giáo viên, học sinh, chưa đăng nhập đều bị từ chối', async () => {
+    it('chỉ ADMIN nhập cả trường được: BGH, giáo viên, học sinh, chưa đăng nhập đều bị từ chối', async () => {
       const buf = await xlsx([STUDENT_HEADER, [code('X'), 'Nguyễn A', CLASS_A]]);
       await upload(http(), 'student', buf).expect(401);
       for (const who of [PRINCIPAL, TEACHER, 'HSMAU01']) {
         const agent = await loginAs(who);
         await upload(agent, 'student', buf).expect(403);
+        await agent.get('/roster/templates/teacher').expect(403);
+        if (who === PRINCIPAL) {
+          // Bước 48: BGH thêm học sinh theo lớp (academic:manage) nên qua chốt đầu của xác nhận (bản không tồn tại → 404).
+          await agent.post('/roster/import/00000000-0000-0000-0000-000000000000/confirm').expect(404);
+          continue;
+        }
         await agent.post('/roster/import/00000000-0000-0000-0000-000000000000/confirm').expect(403);
         await agent.get('/roster/templates/student').expect(403);
-        await agent.post(`/roster/classes/${classAId}/activation-codes`).expect(403);
+        // Giáo viên mẫu chủ nhiệm lớp A (in phiếu lớp mình được, lớp còn trống), không chủ nhiệm lớp B.
+        await agent.post(`/roster/classes/${classBId}/activation-codes`).expect(403);
+        if (who === TEACHER) expect((await agent.post(`/roster/classes/${classAId}/activation-codes`).expect(200)).body).toEqual([]);
       }
       expect(await prisma.studentProfile.count({ where: { studentCode: code('X') } })).toBe(0);
     });

@@ -348,9 +348,9 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
       const created = (
         await admin
           .post('/users')
-          .send({ email: `${TAG}.moi@test.pvh.edu.vn`, fullName: `${TAG} BGH mới`, password: PASSWORD, roles: ['PRINCIPAL'] })
+          .send({ email: `${TAG}.moi@test.pvh.edu.vn`, fullName: `${TAG} BGH mới`, roles: ['PRINCIPAL'] })
           .expect(201)
-      ).body as { id: string };
+      ).body.user as { id: string };
       tempUsers.push(BigInt(created.id));
       expect(await waitForAlert({ kind: 'privileged_account', title: { contains: `${TAG} BGH mới` } })).not.toBeNull();
       // Người là đối tượng của cảnh báo (có system:read) không nhận tin về chính mình; ADMIN thì nhận.
@@ -359,9 +359,9 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
       const adminId = (await prisma.user.findUniqueOrThrow({ where: { email: ADMIN } })).id;
       expect(await prisma.notification.count({ where: { userId: adminId, title: { contains: `${TAG} BGH mới` } } })).toBe(1);
 
-      await admin.patch(`/users/${created.id}`).send({ roles: ['TEACHER'] }).expect(200);
+      await admin.patch(`/users/${created.id}`).send({ roles: ['EDITOR'] }).expect(200);
       const change = await waitForAlert({ kind: 'role_change', title: { contains: `${TAG} BGH mới` } });
-      expect(change?.detail).toContain('Ban giám hiệu → Giáo viên');
+      expect(change?.detail).toContain('Ban giám hiệu → Biên tập viên');
 
       // Đổi quyền vai trò: kiểm qua listener (không sửa quyền thật của vai trò trong CSDL dev).
       await app.get(AccountWatchService).handle(

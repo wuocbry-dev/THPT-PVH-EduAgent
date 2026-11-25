@@ -554,9 +554,10 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
       const editsWith = (line: string) =>
         callsFor(from, 'editMessageText', chat).filter((c) => String(c.payload.text).split('\n')[0] === line);
 
-      await admin.patch(`/users/${editorId}`).send({ roles: ['EDITOR', 'TEACHER'] }).expect(200);
-      await vi.waitFor(() => expect(editsWith(`👤 ${TAG} EDITOR – Biên tập viên, Giáo viên`)).toHaveLength(1));
-      expect(editsWith(`👤 ${TAG} EDITOR – Biên tập viên, Giáo viên`)[0].payload.message_id).toBe(pinned);
+      // Bước 48: thêm Giáo viên cần hồ sơ giáo viên, nên thử bằng vai trò Thủ thư.
+      await admin.patch(`/users/${editorId}`).send({ roles: ['EDITOR', 'LIBRARIAN'] }).expect(200);
+      await vi.waitFor(() => expect(editsWith(`👤 ${TAG} EDITOR – Biên tập viên, Thủ thư`)).toHaveLength(1));
+      expect(editsWith(`👤 ${TAG} EDITOR – Biên tập viên, Thủ thư`)[0].payload.message_id).toBe(pinned);
       await admin.patch(`/users/${editorId}`).send({ roles: ['EDITOR'] }).expect(200);
       await vi.waitFor(() => expect(editsWith(`👤 ${TAG} EDITOR – Biên tập viên`)).toHaveLength(1));
       expect(callsFor(from, 'pinChatMessage', chat)).toHaveLength(1);

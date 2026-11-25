@@ -248,17 +248,26 @@ describe('Công việc, hạn chót, lịch sự kiện (F14, F15, e2e)', () => 
     it('người phụ trách bị khóa không nhận việc mới', async () => {
       const principal = await loginAs(PRINCIPAL);
       const admin = await loginAs(ADMIN);
+      // Bước 48: giáo viên luôn tạo kèm hồ sơ (mã + tổ).
+      const department = await prisma.department.findFirstOrThrow();
+      const stamp = Date.now();
       const created = await admin
         .post('/users')
-        .send({ email: `f14.${Date.now()}@pvh.edu.vn`, fullName: 'Giáo viên bị khóa', password: PASSWORD, roles: ['TEACHER'] })
+        .send({
+          email: `f14.${stamp}@pvh.edu.vn`,
+          fullName: 'Giáo viên bị khóa',
+          roles: ['TEACHER'],
+          teacher: { code: `F14K${stamp % 1_000_000}`, departmentId: department.id.toString() },
+        })
         .expect(201);
-      await admin.patch(`/users/${created.body.id}/status`).send({ status: 'LOCKED' }).expect(200);
+      const userId = created.body.user.id as string;
+      await admin.patch(`/users/${userId}/status`).send({ status: 'LOCKED' }).expect(200);
       await principal
         .post('/tasks')
-        .send({ title: `${TAG} cho người bị khóa`, assigneeId: created.body.id, dueAt: inHours(5) })
+        .send({ title: `${TAG} cho người bị khóa`, assigneeId: userId, dueAt: inHours(5) })
         .expect(400);
       // Dọn người dùng thử bằng CSDL (không có API xóa người dùng).
-      await prisma.user.delete({ where: { id: BigInt(created.body.id) } });
+      await prisma.user.delete({ where: { id: BigInt(userId) } });
     });
   });
 
