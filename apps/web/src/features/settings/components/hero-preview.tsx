@@ -89,9 +89,8 @@ function Frame({
             </div>
           </div>
           {config.kind === "video" && videoUrl && (
-            <span className={cn("absolute right-[3%] bottom-[3%] inline-flex items-center gap-0.5 rounded-full bg-hero-to/70 px-1.5", desktop ? "text-[7px]" : "text-[5px]")}>
-              <Play className="size-2" />
-              {desktop ? "Tạm dừng" : "Phát video"}
+            <span className="absolute right-[3%] bottom-[3%] grid place-items-center rounded-full bg-hero-to/70 p-1">
+              <Play className="size-2" aria-hidden />
             </span>
           )}
         </div>

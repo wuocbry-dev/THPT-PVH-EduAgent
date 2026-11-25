@@ -26,7 +26,7 @@ function writePaused(paused: boolean) {
 // Video banner (bước 49): ảnh bìa do máy chủ vẽ sẵn (phần tử LCP) nằm dưới; video (lớp -z-10, trên ảnh, dưới lớp phủ)
 // chỉ hiện khi đã phát được; nút điều khiển z-10 nằm trên phần chữ.
 // Tự phát chỉ khi màn hình ≥ md, không giảm chuyển động, không tiết kiệm dữ liệu và người xem chưa từng bấm tạm dừng; bắt đầu
-// tải sau khi trang đã hiện (preload="none", gọi play() sau sự kiện load). Còn lại: ảnh bìa + nút "Phát video".
+// tải sau khi trang đã hiện (preload="none", gọi play() sau sự kiện load). Còn lại: ảnh bìa + nút phát.
 // Chặn tự phát hoặc video lỗi → giữ ảnh bìa + nút phát, không báo lỗi. Không bao giờ có tiếng.
 export function HeroVideo({ src, postSlug, style }: { src: string; postSlug: string | null; style?: CSSProperties }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -94,12 +94,13 @@ export function HeroVideo({ src, postSlug, style }: { src: string; postSlug: str
         <button
           type="button"
           onClick={toggle}
+          // Nút chỉ có icon: tên cố định + aria-pressed (trình đọc màn hình đọc "đã nhấn" khi đang dừng), chữ gợi ý khi rê chuột.
           aria-pressed={!playing}
           aria-label="Tạm dừng video nền"
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-hero-to/70 px-4 text-sm font-semibold text-hero-foreground backdrop-blur-sm hover:bg-hero-to/85 focus-visible:ring-2 focus-visible:ring-hero-foreground focus-visible:outline-none"
+          title={playing ? "Tạm dừng" : "Phát video"}
+          className="grid size-10 place-items-center rounded-full bg-hero-to/70 text-hero-foreground backdrop-blur-sm hover:bg-hero-to/85 focus-visible:ring-2 focus-visible:ring-hero-foreground focus-visible:outline-none"
         >
           {playing ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
-          {playing ? "Tạm dừng" : "Phát video"}
         </button>
       </div>
     </>
