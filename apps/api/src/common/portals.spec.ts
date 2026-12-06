@@ -108,10 +108,9 @@ describe('cổng theo vai trò (@pvh/shared)', () => {
     });
   });
 
-  it('menu admin chỉ có việc hệ thống, theo nhóm Tài khoản → Dữ liệu trường → Hệ thống (bước 28)', () => {
-    const nav = PORTAL_INFO.admin.nav;
-    expect(nav.some((n) => n.slug === 'phan-cong' || n.slug === 'thoi-khoa-bieu')).toBe(false);
-    expect(nav.map((n) => [n.group ?? '', n.label])).toEqual([
+  // Bước 56: menu mọi cổng chia nhóm theo việc của từng vai trò (thứ tự [nhóm, nhãn] đầy đủ, nhóm liền khối).
+  const EXPECTED_MENUS: Record<string, [string, string][]> = {
+    admin: [
       ['', 'Tổng quan hệ thống'],
       ['Tài khoản', 'Người dùng'],
       ['Tài khoản', 'Nhập danh sách'],
@@ -119,25 +118,113 @@ describe('cổng theo vai trò (@pvh/shared)', () => {
       ['Tài khoản', 'Bảo mật và đăng nhập'],
       ['Dữ liệu trường', 'Học vụ'],
       ['Dữ liệu trường', 'Chuyển năm học'], // bước 35: chỉ xem trạng thái, việc chuyển do BGH
-      ['Hệ thống', 'Cấu hình'],
-      ['Hệ thống', 'Trợ lý AI'],
-      ['Hệ thống', 'Nhật ký hoạt động'],
-      ['Hệ thống', 'Sao lưu dữ liệu'],
-      ['Hệ thống', 'Kết nối mạng xã hội'],
-      ['Hệ thống', 'Lỗi và hàng đợi'],
-      ['Hệ thống', 'Tác vụ tự động'], // bước 38: tác vụ định kỳ của chính mình
-    ]);
-    // Mỗi nhóm liền một khối (menu hiện tiêu đề khi nhóm đổi, nhóm lặp lại sẽ bị hiện hai lần).
+      ['Giám sát', 'Lỗi và hàng đợi'],
+      ['Giám sát', 'Nhật ký hoạt động'],
+      ['Giám sát', 'Giám sát AI'],
+      ['Cấu hình', 'Cấu hình'],
+      ['Cấu hình', 'Kết nối mạng xã hội'],
+      ['Cấu hình', 'Sao lưu dữ liệu'],
+      ['Cấu hình', 'Tác vụ tự động'], // bước 38: tác vụ định kỳ của chính mình
+    ],
+    bgh: [
+      ['', 'Tổng quan'],
+      ['Điều hành', 'Giao việc'],
+      ['Điều hành', 'Thông báo'],
+      ['Điều hành', 'Lịch sự kiện'],
+      ['Trường lớp', 'Học vụ'],
+      ['Trường lớp', 'Phân công giảng dạy'],
+      ['Trường lớp', 'Thời khoá biểu'],
+      ['Trường lớp', 'Dạy thay'],
+      ['Trường lớp', 'Kết thúc năm học'],
+      ['Điểm và đánh giá', 'Đợt thi và điểm'],
+      ['Điểm và đánh giá', 'Xem và thống kê điểm'],
+      ['Điểm và đánh giá', 'Hạn nhập và khoá sổ'],
+      ['Điểm và đánh giá', 'Duyệt điều chỉnh điểm'],
+      ['Điểm và đánh giá', 'Tổng kết và xếp loại'],
+      ['Điểm và đánh giá', 'Phiếu liên lạc'],
+      ['Truyền thông', 'Bài viết và duyệt bài'],
+      ['Truyền thông', 'Mạng xã hội'],
+      ['Truyền thông', 'Lịch nội dung'],
+      ['Học liệu', 'Thư viện số'],
+      ['Học liệu', 'Đề xuất từ trợ lý'],
+      ['Học liệu', 'Nguồn tài liệu'],
+      ['Học liệu', 'Trắc nghiệm ôn tập'],
+      ['Trợ lý AI', 'Trợ lý AI'],
+      ['Trợ lý AI', 'Tác vụ tự động'],
+    ],
+    'bien-tap': [
+      ['', 'Tổng quan'],
+      ['Nội dung website', 'Bài viết'],
+      ['Nội dung website', 'Chuyên mục'],
+      ['Nội dung website', 'Lịch sự kiện'],
+      ['Nội dung website', 'Liên hệ'],
+      ['Mạng xã hội', 'Mạng xã hội'],
+      ['Mạng xã hội', 'Lịch nội dung'],
+      ['Trợ lý AI', 'Trợ lý AI'],
+      ['Trợ lý AI', 'Tác vụ tự động'],
+    ],
+    'thu-thu': [
+      ['', 'Tổng quan'],
+      ['Kho tài liệu', 'Hàng chờ duyệt'],
+      ['Kho tài liệu', 'Kho tài liệu'],
+      ['Kho tài liệu', 'Danh mục'],
+      ['Kho tài liệu', 'Tài liệu tôi gửi'],
+      ['Trợ lý tìm tài liệu', 'Đề xuất từ trợ lý'],
+      ['Trợ lý tìm tài liệu', 'Nguồn tài liệu'],
+      ['Ôn tập', 'Trắc nghiệm ôn tập'],
+      ['Trợ lý AI', 'Tác vụ tự động'],
+    ],
+    'giao-vien': [
+      ['', 'Tổng quan'],
+      ['Giảng dạy', 'Thời khoá biểu'],
+      ['Giảng dạy', 'Phân công của tôi'],
+      ['Giảng dạy', 'Nhập điểm'],
+      ['Giảng dạy', 'Sổ điểm'],
+      ['Chủ nhiệm', 'Lớp chủ nhiệm'],
+      ['Chủ nhiệm', 'Phiếu liên lạc'],
+      ['Trao đổi', 'Thông báo'],
+      ['Trao đổi', 'Bài viết của tôi'],
+      ['Trao đổi', 'Việc của tôi'],
+      ['Học liệu', 'Tài liệu tôi gửi'],
+      ['Học liệu', 'Trắc nghiệm ôn tập'],
+      ['Học liệu', 'Tủ sách của tôi'],
+      ['Trợ lý AI', 'Trợ lý AI'],
+      ['Trợ lý AI', 'Tác vụ tự động'],
+    ],
+    'hoc-sinh': [
+      ['', 'Trang của em'],
+      ['Học tập', 'Thời khoá biểu'],
+      ['Học tập', 'Điểm của em'],
+      ['Học tập', 'Phiếu liên lạc'],
+      ['Ôn luyện', 'Trắc nghiệm ôn tập'],
+      ['Ôn luyện', 'Hỏi bài'],
+      ['Ôn luyện', 'Tủ sách của em'],
+      ['Tin trường', 'Thông báo'],
+      ['Tin trường', 'Lịch'],
+      ['Của em', 'Hồ sơ'],
+    ],
+  };
+
+  it.each(PORTALS)('menu cổng %s chia nhóm đúng bảng, mỗi nhóm liền một khối, mục đầu không nhóm (bước 56)', (portal) => {
+    const nav = PORTAL_INFO[portal].nav;
+    expect(nav.map((n) => [n.group ?? '', n.label])).toEqual(EXPECTED_MENUS[portal]);
+    // Menu hiện tiêu đề khi nhóm đổi: nhóm lặp lại sẽ bị hiện hai lần.
     const groups = nav.map((n) => n.group).filter((g, i, all) => g !== all[i - 1]);
     expect(new Set(groups).size).toBe(groups.length);
-    // Mục admin chỉ cần quyền ADMIN đang có: không mục nào ẩn mất với ADMIN.
+    expect(nav[0]).toMatchObject({ slug: '' });
+    expect(nav[0]!.group).toBeUndefined();
+    expect(nav.slice(1).every((n) => !!n.group)).toBe(true);
+    // Nhóm cuối "Trợ lý AI" ở cổng nhân sự có khung chat; Quản trị không có khung chat (bảng của bước 56 kết thúc ở "Cấu hình").
+    if (portal !== 'hoc-sinh' && portal !== 'admin') expect(nav.at(-1)!.group).toBe('Trợ lý AI');
+  });
+
+  it('menu admin chỉ có việc hệ thống, mọi mục hiện với quyền ADMIN; trang giam-sat-ai tên "Giám sát AI" (bước 28, 56)', () => {
+    const nav = PORTAL_INFO.admin.nav;
+    expect(nav.some((n) => n.slug === 'phan-cong' || n.slug === 'thoi-khoa-bieu')).toBe(false);
     for (const item of nav) {
       expect(!item.permissions || item.permissions.some((p) => ROLE_PERMISSIONS.ADMIN.includes(p)), item.slug).toBe(true);
     }
-    // Cổng khác (trừ giáo viên, bước 31) không khai nhóm: menu phẳng như cũ.
-    for (const portal of PORTALS.filter((p) => p !== 'admin' && p !== 'giao-vien')) {
-      expect(PORTAL_INFO[portal].nav.every((n) => !n.group)).toBe(true);
-    }
+    expect(nav.find((n) => n.slug === 'giam-sat-ai')?.label).toBe('Giám sát AI');
   });
 
   it('menu giáo viên (bước 31): tên rõ, chia nhóm liền khối, "Lớp chủ nhiệm" chỉ hiện với giáo viên chủ nhiệm', () => {
