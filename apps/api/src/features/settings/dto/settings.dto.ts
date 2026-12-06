@@ -113,6 +113,11 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .string()
     .regex(/^\d{1,3}$/, 'Phải là số nguyên từ 1 đến 168')
     .refine((v) => Number(v) >= 1 && Number(v) <= 168, 'Phải từ 1 đến 168 giờ'),
+  'report.authority_line': z
+    .string()
+    .max(80, 'Tối đa 80 ký tự')
+    .refine((v) => !/[<>\p{Cc}]/u.test(v), 'Không dùng ký tự < > hay ký tự điều khiển'),
+  'report.show_national_motto': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
   'teaching.default_quota': z
     .string()
     .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 1 đến 40')

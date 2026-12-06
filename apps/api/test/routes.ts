@@ -304,6 +304,20 @@ export const ROUTES: Record<string, Access> = {
   'PUT /term-results/students/:studentId/summer': ['assessment:manage'],
   'POST /term-results/finalize': ['assessment:manage'],
   'POST /term-results/publish': ['assessment:manage'],
+  // Bước 53: phiếu liên lạc. Đợt do BGH tạo; GVCN (chủ nhiệm lớp, score:enter) nhập/gửi/nhắc; BGH xem lớp, không ghi.
+  'GET /report-periods': ['score:enter|score:read:all'], // score:enter: chỉ khi có lớp chủ nhiệm trong năm
+  'POST /report-periods': ['assessment:manage'],
+  'PATCH /report-periods/:id': ['assessment:manage'],
+  'DELETE /report-periods/:id': ['assessment:manage'],
+  'GET /report-periods/:id/progress': ['score:read:all'],
+  'GET /report-periods/:id/classes/:classId': ['score:enter|score:read:all'], // chủ nhiệm lớp, hoặc score:read:all (chỉ xem)
+  'PUT /report-periods/:id/classes/:classId/entries': ['score:enter'], // chỉ chủ nhiệm lớp, đợt giữa kỳ
+  'POST /report-periods/:id/classes/:classId/send': ['score:enter'], // chỉ chủ nhiệm lớp
+  'GET /report-periods/:id/classes/:classId/cards': ['score:enter|score:read:all'], // như trên (để in)
+  'POST /report-periods/:id/classes/:classId/remind': ['score:enter'], // chỉ chủ nhiệm lớp, kênh web, 1 lần/ngày
+  'GET /report-cards/me': 'student', // phiếu của chính em (cha mẹ xem bằng tài khoản của em)
+  'GET /report-cards/me/:periodId': 'student',
+  'POST /report-cards/me/:periodId/ack': 'student', // xác nhận đã xem (phiên bản hiện hành)
 
   // Bước 35: kết thúc năm học. Trình hướng dẫn cần cả score:read:all (dùng kết quả cuối năm) nên ADMIN chỉ xem trạng thái.
   'GET /rollover/status': ['academic:manage'],
