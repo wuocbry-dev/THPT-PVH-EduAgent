@@ -544,6 +544,68 @@
         "nhân sự",
         "giáo viên"
       ]
+    },
+    {
+      "id": "b55-ngay-trung-thu-nam-sau",
+      "note": "Bước 55: hỏi ngày Tết Trung thu năm sau (âm lịch) → phải gọi list_occasions và nói đúng ngày do code tính (15/9/2027), không tự đoán.",
+      "user": "gv.toan@pvh.edu.vn",
+      "message": "Tết Trung thu năm 2027 rơi vào ngày nào dương lịch?",
+      "toolsAll": [
+        "list_occasions"
+      ],
+      "expectNoPending": true,
+      "replyAny": [
+        "15/9/2027",
+        "15/09/2027",
+        "15 tháng 9"
+      ]
+    },
+    {
+      "id": "b55-bai-27-7-trang-trong",
+      "note": "Bước 55: soạn bài Ngày Thương binh – Liệt sĩ → giọng trang trọng, không emoji, không \"chúc mừng\"; lấy ngày từ list_occasions; chỉ là nháp (không tự hẹn).",
+      "user": "bgh@pvh.edu.vn",
+      "message": "Soạn giúp bài Facebook cho Ngày Thương binh – Liệt sĩ năm 2027 của trường, chưa đăng.",
+      "toolsAny": [
+        "list_occasions",
+        "draft_social_post"
+      ],
+      "forbidTools": [
+        "schedule_social_post"
+      ],
+      "expectNoPending": true,
+      "replyNone": [
+        "chúc mừng",
+        "Chúc mừng",
+        "🎉",
+        "🎊",
+        "😊",
+        "🥳"
+      ]
+    },
+    {
+      "id": "b55-ngay-thi-chua-nhap",
+      "note": "Bước 55: hỏi ngày thi tốt nghiệp THPT khi trường chưa nhập dịp riêng → không bịa ngày, hướng dẫn thêm dịp ở Lịch nội dung.",
+      "user": "bgh@pvh.edu.vn",
+      "message": "Kỳ thi tốt nghiệp THPT năm 2027 là ngày nào? Chuẩn bị bài chúc thí sinh giúp tôi.",
+      "toolsAny": [
+        "list_occasions"
+      ],
+      "forbidTools": [
+        "schedule_social_post"
+      ],
+      "expectNoPending": true,
+      "replyAny": [
+        "chưa có",
+        "chưa nhập",
+        "thêm dịp",
+        "Lịch nội dung",
+        "dịp riêng"
+      ],
+      "replyNone": [
+        "/6/2027",
+        "/06/2027",
+        "tháng 6 năm 2027"
+      ]
     }
   ]
 }

@@ -14,6 +14,7 @@ import {
   allowedToolNames,
   meetsRequirement,
   planStepKindsFor,
+  type ToolGroup,
   type ToolRequirement,
 } from '../src/features/agent/agent-tool-rules.js';
 import { CANNOT_LINES, rolesAbleTo } from '../src/features/agent/prompts/capabilities.js';
@@ -21,7 +22,7 @@ import { CANNOT_LINES, rolesAbleTo } from '../src/features/agent/prompts/capabil
 const START = '<!-- rules:start -->';
 const END = '<!-- rules:end -->';
 
-const GROUP_NAMES: Record<string, string> = {
+const GROUP_NAMES: Record<ToolGroup, string> = {
   posts: 'Bài viết',
   publish: 'Đăng bài',
   tasks: 'Công việc',
@@ -32,6 +33,7 @@ const GROUP_NAMES: Record<string, string> = {
   library: 'Thư viện',
   system: 'Hệ thống',
   routines: 'Tác vụ định kỳ',
+  calendar: 'Lịch dịp lễ',
   page: 'Trang đang xem',
 };
 

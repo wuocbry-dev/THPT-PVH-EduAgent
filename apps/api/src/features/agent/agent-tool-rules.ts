@@ -13,7 +13,7 @@ import { PLAN_STEP_REQUIRES } from '../agent-plans/plan-steps.js';
 export type PermissionRequirement = { anyOf: readonly Permission[] } | { allOf: readonly Permission[] };
 export type ToolRequirement = 'staff' | 'plan' | PermissionRequirement;
 
-export const TOOL_GROUPS = ['posts', 'publish', 'tasks', 'announcements', 'documents', 'plans', 'timetable', 'library', 'system', 'routines', 'page'] as const;
+export const TOOL_GROUPS = ['posts', 'publish', 'tasks', 'announcements', 'documents', 'plans', 'timetable', 'library', 'system', 'routines', 'calendar', 'page'] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
 export interface AgentToolRule {
@@ -67,6 +67,10 @@ export const AGENT_TOOL_RULES = {
   schedule_social_post: { mode: 'write', confirm: true, requires: { anyOf: ['social:publish'] }, group: 'posts', can: 'bài Facebook/Zalo' },
   cancel_social_post: { mode: 'write', confirm: true, requires: { anyOf: ['social:publish'] }, group: 'posts', can: 'bài Facebook/Zalo' },
   list_social_posts: { mode: 'read', confirm: false, requires: { anyOf: ['social:publish'] }, group: 'posts', can: 'bài Facebook/Zalo' },
+  // Bước 55: lịch dịp lễ (ngày do code tính) cho mọi nhân sự – nhóm riêng "calendar" (hiện là "Khác") vì Quản trị không có
+  // tool nhóm nghiệp vụ; hồ sơ trường cho người viết bài mạng xã hội.
+  list_occasions: { mode: 'read', confirm: false, requires: 'staff', group: 'calendar', can: 'xem lịch dịp lễ' },
+  get_school_profile: { mode: 'read', confirm: false, requires: { anyOf: ['social:publish'] }, group: 'posts', can: 'bài Facebook/Zalo' },
   propose_plan: { mode: 'write', confirm: true, requires: 'plan', group: 'plans', can: 'gộp nhiều việc, xác nhận một lần' },
   // Công việc
   check_deadlines: { mode: 'read', confirm: false, requires: { anyOf: ['task:read:all', 'task:read:own'] }, group: 'tasks', can: 'xem hạn' },

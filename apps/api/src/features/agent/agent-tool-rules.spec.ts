@@ -48,9 +48,9 @@ const DRAFTING: AgentToolName[] = [
   'summarize_day',
 ];
 const PUBLISHING: AgentToolName[] = ['approve_post', 'schedule_post', 'reschedule_post', 'unpublish_post', 'create_and_publish_post'];
-const EVERY_STAFF: AgentToolName[] = ['create_routine', 'get_timetable', 'search_library', 'get_current_page'];
+const EVERY_STAFF: AgentToolName[] = ['create_routine', 'get_timetable', 'search_library', 'list_occasions', 'get_current_page'];
 // Bước 54: social:publish (BGH, Biên tập).
-const SOCIAL: AgentToolName[] = ['draft_social_post', 'schedule_social_post', 'cancel_social_post', 'list_social_posts'];
+const SOCIAL: AgentToolName[] = ['draft_social_post', 'schedule_social_post', 'cancel_social_post', 'list_social_posts', 'get_school_profile'];
 const EXPECTED: Record<Role, AgentToolName[]> = {
   ADMIN: [...EVERY_STAFF, 'get_system_status'],
   PRINCIPAL: [...AGENT_TOOL_NAMES],

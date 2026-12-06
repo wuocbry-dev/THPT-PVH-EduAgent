@@ -30,6 +30,7 @@ const GROUP_TITLES: Record<ToolGroup, string> = {
   library: 'Khác',
   system: 'Khác',
   routines: 'Khác',
+  calendar: 'Khác',
   page: 'Khác',
 };
 
@@ -72,6 +73,8 @@ function phraseFor(name: AgentToolName, s: RuleSubject): string | null {
     if (s.roles.includes('TEACHER')) return 'xem lịch dạy của bạn';
     return null;
   }
+  // Bước 55: người có quyền mạng xã hội đã có dòng "bài Facebook/Zalo" (gồm cả lịch dịp lễ) → không thêm chữ.
+  if (name === 'list_occasions' && s.permissions.includes('social:publish')) return null;
   return AGENT_TOOL_RULES[name].can;
 }
 
