@@ -52,7 +52,8 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { assertYearOpen, closedYearName } from '../academic/school-year-guard.js';
 import { resolveViewYear } from '../academic/viewable-years.js';
-import { HOMEROOM_TEACHER_SELECT, homeroomProblem, homeroomProblemText, isHomeroomOf, type HomeroomFacts } from '../academic/homeroom.js';
+import { HOMEROOM_TEACHER_SELECT, homeroomProblem, homeroomProblemText, type HomeroomFacts } from '../academic/homeroom.js';
+import { scoreAccess } from '../scores/score-access.js';
 import { enrolledThroughYear, placementsAt } from '../academic/enrollment.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -146,10 +147,14 @@ export class TermResultsService implements OnModuleInit {
       if (reader) throw new NotFoundException('Lớp không tồn tại');
       throw new ForbiddenException('Bạn chỉ xem được tổng kết lớp mình chủ nhiệm');
     }
-    let view: ScoreView;
-    if (reader) view = 'PRINCIPAL';
-    else if (can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, row.id))) view = 'HOMEROOM';
-    else throw new ForbiddenException('Bạn chỉ xem được tổng kết lớp mình chủ nhiệm');
+    const view = (
+      await scoreAccess(
+        this.prisma,
+        actor,
+        { kind: 'class', classId: row.id, schoolYearId: row.schoolYearId },
+        { views: ['PRINCIPAL', 'HOMEROOM'], message: 'Bạn chỉ xem được tổng kết lớp mình chủ nhiệm' },
+      )
+    ).view as ScoreView;
     const cls: ClassInfo = { id: row.id, schoolYearId: row.schoolYearId, name: row.name, gradeLevel: row.grade.level };
     const period = await this.period(cls.schoolYearId, q.semesterId);
     await this.views.limitReadsFor(actor);
@@ -187,7 +192,7 @@ export class TermResultsService implements OnModuleInit {
 
   // Học sinh: chỉ các kỳ đã chốt và công bố, đọc từ bản chụp. Chọn được năm trước của chính em (bước 35).
   async mine(actor: AuthUser, q: YearQuery = {}): Promise<MyTermResultsDto> {
-    if (!actor.roles.includes('STUDENT')) throw new ForbiddenException('Chỉ học sinh xem được kết quả học tập của em');
+    await scoreAccess(this.prisma, actor, { kind: 'student', studentId: BigInt(actor.id), schoolYearId: null }, { views: ['SELF'], message: 'Chỉ học sinh xem được kết quả học tập của em' });
     await this.views.limitReadsFor(actor);
     const sid = BigInt(actor.id);
     const view = await resolveViewYear(this.prisma, actor, q.schoolYearId);
@@ -213,16 +218,16 @@ export class TermResultsService implements OnModuleInit {
   async student(actor: AuthUser, studentId: string, q: YearQuery = {}): Promise<MyTermResultsDto> {
     this.assertAnyRole(actor);
     const sid = parseId(studentId);
-    const reader = can(actor, 'score:read:all');
     const year = await this.prisma.schoolYear.findFirst({
       where: q.schoolYearId ? { id: parseId(q.schoolYearId) } : { isCurrent: true },
       include: { semesters: { orderBy: { number: 'asc' } } },
     });
-    const enrollment = year ? await this.prisma.classEnrollment.findUnique({ where: { studentId_schoolYearId: { studentId: sid, schoolYearId: year.id } } }) : null;
-    if (!reader) {
-      const homeroom = !!enrollment && can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, enrollment.classId));
-      if (!homeroom) throw new ForbiddenException('Bạn chỉ xem được kết quả của học sinh lớp mình chủ nhiệm');
-    }
+    await scoreAccess(
+      this.prisma,
+      actor,
+      { kind: 'student', studentId: sid, schoolYearId: year?.id ?? null },
+      { views: ['PRINCIPAL', 'HOMEROOM'], message: 'Bạn chỉ xem được kết quả của học sinh lớp mình chủ nhiệm' },
+    );
     const user = await this.prisma.user.findUnique({ where: { id: sid }, include: { studentProfile: true } });
     if (!user?.studentProfile) throw new NotFoundException('Học sinh không tồn tại');
     await this.views.limitReadsFor(actor);

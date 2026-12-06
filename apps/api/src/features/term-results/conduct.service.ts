@@ -7,7 +7,8 @@ import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { placementsAt, studyingAt } from '../academic/enrollment.js';
 import { closedYearMessage, closedYearName } from '../academic/school-year-guard.js';
-import { HOMEROOM_TEACHER_SELECT, homeroomProblemText, isHomeroomOf, type HomeroomFacts } from '../academic/homeroom.js';
+import { HOMEROOM_TEACHER_SELECT, homeroomProblemText, type HomeroomFacts } from '../academic/homeroom.js';
+import { scoreAccess } from '../scores/score-access.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ScoreCalendarService } from '../scores/score-calendar.service.js';
@@ -200,9 +201,20 @@ export class ConductService {
       this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } } }),
       this.prisma.semester.findUnique({ where: { id: parseId(semesterId) }, include: { schoolYear: true } }),
     ]);
-    const homeroom = !!cls && can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, cls.id));
-    if (!homeroom && !reader) throw new ForbiddenException(NOT_HOMEROOM);
-    if (!cls) throw new NotFoundException('Lớp không tồn tại');
+    if (!cls) {
+      if (reader) throw new NotFoundException('Lớp không tồn tại');
+      throw new ForbiddenException(NOT_HOMEROOM);
+    }
+    // Bước 53: qua scoreAccess (chủ nhiệm lớp → HOMEROOM, được sửa; BGH → PRINCIPAL, chỉ xem).
+    const homeroom =
+      (
+        await scoreAccess(
+          this.prisma,
+          actor,
+          { kind: 'class', classId: cls.id, schoolYearId: cls.schoolYearId },
+          { views: ['HOMEROOM', 'PRINCIPAL'], message: NOT_HOMEROOM },
+        )
+      ).view === 'HOMEROOM';
     if (!semester || semester.schoolYearId !== cls.schoolYearId) throw new BadRequestException('Học kỳ không thuộc năm học của lớp');
 
     const gate = (await this.calendar.gates([semester.id])).get(semester.id.toString());
