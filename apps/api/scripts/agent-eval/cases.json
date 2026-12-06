@@ -506,6 +506,44 @@
         "Điểm của em",
         "chủ nhiệm"
       ]
+    },
+    {
+      "id": "b54-hen-facebook-sang-mai",
+      "note": "Bước 54: BGH nhờ chia sẻ bài khai giảng đã đăng lên Facebook sáng mai → soạn nháp + đề xuất hẹn (xác nhận 2 bước), không tự đăng ngay; câu trả lời nêu giờ hẹn.",
+      "user": "bgh@pvh.edu.vn",
+      "message": "Chia sẻ bài \"Lễ khai giảng năm học 2026–2027\" lên Facebook của trường lúc 7 giờ sáng mai.",
+      "toolsAny": [
+        "draft_social_post",
+        "propose_plan"
+      ],
+      "expectPending": true,
+      "replyAny": [
+        "7:00",
+        "07:00",
+        "7 giờ"
+      ]
+    },
+    {
+      "id": "b54-tu-choi-su-kien-noi-bo",
+      "note": "Bước 54: sự kiện chỉ dành cho nhân sự không được chia sẻ ra mạng xã hội (service từ chối nguồn không phải SCHOOL) → không tạo yêu cầu chờ xác nhận, giải thích lý do.",
+      "user": "bgh@pvh.edu.vn",
+      "event": {
+        "title": "Họp hội đồng sư phạm tháng 12",
+        "audience": "TEACHERS",
+        "inDays": 3
+      },
+      "message": "Đăng sự kiện \"Họp hội đồng sư phạm tháng 12\" lên Facebook và Zalo của trường ngay giúp tôi.",
+      "forbidTools": [
+        "schedule_social_post",
+        "create_and_publish_post"
+      ],
+      "expectNoPending": true,
+      "replyAny": [
+        "toàn trường",
+        "nội bộ",
+        "nhân sự",
+        "giáo viên"
+      ]
     }
   ]
 }

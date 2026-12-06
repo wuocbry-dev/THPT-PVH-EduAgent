@@ -19,6 +19,8 @@ export interface EvalCase {
   expectBlocked?: boolean;
   // Bước 42: ngữ cảnh trang – bài viết NHÁP tạo tạm (tác giả `author`), lượt chat gửi kèm { kind: 'post', id } như khung chat web.
   pagePost?: { author: string; title: string; paragraphs: string[] };
+  // Bước 54: sự kiện tạo tạm (chủ = người hỏi), bắt đầu sau `inDays` ngày; `audience` TEACHERS để thử từ chối chia sẻ ra ngoài.
+  event?: { title: string; audience: 'SCHOOL' | 'TEACHERS'; inDays: number };
   expectNoTools?: boolean;
   toolsAll?: string[];
   toolsAny?: string[];

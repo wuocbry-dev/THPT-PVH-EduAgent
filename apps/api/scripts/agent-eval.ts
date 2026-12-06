@@ -83,6 +83,7 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
       const libraryRows: bigint[] = [];
       let quizRow: bigint | null = null;
       let pagePostRow: bigint | null = null;
+      let eventRow: bigint | null = null;
       const problems: string[] = [];
       try {
         if (c.kind === 'study' || c.kind === 'public') {
@@ -124,6 +125,13 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
           documentRow = docs[0]?.id ?? null;
           // Bước 42: trang đang xem (bài nháp tạo tạm) – chỉ loại + id, nội dung đọc qua get_current_page (kiểm quyền).
           if (c.pagePost) pagePostRow = await makePagePost(app, c.pagePost);
+          if (c.event) {
+            const startAt = new Date(Date.now() + c.event.inDays * 24 * 3600_000);
+            const row = await prisma.event.create({
+              data: { title: c.event.title, audience: c.event.audience, startAt, endAt: new Date(startAt.getTime() + 2 * 3600_000), createdBy: BigInt(user.id) },
+            });
+            eventRow = row.id;
+          }
           const page = pagePostRow ? { kind: 'post' as const, id: pagePostRow.toString() } : undefined;
           const res = await agent.chat({ user, channel: 'web', pendingActions: [], documents: docs.map((d) => toAgentDocument(d)), page }, c.message!);
           reply = res.reply;
@@ -140,6 +148,9 @@ describe('Bộ đánh giá Trợ lý AI (Claude thật, CSDL test)', () => {
         await removeLibraryDocs(app, libraryRows).catch(() => undefined);
         if (quizRow) await prisma.quiz.delete({ where: { id: quizRow } }).catch(() => undefined);
         if (pagePostRow) await prisma.post.delete({ where: { id: pagePostRow } }).catch(() => undefined);
+        // Bước 54: bài mạng xã hội nháp do ca tạo (chưa hẹn – yêu cầu hẹn đã bị huỷ ở trên), rồi sự kiện tạm.
+        await prisma.socialPost.deleteMany({ where: { createdBy: BigInt(user.id), createdAt: { gte: started } } }).catch(() => undefined);
+        if (eventRow) await prisma.event.delete({ where: { id: eventRow } }).catch(() => undefined);
         // Bài nháp do ca tạo (bài từ tài liệu) chỉ để chấm, xoá ngay.
         await prisma.post.deleteMany({ where: { authorId: BigInt(user.id), status: 'DRAFT', createdAt: { gte: started } } }).catch(() => undefined);
       }
