@@ -324,6 +324,16 @@ export const ROUTES: Record<string, Access> = {
   'POST /social/accounts/facebook/check': ['setting:manage'],
   'DELETE /social/accounts/facebook': ['setting:manage'], // + nhập lại mật khẩu
   'POST /social/cards': ['social:publish'], // vẽ ảnh thẻ theo mẫu của trường
+  'GET /social/posts': ['social:publish'],
+  'POST /social/posts': ['social:publish'],
+  'POST /social/posts/ai-text': ['social:publish'], // "Viết giúp bằng AI", không lưu
+  'GET /social/posts/:id': ['social:publish'],
+  'PATCH /social/posts/:id': ['social:publish'],
+  'POST /social/posts/:id/schedule': ['social:publish'],
+  'POST /social/posts/:id/cancel': ['social:publish'],
+  'DELETE /social/posts/:id/targets/facebook': ['social:publish'], // gỡ bài đã lên Fanpage
+  'POST /social/posts/:id/targets/zalo/done': ['social:publish'],
+  'POST /social/posts/:id/targets/zalo/skip': ['social:publish'],
 
   // Bước 35: kết thúc năm học. Trình hướng dẫn cần cả score:read:all (dùng kết quả cuối năm) nên ADMIN chỉ xem trạng thái.
   'GET /rollover/status': ['academic:manage'],
