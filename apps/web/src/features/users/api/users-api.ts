@@ -50,8 +50,9 @@ export function completeProfile(id: string, body: CompleteProfileRequest) {
   return api<CompleteProfileResultDto>(`/users/${id}/profile`, { method: "POST", body: JSON.stringify(body) });
 }
 
-export function setUserStatus(id: string, status: UserStatus) {
-  return api<UserDto>(`/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+// Bước 52: khoá người còn chủ nhiệm/phân công còn hiệu lực → 409 TEACHING_CONFIRM_REQUIRED; hỏi lại rồi gửi `confirmTeaching`.
+export function setUserStatus(id: string, status: UserStatus, confirmTeaching?: boolean) {
+  return api<UserDto>(`/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status, ...(confirmTeaching ? { confirmTeaching } : {}) }) });
 }
 
 export function resetUserPassword(id: string, newPassword: string) {

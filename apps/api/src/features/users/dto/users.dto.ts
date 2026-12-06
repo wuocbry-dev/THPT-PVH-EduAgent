@@ -72,7 +72,8 @@ export const completeProfileSchema = z.discriminatedUnion('kind', [
 export type CompleteProfileInput = z.infer<typeof completeProfileSchema>;
 
 // Chỉ khóa/mở khóa; PENDING do hệ thống đặt khi nhập hàng loạt và tự mất khi kích hoạt.
-export const setUserStatusSchema = z.object({ status: z.enum(['ACTIVE', 'LOCKED']) });
+// Bước 52: khoá người còn chủ nhiệm/phân công còn hiệu lực phải gửi lại kèm `confirmTeaching: true` (409 TEACHING_CONFIRM_REQUIRED).
+export const setUserStatusSchema = z.object({ status: z.enum(['ACTIVE', 'LOCKED']), confirmTeaching: z.boolean().optional() });
 export type SetUserStatusInput = z.infer<typeof setUserStatusSchema>;
 
 export const resetUserPasswordSchema = z.object({ newPassword: password });

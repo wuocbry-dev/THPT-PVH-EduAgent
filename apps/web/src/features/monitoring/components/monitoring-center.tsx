@@ -1,6 +1,6 @@
 "use client";
 
-import { ALERT_KIND_NAMES, ROLE_NAMES, USER_STATUS_NAMES, type BulkUserAction, type BulkUserActionResultDto, type UserDto } from "@pvh/shared";
+import { ALERT_KIND_NAMES, HOMEROOM_PROBLEM_CONSEQUENCE, ROLE_NAMES, USER_STATUS_NAMES, type BulkUserAction, type BulkUserActionResultDto, type UserDto } from "@pvh/shared";
 import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -24,7 +24,7 @@ import {
   searchUsers,
   unblock,
 } from "../api/monitoring-api";
-import { Button, buttonStyles, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, Tabs, useConfirm } from "@/shared/ui";
+import { Alert, Button, buttonStyles, EmptyState, errorClass, ErrorState, Input, Select, Skeleton, Table, Tabs, useConfirm } from "@/shared/ui";
 
 // Bước 28: hai mục menu cùng dùng trang này. "Lỗi và hàng đợi" (nhóm Hệ thống) và "Bảo mật và đăng nhập" (nhóm Tài khoản).
 export type MonitoringSection = "system" | "security";
@@ -526,6 +526,18 @@ function BulkForm({ userIds, onDone }: { userIds: string[]; onDone: () => void }
                 </li>
               ))}
             </ul>
+          )}
+          {result.affectedClasses.length > 0 && (
+            <Alert tone="warning" title="Lớp không còn chủ nhiệm hoạt động" className="mt-2">
+              <p>Các lớp dưới đây {HOMEROOM_PROBLEM_CONSEQUENCE}. Gán chủ nhiệm mới ở Học vụ → Lớp học.</p>
+              <ul className="mt-1 list-disc pl-5">
+                {result.affectedClasses.map((c) => (
+                  <li key={c.classId}>
+                    Lớp {c.className} (chủ nhiệm {c.teacherName} vừa bị khoá)
+                  </li>
+                ))}
+              </ul>
+            </Alert>
           )}
         </div>
       )}

@@ -86,7 +86,7 @@ export class UsersController {
     @Body(new ZodValidationPipe(setUserStatusSchema)) body: SetUserStatusInput,
     @Req() req: Request,
   ) {
-    return this.users.setStatus(user, id, body.status, req.ip);
+    return this.users.setStatus(user, id, body.status, req.ip, { confirmTeaching: body.confirmTeaching });
   }
 
   @Post(':id/reset-password')

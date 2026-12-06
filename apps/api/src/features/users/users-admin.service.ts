@@ -5,7 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  HOMEROOM_PROBLEM_CONSEQUENCE,
   missingProfileOf,
+  TEACHING_CONFIRM_REQUIRED,
   type AccountSlipDto,
   type CompleteProfileResultDto,
   type CreateUserResultDto,
@@ -26,6 +28,7 @@ import { maskEmail } from '../email-notify/email-crypto.js';
 import type { TeacherProfileInput } from '../roster/dto/roster.dto.js';
 import type { RosterData } from '../roster/roster-validate.js';
 import { RosterService } from '../roster/roster.service.js';
+import { teachingLeft } from '../teaching/assignment-scope.js';
 import {
   STUDENT_ROLE_MESSAGE,
   type CompleteProfileInput,
@@ -265,19 +268,34 @@ export class UsersAdminService {
     };
   }
 
-  async setStatus(
+  // Bước 52: khoá người đang chủ nhiệm/còn phân công còn hiệu lực phải `confirmTeaching` (409 TEACHING_CONFIRM_REQUIRED).
+  // Khoá hàng loạt (sự cố, `bulk`) không hỏi: khoá ngay, trả các lớp vừa mất chủ nhiệm hoạt động trong `affectedClasses`.
+  async setStatus(actor: AuthUser, id: string, status: UserStatus, ip?: string, options: { confirmTeaching?: boolean } = {}): Promise<UserDto> {
+    return (await this.changeStatus(actor, id, status, ip, options)).user;
+  }
+
+  async changeStatus(
     actor: AuthUser,
     id: string,
     status: UserStatus,
     ip?: string,
-  ): Promise<UserDto> {
+    options: { confirmTeaching?: boolean; bulk?: boolean } = {},
+  ): Promise<{ user: UserDto; affectedClasses: { id: bigint; name: string }[] }> {
     assertPermission(actor, 'user:manage');
     const target = await this.findOrThrow(id);
+    let affectedClasses: { id: bigint; name: string }[] = [];
     if (status === 'LOCKED') {
       if (target.id.toString() === actor.id) {
         throw new BadRequestException('Không thể tự khóa tài khoản của chính mình');
       }
       await this.assertNotLastAdmin(target, 'Không thể khóa quản trị viên cuối cùng');
+      if (target.status !== 'LOCKED') {
+        const left = await teachingLeft(this.prisma, target.id);
+        affectedClasses = left.homerooms;
+        if (!options.bulk && !options.confirmTeaching && (left.homerooms.length > 0 || left.assignments > 0)) {
+          throw new ConflictException({ message: lockTeachingMessage(target.fullName, left), code: TEACHING_CONFIRM_REQUIRED });
+        }
+      }
     }
     // Mở khóa tài khoản chưa từng kích hoạt thì quay về "chờ kích hoạt", không thành ACTIVE với mật khẩu không dùng được.
     const hash = await this.prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { passwordHash: true } });
@@ -294,9 +312,9 @@ export class UsersAdminService {
       status === 'LOCKED' ? 'user.lock' : 'user.unlock',
       user.id,
       ip,
-      { email: user.email },
+      { email: user.email, ...(affectedClasses.length ? { homeroomClasses: affectedClasses.map((c) => c.name) } : {}) },
     );
-    return toUserDto(user);
+    return { user: toUserDto(user), affectedClasses };
   }
 
   async resetPassword(
@@ -339,16 +357,14 @@ export class UsersAdminService {
     return this.roster.validateOne('TEACHER', yearId, cells, { profileOnly: true });
   }
 
-  // Bỏ vai trò Giáo viên khi còn phân công năm hiện hành hoặc đang chủ nhiệm → 409 (chuyển phân công/đổi chủ nhiệm trước).
+  // Bỏ vai trò Giáo viên khi còn phân công CÒN HIỆU LỰC (bước 52: phân công học kỳ đã qua chỉ là lịch sử, không chặn) hoặc đang
+  // chủ nhiệm năm hiện hành → 409 (chuyển phân công/đổi chủ nhiệm trước). Cùng cách đếm với khoá tài khoản (`teachingLeft`).
   // Hồ sơ giáo viên giữ lại vì là lịch sử (điểm, thời khoá biểu năm cũ).
   private async assertNoTeachingLeft(userId: bigint): Promise<void> {
-    const [assignments, homerooms] = await Promise.all([
-      this.prisma.teachingAssignment.count({ where: { teacherId: userId, schoolYear: { isCurrent: true } } }),
-      this.prisma.schoolClass.findMany({ where: { homeroomTeacherId: userId, schoolYear: { isCurrent: true } }, select: { name: true } }),
-    ]);
+    const { assignments, homerooms } = await teachingLeft(this.prisma, userId);
     if (assignments === 0 && homerooms.length === 0) return;
     const parts = [
-      assignments > 0 ? `còn ${assignments} phân công giảng dạy năm học này (dùng Chuyển phân công ở trang Phân công)` : null,
+      assignments > 0 ? `còn ${assignments} phân công giảng dạy đang hiệu lực (dùng Chuyển phân công ở trang Phân công)` : null,
       homerooms.length > 0 ? `đang chủ nhiệm lớp ${homerooms.map((c) => c.name).join(', ')} (đổi chủ nhiệm ở Học vụ → lớp)` : null,
     ].filter(Boolean);
     throw new ConflictException(`Chưa bỏ được vai trò Giáo viên: ${parts.join('; ')}`);
@@ -441,4 +457,15 @@ function toUserDto(user: UserWithRoles): UserDto {
     personalEmailLogin: user.notifyLogin,
     missingProfile: missingOf(user),
   };
+}
+
+// Câu hỏi lại khi khoá người còn việc dạy (bước 52): nói rõ hậu quả cho từng lớp chủ nhiệm và số phân công.
+export function lockTeachingMessage(fullName: string, left: { homerooms: { name: string }[]; assignments: number }): string {
+  const parts: string[] = [];
+  if (left.homerooms.length > 0) {
+    const names = left.homerooms.map((c) => c.name).join(', ');
+    parts.push(`Lớp ${names} sẽ không có chủ nhiệm hoạt động: ${HOMEROOM_PROBLEM_CONSEQUENCE}`);
+  }
+  if (left.assignments > 0) parts.push(`${fullName} còn ${left.assignments} phân công giảng dạy đang hiệu lực (nên chuyển phân công cho người khác)`);
+  return `${parts.join('. ')}. Cần xác nhận trước khi khoá ${fullName}.`;
 }

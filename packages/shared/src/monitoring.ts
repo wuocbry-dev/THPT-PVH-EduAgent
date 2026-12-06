@@ -199,6 +199,8 @@ export interface BulkUserActionInput {
 export interface BulkUserActionResultDto {
   done: number;
   skipped: { userId: string; reason: string }[];
+  // Bước 52: khoá hàng loạt vẫn khoá ngay; lớp có chủ nhiệm vừa bị khoá (không còn chủ nhiệm hoạt động) để gán người mới.
+  affectedClasses: { classId: string; className: string; teacherName: string }[];
 }
 
 // ───────────── Giám sát AI Agent (bước 27) ─────────────

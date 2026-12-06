@@ -105,3 +105,7 @@ export interface RolesOverviewDto {
   roles: RoleDto[];
   permissions: PermissionDto[];
 }
+
+// Bước 52: khoá người đang chủ nhiệm lớp năm hiện hành hoặc còn phân công còn hiệu lực cần gửi lại kèm `confirmTeaching: true`
+// (409 mang mã này; giao diện hỏi lại bằng hộp xác nhận nói rõ hậu quả).
+export const TEACHING_CONFIRM_REQUIRED = 'TEACHING_CONFIRM_REQUIRED';

@@ -66,7 +66,7 @@ export class UserSessionsService {
   async bulk(actor: AuthUser, input: BulkUserActionInput, ip?: string): Promise<BulkUserActionResultDto> {
     assertPermission(actor, 'user:manage');
     await this.confirmPassword(actor, input.password);
-    const result: BulkUserActionResultDto = { done: 0, skipped: [] };
+    const result: BulkUserActionResultDto = { done: 0, skipped: [], affectedClasses: [] };
     for (const userId of input.userIds) {
       if (userId === actor.id) {
         result.skipped.push({ userId, reason: 'Không thao tác hàng loạt lên chính tài khoản của mình' });
@@ -74,7 +74,9 @@ export class UserSessionsService {
       }
       try {
         if (input.action === 'lock') {
-          await this.admin.setStatus(actor, userId, 'LOCKED', ip);
+          // Sự cố: khoá ngay, không hỏi lại (bước 52); gom các lớp vừa mất chủ nhiệm hoạt động để gán người mới.
+          const { user, affectedClasses } = await this.admin.changeStatus(actor, userId, 'LOCKED', ip, { bulk: true });
+          for (const c of affectedClasses) result.affectedClasses.push({ classId: c.id.toString(), className: c.name, teacherName: user.fullName });
         } else {
           await this.revokeAll(await this.userOrThrow(userId));
         }

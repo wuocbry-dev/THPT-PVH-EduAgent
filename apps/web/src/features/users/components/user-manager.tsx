@@ -6,6 +6,7 @@ import {
   USER_STATUS_NAMES,
   USER_STATUSES,
   PASSWORD_MIN_LENGTH,
+  TEACHING_CONFIRM_REQUIRED,
   type AccountSlipDto,
   type UserDto,
   type UserListDto,
@@ -13,6 +14,7 @@ import {
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { reissueActivationCode, SlipResult } from "@/features/roster";
+import { ApiError } from "@/shared/lib/api-client";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 
 import {
@@ -108,7 +110,15 @@ export function UserManager() {
     const lock = user.status !== "LOCKED";
     if (lock && !(await ask(`Khóa tài khoản ${user.fullName}? Người này sẽ bị đăng xuất ngay.`))) return;
     try {
-      await setUserStatus(user.id, lock ? "LOCKED" : "ACTIVE");
+      try {
+        await setUserStatus(user.id, lock ? "LOCKED" : "ACTIVE");
+      } catch (err) {
+        // Bước 52: người còn chủ nhiệm/phân công đang hiệu lực – nói rõ hậu quả rồi mới khoá.
+        if (!(err instanceof ApiError && err.code === TEACHING_CONFIRM_REQUIRED)) throw err;
+        const ok = await ask({ title: `Khóa tài khoản ${user.fullName}?`, message: err.message, confirmLabel: "Vẫn khóa", tone: "danger" });
+        if (!ok) return;
+        await setUserStatus(user.id, "LOCKED", true);
+      }
       reload();
     } catch (err) {
       setError(errorText(err));
