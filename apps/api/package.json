@@ -21,6 +21,7 @@
     "roster:templates": "tsx prisma/generate-roster-templates.ts",
     "media:migrate": "tsx prisma/migrate-uploads-to-r2.ts",
     "media:dimensions": "tsx scripts/backfill-media-dimensions.ts",
+    "social:samples": "tsx scripts/social-card-samples.ts",
     "db:reset": "prisma migrate reset",
     "db:studio": "prisma studio",
     "db:generate": "prisma generate",
