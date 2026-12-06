@@ -327,14 +327,17 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
         expect(code, f).not.toMatch(
           /conductRatings?\b|conductHistory|conductReopens?\b|termResults?\b|termResultHistory|ConductService|TermResultsService|term-results\/|yearRollovers?\b|RolloverService|adjustmentReopens?\b/,
         );
+        // Bước 53: phiếu liên lạc cũng là dữ liệu điểm (không AI, không Telegram, không email, không trung tâm giám sát).
+        expect(code, f).not.toMatch(/reportCards?\b|reportAcks?\b|reportEntr(y|ies)\b|reportPeriods?\b|ReportCardsService|report-cards\//);
         // Bước 43: không tool AI hay mã của agent nào tự gửi email (email chỉ đi qua hàng đợi thông báo của service).
         if (f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|agent-plans|documents|study|public-assistant|page-context|routines|library-scout)[\\/]/.test(f)) {
           expect(code, f).not.toMatch(/MailService|infrastructure\/mail|EmailSenderService/);
         }
       }
       // Bước 43: module điểm, rèn luyện, tổng kết không bao giờ tạo email.
-      const gradeFiles = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && /^(scores|term-results)[\\/]/.test(f));
+      const gradeFiles = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && /^(scores|term-results|report-cards)[\\/]/.test(f));
       expect(gradeFiles.length).toBeGreaterThan(3);
+      expect(gradeFiles.some((f) => f.startsWith('report-cards'))).toBe(true);
       for (const f of gradeFiles) {
         expect(readFileSync(join(src, f), 'utf8'), f).not.toMatch(/MailService|EmailDispatchService|queueEmails|category: '/);
       }

@@ -32,10 +32,12 @@ interface Target {
   studentId: string;
   assessmentId: string;
   schoolYearId: string;
+  periodId: string; // đợt báo điểm (bước 53)
 }
 
 // Mỗi route đọc điểm → URL nhắm vào đích. `null` kèm lý do: route không trả điểm của ai (cấu hình, của chính mình).
-const READ_URLS: Record<string, ((t: Target) => string) | { none: string }> = {
+// `deny`: route theo lớp/học sinh của đích, người không phụ trách phải nhận đúng 403 (phiếu liên lạc không chứa mã đợt để dò).
+const READ_URLS: Record<string, ((t: Target) => string) | { none: string } | { deny: (t: Target) => string }> = {
   'GET /scores/context': () => '/scores/context',
   'GET /scores/progress': (t) => `/scores/progress?semesterId=${t.semesterId}`,
   'GET /scores/assessments': (t) => `/scores/assessments?semesterId=${t.semesterId}&subjectId=${t.subjectId}&classId=${t.classId}`,
@@ -61,6 +63,12 @@ const READ_URLS: Record<string, ((t: Target) => string) | { none: string }> = {
   'GET /term-results/classes/:classId': (t) => `/term-results/classes/${t.classId}?semesterId=${t.semesterId}`,
   'GET /term-results/classes/:classId/export': (t) => `/term-results/classes/${t.classId}/export?semesterId=${t.semesterId}`,
   'GET /term-results/students/:studentId': (t) => `/term-results/students/${t.studentId}`,
+  'GET /report-periods': (t) => `/report-periods?schoolYearId=${t.schoolYearId}`,
+  'GET /report-periods/:id/progress': (t) => `/report-periods/${t.periodId}/progress`,
+  'GET /report-periods/:id/classes/:classId': { deny: (t) => `/report-periods/${t.periodId}/classes/${t.classId}` },
+  'GET /report-periods/:id/classes/:classId/cards': { deny: (t) => `/report-periods/${t.periodId}/classes/${t.classId}/cards` },
+  'GET /report-cards/me': () => '/report-cards/me',
+  'GET /report-cards/me/:periodId': (t) => `/report-cards/me/${t.periodId}`,
 };
 
 const isBinary = (url: string) => /\/(export|template)(\?|$)/.test(url);
@@ -86,6 +94,7 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
   const userIds: bigint[] = [];
   // code của đợt: [lớp–môn] → { pub, draft }
   const codes = new Map<string, { pub: AssessmentDto; draft: AssessmentDto }>();
+  let periodId: string;
 
   async function loginAs(email: string): Promise<Agent> {
     const agent = request.agent(app.getHttpServer());
@@ -131,6 +140,7 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
     studentId,
     assessmentId: codes.get(`${classId}:${subjectId}`)!.pub.id,
     schoolYearId: yearId.toString(),
+    periodId,
   });
   const secretsOf = (classId: string, subjectId: string) => {
     const c = codes.get(`${classId}:${subjectId}`)!;
@@ -142,6 +152,12 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
     for (const [route, build] of Object.entries(READ_URLS)) {
       if ('none' in build) continue;
       if (who) await resetReads(who);
+      if ('deny' in build) {
+        const url = build.deny(target);
+        const res = await agent.get(url);
+        expect([`${route} → ${url}`, res.status]).toEqual([`${route} → ${url}`, 403]);
+        continue;
+      }
       const url = build(target);
       const res = await agent.get(url);
       const label = `${route} → ${url}`;
@@ -209,10 +225,23 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
       const draft = await txWithScore(agent, classId, subjectId, st.id, false);
       codes.set(`${classId}:${subjectId}`, { pub, draft });
     }
+    // Bước 53: một đợt báo điểm giữa kỳ, chủ nhiệm A1 gửi phiếu cho lớp.
+    const principal = await loginAs(PRINCIPAL);
+    const sem1End = (await prisma.semester.findUniqueOrThrow({ where: { id: BigInt(sem1.id) } })).endDate.toISOString().slice(0, 10);
+    periodId = (
+      await principal.post('/report-periods').send({ semesterId: sem1.id, name: `Đợt quyền ${RUN}`, kind: 'MID', fromDate: sem1.start, toDate: sem1End }).expect(201)
+    ).body.id;
+    await (await loginAs(t2.email)).post(`/report-periods/${periodId}/classes/${classA1}/send`).send({}).expect(200);
   });
 
   afterAll(async () => {
     const classes = [BigInt(classA1), BigInt(classA2)];
+    await prisma.$transaction([
+      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_report_card_purge = 'on'`),
+      prisma.reportAck.deleteMany({ where: { card: { periodId: BigInt(periodId) } } }),
+      prisma.reportCard.deleteMany({ where: { periodId: BigInt(periodId) } }),
+    ]);
+    await prisma.reportPeriod.deleteMany({ where: { id: BigInt(periodId) } });
     const aIds = (await prisma.assessment.findMany({ where: { subjectId: { in: [BigInt(math), BigInt(lit)] } }, select: { id: true } })).map((a) => a.id);
     await prisma.$transaction([
       prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
@@ -293,6 +322,13 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
     expect(text).toContain(codes.get(`${classA1}:${lit}`)!.pub.code);
     expect(text).not.toContain(codes.get(`${classA1}:${math}`)!.draft.code);
     await assertNoLeak(student1, s1, targetOf(classA2, lit, s2.id), secretsOf(classA2, lit));
+    // Phiếu liên lạc: học sinh A2 không đọc được phiếu của bạn lớp A1 (chỉ có phiếu của chính mình).
+    const student2 = await loginAs(s2.email);
+    await resetReads(s2);
+    const other = await student2.get(`/report-cards/me/${periodId}`).expect(404);
+    expect(other.text).not.toContain(`HS S1Q${RUN}`);
+    const own = await student1.get(`/report-cards/me/${periodId}`).expect(200);
+    expect(own.text).toContain(`HS S1Q${RUN}`);
   });
 
   it('đổi giáo viên giữa năm: giáo viên cũ xem học kỳ I mình dạy, không thấy học kỳ II', async () => {
