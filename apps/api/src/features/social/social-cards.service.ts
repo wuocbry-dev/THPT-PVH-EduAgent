@@ -36,7 +36,16 @@ export class SocialCardsService {
     return { mediaId: dto.id, url: dto.url, width: dto.width ?? 1080, height: dto.height ?? 1350 };
   }
 
-  // Dùng chung cho tool AI (draft_social_post) ở giai đoạn sau: chỉ vẽ, không lưu.
+  // Tool AI / bước kế hoạch: vẽ rồi lưu như media (không tính giới hạn tạo ảnh của web; vẫn kiểm quyền).
+  async renderAndStore(actor: AuthUser, input: CardInput, channel: 'web' | 'telegram' | 'scheduler'): Promise<SocialCardResultDto> {
+    assertPermission(actor, 'social:publish');
+    const parsed = cardSchema.parse(input);
+    const image = await this.render(actor, parsed);
+    const dto = await this.media.createFromBuffer(actor, image, { channel }, (u) => assertPermission(u, 'social:publish'));
+    return { mediaId: dto.id, url: dto.url, width: dto.width ?? 1080, height: dto.height ?? 1350 };
+  }
+
+  // Chỉ vẽ, không lưu.
   async render(actor: AuthUser, input: CardInput): Promise<Buffer> {
     const info = SOCIAL_CARD_TEMPLATE_INFO[input.template];
     if (info.photo === 'required' && !input.photoMediaId) throw new BadRequestException(`Mẫu "${info.name}" cần một ảnh thật`);

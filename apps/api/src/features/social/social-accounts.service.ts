@@ -11,7 +11,6 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import { verifyPassword } from '../auth/password.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
-import { MonitoringAlertsService } from '../monitoring/monitoring-alerts.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SOCIAL_CHANNEL, SocialChannelError, type SocialChannelDriver } from './channels/social-channel.js';
@@ -28,12 +27,14 @@ export const SOCIAL_TOKEN_ALERT_KEY = 'social-token-FACEBOOK';
 export class SocialAccountsService {
   private readonly logger = new Logger(SocialAccountsService.name);
   private readonly key: Buffer | null;
+  // Cảnh báo social_token do SocialRuntimeModule đăng ký (module lõi không phụ thuộc trung tâm giám sát → tránh vòng phụ thuộc).
+  private readonly brokenListeners: ((pageName: string, reason: string) => Promise<unknown>)[] = [];
+  private readonly restoredListeners: ((pageName: string | null) => Promise<unknown>)[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly limits: RateLimitService,
-    private readonly alerts: MonitoringAlertsService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
     @Inject(SOCIAL_CHANNEL) private readonly channel: SocialChannelDriver,
@@ -41,6 +42,18 @@ export class SocialAccountsService {
   ) {
     const raw = config.get('SOCIAL_TOKEN_KEY', { infer: true });
     this.key = raw ? parseTokenKey(raw) : null;
+  }
+
+  onTokenBroken(listener: (pageName: string, reason: string) => Promise<unknown>): void {
+    this.brokenListeners.push(listener);
+  }
+
+  onTokenRestored(listener: (pageName: string | null) => Promise<unknown>): void {
+    this.restoredListeners.push(listener);
+  }
+
+  private emit<T extends unknown[]>(listeners: ((...args: T) => Promise<unknown>)[], ...args: T): Promise<unknown> {
+    return Promise.all(listeners.map((l) => l(...args).catch((err) => this.logger.error(`Không xử lý được sự kiện Fanpage: ${describeError(err)}`))));
   }
 
   get keyConfigured(): boolean {
@@ -85,7 +98,7 @@ export class SocialAccountsService {
       lastError: null,
     };
     const row = await this.prisma.socialAccount.upsert({ where: { channel: 'FACEBOOK' }, create: { channel: 'FACEBOOK', ...data }, update: data });
-    await this.alerts.resolveByKey(SOCIAL_TOKEN_ALERT_KEY, { title: `Đã kết nối lại Fanpage ${row.name}` }).catch(() => 0);
+    await this.emit(this.restoredListeners, row.name);
     await this.record(actor, 'social.account_connect', ip, { channel: 'FACEBOOK', name: row.name });
     return this.toDto(row);
   }
@@ -97,7 +110,7 @@ export class SocialAccountsService {
     const row = await this.prisma.socialAccount.findUnique({ where: { channel: 'FACEBOOK' } });
     if (!row) return;
     await this.prisma.socialAccount.delete({ where: { id: row.id } });
-    await this.alerts.resolveByKey(SOCIAL_TOKEN_ALERT_KEY).catch(() => 0);
+    await this.emit(this.restoredListeners, null);
     await this.record(actor, 'social.account_disconnect', ip, { channel: 'FACEBOOK', name: row.name });
   }
 
@@ -132,9 +145,7 @@ export class SocialAccountsService {
     const lastError = sanitizeErrorMessage(reason).slice(0, 500);
     await this.prisma.socialAccount.update({ where: { id: row.id }, data: { status: 'NEEDS_RECONNECT', lastError, checkedAt: new Date() } });
     if (row.status === 'NEEDS_RECONNECT') return;
-    await this.alerts
-      .open('social_token', SOCIAL_TOKEN_ALERT_KEY, `Fanpage ${row.name} cần kết nối lại`, `${lastError}. Quản trị vào Kết nối mạng xã hội để dán mã mới.`)
-      .catch((err) => this.logger.error(`Không mở được cảnh báo mã Fanpage: ${describeError(err)}`));
+    await this.emit(this.brokenListeners, row.name, lastError);
     await this.notifyUpcoming(row.name);
   }
 
@@ -145,7 +156,7 @@ export class SocialAccountsService {
       try {
         const page = await this.channel.check(row.externalId, decryptToken(row.tokenEnc, this.key));
         await this.prisma.socialAccount.update({ where: { id: row.id }, data: { status: 'ACTIVE', name: page.name.slice(0, 200), checkedAt: new Date(), lastError: null } });
-        if (row.status !== 'ACTIVE') await this.alerts.resolveByKey(SOCIAL_TOKEN_ALERT_KEY, { title: `Fanpage ${page.name} đã hoạt động lại` }).catch(() => 0);
+        if (row.status !== 'ACTIVE') await this.emit(this.restoredListeners, page.name);
       } catch (err) {
         if (err instanceof SocialChannelError && err.kind === 'auth') await this.markNeedsReconnect(err.message);
         else if (err instanceof Error && err.message.startsWith('Không giải mã')) await this.markNeedsReconnect(err.message);

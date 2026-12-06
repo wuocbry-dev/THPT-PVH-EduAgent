@@ -15,7 +15,7 @@ import {
   type AgentDocument,
   type MediaDto,
 } from '@pvh/shared';
-import { Bot, InlineKeyboard, type Context } from 'grammy';
+import { Bot, InlineKeyboard, InputFile, type Context } from 'grammy';
 import type { Update } from 'grammy/types';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Env } from '../../config/env.validation.js';
@@ -393,6 +393,22 @@ export class TelegramBotService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   // Gửi tin văn bản thuần, tự chia nếu dài quá 4096 ký tự.
+  // Bước 54: gửi một ảnh (vd. ảnh thẻ bài Zalo để lưu nhanh trên điện thoại) kèm chú thích ngắn và nút (tuỳ chọn). Văn bản
+  // thuần, không parse_mode. Chú thích Telegram tối đa 1.024 ký tự: chữ dài gửi riêng bằng sendText.
+  async sendPhoto(chatId: string | number, image: Buffer, caption: string, buttons: TelegramButton[] = []): Promise<void> {
+    if (!this.bot) return;
+    const keyboard = new InlineKeyboard();
+    for (const b of buttons) {
+      if (b.url) keyboard.url(b.text, b.url);
+      else if (b.data) keyboard.text(b.text, b.data);
+      keyboard.row();
+    }
+    await this.bot.api.sendPhoto(chatId, new InputFile(image, 'anh-the.jpg'), {
+      caption: caption.slice(0, 1000),
+      reply_markup: buttons.length ? keyboard : undefined,
+    });
+  }
+
   async sendText(chatId: string | number, text: string): Promise<void> {
     if (!this.bot) return;
     for (const part of splitMessage(text)) {

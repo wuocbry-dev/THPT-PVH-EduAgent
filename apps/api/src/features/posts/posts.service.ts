@@ -133,12 +133,15 @@ const DELETE_FORBIDDEN = 'Chỉ Ban giám hiệu được xoá vĩnh viễn bài
 
 // Người nghe sự kiện "bài vừa chuyển sang chờ duyệt" (bot Telegram báo người duyệt). Chạy nền, lỗi không ảnh hưởng.
 export type SubmittedListener = (postId: string) => Promise<unknown>;
+// Bước 54: bài bị gỡ khỏi website hoặc xoá vĩnh viễn (mạng xã hội huỷ bài đang hẹn, báo người hẹn).
+export type RemovedListener = (postId: bigint, kind: 'unpublish' | 'delete') => Promise<unknown>;
 
 // F12 – vòng đời bài viết. Luật chuyển trạng thái nằm ở posts.state-machine.ts.
 @Injectable()
 export class PostsService {
   private readonly logger = new Logger(PostsService.name);
   private readonly submittedListeners: SubmittedListener[] = [];
+  private readonly removedListeners: RemovedListener[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -152,6 +155,17 @@ export class PostsService {
 
   onSubmitted(listener: SubmittedListener): void {
     this.submittedListeners.push(listener);
+  }
+
+  onRemoved(listener: RemovedListener): void {
+    this.removedListeners.push(listener);
+  }
+
+  // Chờ listener chạy xong (xoá vĩnh viễn: trước khi xoá để còn liên kết); lỗi của listener chỉ ghi log.
+  private async emitRemoved(postId: bigint, kind: 'unpublish' | 'delete'): Promise<void> {
+    for (const listener of this.removedListeners) {
+      await listener(postId, kind).catch((err) => this.logger.error(`Không xử lý được việc gỡ bài ${postId}: ${String(err)}`));
+    }
   }
 
   // Người có post:approve thấy mọi bài; người còn lại chỉ thấy bài của mình.
@@ -628,6 +642,7 @@ export class PostsService {
     });
     // Mọi đường gửi duyệt (web, AI Agent) đi qua đây: báo người duyệt (nền), báo tác giả khi bài được duyệt/từ chối.
     if (action === 'submit') this.emitSubmitted(updated.id.toString());
+    if (action === 'unpublish') await this.emitRemoved(updated.id, 'unpublish');
     if (action === 'approve' || action === 'reject') await this.notifyAuthorOfReview(user, updated, action);
     // A05: job đăng bài theo lịch. Hẹn giờ/dời lịch thì tạo (hoặc thay) job; hủy lịch hoặc đăng ngay thì gỡ job cũ.
     if (to === 'SCHEDULED' && updated.publishAt) {
@@ -773,6 +788,7 @@ export class PostsService {
     this.assertActionPermission(user, 'delete');
     const post = await this.findOrThrow(id);
     this.authorize(user, post, 'delete');
+    await this.emitRemoved(post.id, 'delete');
     const { count } = await this.prisma.post.deleteMany({
       where: { id: post.id, status: post.status },
     });

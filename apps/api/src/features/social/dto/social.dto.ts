@@ -33,3 +33,64 @@ export const cardSchema = z.object({
   sourcePostId: id.nullish(),
 });
 export type CardInput = z.infer<typeof cardSchema>;
+
+// ── Bài mạng xã hội ──
+
+const channels = z
+  .array(z.enum(['FACEBOOK', 'ZALO']))
+  .min(1, 'Chọn ít nhất một kênh')
+  .max(2)
+  .refine((v) => new Set(v).size === v.length, 'Kênh bị trùng');
+const rawText = z.string().max(6000, 'Nội dung quá dài');
+
+export const socialSourceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('POST'), postId: id }),
+  z.object({ kind: z.literal('EVENT'), eventId: id }),
+  z.object({ kind: z.literal('FREE') }),
+]);
+
+const socialFields = {
+  channels,
+  facebookText: rawText.nullish(),
+  zaloTitle: z.string().max(400).nullish(),
+  zaloText: rawText.nullish(),
+  template: z.enum(SOCIAL_CARD_TEMPLATES),
+  cardFields: cardSchema.shape.fields,
+  cardMediaId: id.nullish(),
+  photoMediaIds: z.array(id).max(3, 'Tối đa 3 ảnh thật').default([]),
+};
+
+export const createSocialPostSchema = z.object({ source: socialSourceSchema, ...socialFields });
+export type CreateSocialPostInput = z.infer<typeof createSocialPostSchema>;
+
+export const updateSocialPostSchema = z.object(socialFields).partial();
+export type UpdateSocialPostInput = z.infer<typeof updateSocialPostSchema>;
+
+export const scheduleSocialPostSchema = z
+  .object({
+    publishAt: z.iso.datetime({ offset: true, error: 'Giờ đăng không hợp lệ' }).optional(),
+    now: z.boolean().optional(),
+    confirmReshare: z.boolean().optional(),
+  })
+  .refine((v) => v.now || v.publishAt, 'Chọn giờ đăng hoặc "Đăng ngay"');
+export type ScheduleSocialPostInput = z.infer<typeof scheduleSocialPostSchema>;
+
+export const cancelSocialPostSchema = z.object({ reason: z.string().trim().max(300).nullish() });
+export type CancelSocialPostInput = z.infer<typeof cancelSocialPostSchema>;
+
+export const zaloDoneSchema = z.object({ url: z.string().trim().max(300).nullish() });
+export type ZaloDoneInput = z.infer<typeof zaloDoneSchema>;
+
+export const socialListSchema = z.object({
+  tab: z.enum(['upcoming', 'published', 'attention', 'draft']).default('upcoming'),
+  channel: z.enum(['FACEBOOK', 'ZALO']).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+});
+export type SocialListQuery = z.infer<typeof socialListSchema>;
+
+export const socialAiTextSchema = z.object({
+  source: socialSourceSchema,
+  channels,
+  hint: z.string().trim().max(500).nullish(), // gợi ý ngắn của người soạn (vd. "nhấn mạnh giờ tập trung")
+});
+export type SocialAiTextInput = z.infer<typeof socialAiTextSchema>;

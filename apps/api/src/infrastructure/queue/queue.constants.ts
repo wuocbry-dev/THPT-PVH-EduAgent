@@ -10,6 +10,7 @@ export const TIMETABLE_QUEUE = 'timetable'; // bước 40: gợi ý xếp thời
 export const LIBRARY_INDEX_QUEUE = 'library-index'; // bước 41: lập chỉ mục chữ tài liệu PDF cho Trợ lý học tập (concurrency 1)
 export const MAIL_QUEUE = 'mail'; // bước 43: gửi dần email thông báo (concurrency 1, theo trần phút/ngày)
 export const LIBRARY_SCOUT_QUEUE = 'library-scout'; // bước 44: trợ lý tìm tài liệu, theo dõi tài liệu đã đăng (concurrency 1)
+export const SOCIAL_QUEUE = 'social'; // bước 54: đăng bài mạng xã hội đúng giờ + quét bù mỗi phút (concurrency 1)
 
 export const QUEUE_NAMES = [
   PUBLISH_QUEUE,
@@ -23,6 +24,7 @@ export const QUEUE_NAMES = [
   LIBRARY_INDEX_QUEUE,
   MAIL_QUEUE,
   LIBRARY_SCOUT_QUEUE,
+  SOCIAL_QUEUE,
 ] as const;
 export type QueueName = (typeof QUEUE_NAMES)[number];
 
@@ -40,6 +42,10 @@ export const JOB_BACKUP = 'backup'; // bước 32: sao lưu CSDL mỗi đêm the
 export const JOB_GRADUATE_LOCK = 'graduate-lock'; // bước 35: khoá tài khoản học sinh ra trường quá N ngày, mỗi ngày
 export const JOB_RETENTION = 'retention'; // bước 37: dọn dữ liệu cũ theo retention.*, mỗi đêm
 export const JOB_SOCIAL_CHECK = 'social-check'; // bước 54: kiểm mã truy cập Fanpage mỗi ngày
+export const JOB_SOCIAL_PUBLISH = 'social-publish'; // bước 54: một kênh của một bài tới giờ, data { targetId }
+export const JOB_SOCIAL_SWEEP = 'social-sweep'; // bước 54: mỗi phút đăng bù, gỡ bài kẹt, bỏ qua Zalo chờ quá 72 giờ
+export const SCHEDULER_SOCIAL_SWEEP = 'social-sweep';
+export const socialJobId = (targetId: string, at: Date) => `social-${targetId}-${at.getTime()}`;
 // Bước 38 (hàng đợi agent): mỗi người một lịch bản tin, mỗi tác vụ định kỳ một lịch; chẩn đoán cảnh báo là job một lần.
 export const JOB_BRIEF = 'brief'; // data { userId }
 export const JOB_ROUTINE = 'routine'; // data { routineId }

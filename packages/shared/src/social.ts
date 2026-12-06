@@ -97,3 +97,82 @@ export interface SocialCardResultDto {
   width: number;
   height: number;
 }
+
+// ── Bài mạng xã hội (soạn, hẹn, đăng) ──
+
+export const SOCIAL_TEXT_MAX = 2000; // Facebook / nội dung Zalo
+export const SOCIAL_FREE_TEXT_MAX = 1000; // bài tự do (không nguồn)
+export const SOCIAL_ZALO_TITLE_MAX = 150;
+export const SOCIAL_PHOTO_MAX = 3; // ảnh thật kèm ảnh thẻ
+export const SOCIAL_HASHTAG_MAX = 5;
+export const SOCIAL_MIN_LEAD_MINUTES = 5; // hẹn ít nhất 5 phút sau hiện tại (trừ "Đăng ngay")
+export const SOCIAL_MAX_AHEAD_DAYS = 30;
+export const SOCIAL_EDIT_LOCK_MINUTES = 2; // bài đã hẹn còn sửa được khi còn ≥ 2 phút
+export const SOCIAL_WEB_WAIT_MINUTES = 10; // bài web hẹn cùng giờ: chờ tối đa 10 phút cho bài web đăng xong
+export const SOCIAL_REMIND_EXPIRE_HOURS = 72; // Zalo chờ đăng tay quá 72 giờ → bỏ qua
+export const SOCIAL_STUCK_MINUTES = 10; // PUBLISHING kẹt quá 10 phút → lỗi, không thử lại
+export const SOCIAL_AI_PER_HOUR = 20;
+export const SOCIAL_STUDENT_PHOTO_NOTE = 'Ảnh có học sinh phải là ảnh nhà trường được phép đăng công khai.';
+
+export const SOCIAL_TABS = ['upcoming', 'published', 'attention', 'draft'] as const;
+export type SocialTab = (typeof SOCIAL_TABS)[number];
+export const SOCIAL_TAB_NAMES: Record<SocialTab, string> = { upcoming: 'Sắp đăng', published: 'Đã đăng', attention: 'Cần chú ý', draft: 'Nháp' };
+
+export interface SocialSourceDto {
+  kind: SocialSourceKind;
+  id: string | null; // id bài/sự kiện (null với bài tự do hoặc nguồn đã bị xoá)
+  title: string | null;
+  date: string | null; // ISO: giờ đăng bài web / giờ bắt đầu sự kiện
+  url: string | null; // liên kết công khai trên website
+  status: string | null; // trạng thái bài web (PUBLISHED, SCHEDULED…)
+}
+
+export interface SocialTargetDto {
+  channel: SocialChannel;
+  mode: 'API' | 'MANUAL';
+  title: string | null; // Zalo
+  text: string;
+  status: SocialStatus;
+  attempts: number;
+  externalUrl: string | null;
+  publishedAt: string | null;
+  lastError: string | null;
+  doneByName: string | null;
+}
+
+export interface SocialPostDto {
+  id: string;
+  source: SocialSourceDto;
+  template: SocialCardTemplate;
+  cardFields: SocialCardFields;
+  cardMediaId: string | null;
+  cardUrl: string | null;
+  photos: { mediaId: string; url: string; width: number | null; height: number | null }[];
+  publishAt: string | null;
+  status: SocialStatus;
+  createdByName: string;
+  scheduledByName: string | null;
+  scheduledAt: string | null;
+  cancelReason: string | null;
+  updatedAt: string;
+  targets: SocialTargetDto[];
+  canEdit: boolean;
+  canSchedule: boolean;
+  canCancel: boolean;
+}
+
+export interface SocialPostListDto {
+  items: SocialPostDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+// Kết quả "Viết giúp bằng AI": chỉ điền vào ô cho người sửa, không lưu.
+export interface SocialAiDraftDto {
+  facebookText: string | null;
+  zaloTitle: string | null;
+  zaloText: string | null;
+  template: SocialCardTemplate;
+  cardFields: SocialCardFields;
+}
