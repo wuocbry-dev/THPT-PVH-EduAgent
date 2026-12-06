@@ -11,7 +11,8 @@ export interface PortalNavItem {
   label: string;
   // Hiện mục khi người dùng có ít nhất một quyền trong danh sách; bỏ trống = hiện cho mọi người trong cổng.
   permissions?: readonly Permission[];
-  // Tiêu đề nhóm: menu hiện tiêu đề nhỏ mỗi khi nhóm đổi so với mục trước. Cổng không khai nhóm thì menu phẳng như cũ.
+  // Tiêu đề nhóm: menu hiện tiêu đề (bấm để thu/mở, bước 56) mỗi khi nhóm đổi so với mục trước, nên mỗi nhóm phải LIỀN
+  // MỘT KHỐI. Mục đầu ('') không nhóm. Mục mới cần icon ở apps/web/src/features/auth/components/nav-icons.ts.
   group?: string;
   // Chỉ hiện với giáo viên đang chủ nhiệm ít nhất một lớp (giáo viên chủ nhiệm không phải vai trò). Chỉ là ẩn giao
   // diện: vào thẳng đường dẫn vẫn mở được trang (hiện trạng thái rỗng), API vẫn kiểm tra quyền như cũ.
@@ -36,7 +37,8 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
     roles: ['ADMIN'],
     nav: [
       // Bước 28: chỉ việc hệ thống và dữ liệu học vụ gốc (phân công, thời khoá biểu là của BGH). Slug giam-sat, giam-sat-ai
-      // giữ nguyên vì tin Telegram và cảnh báo cũ dẫn tới đó.
+      // giữ nguyên vì tin Telegram và cảnh báo cũ dẫn tới đó. Bước 56: tách "Hệ thống" thành Giám sát + Cấu hình;
+      // giam-sat-ai là trang GIÁM SÁT trợ lý (khác khung chat "Trợ lý AI" ở cổng khác).
       { slug: '', label: 'Tổng quan hệ thống' },
       { slug: 'nguoi-dung', label: 'Người dùng', permissions: ['user:manage'], group: 'Tài khoản' },
       { slug: 'nhap-danh-sach', label: 'Nhập danh sách', permissions: ['student:import'], group: 'Tài khoản' },
@@ -44,16 +46,16 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'giam-sat', label: 'Bảo mật và đăng nhập', permissions: ['system:read'], group: 'Tài khoản' },
       { slug: 'hoc-vu', label: 'Học vụ', permissions: ['academic:manage'], group: 'Dữ liệu trường' },
       { slug: 'chuyen-nam-hoc', label: 'Chuyển năm học', permissions: ['academic:manage'], group: 'Dữ liệu trường' },
-      { slug: 'cau-hinh', label: 'Cấu hình', permissions: ['system:read'], group: 'Hệ thống' },
-      { slug: 'giam-sat-ai', label: 'Trợ lý AI', permissions: ['system:read'], group: 'Hệ thống' },
-      { slug: 'nhat-ky', label: 'Nhật ký hoạt động', permissions: ['system:read'], group: 'Hệ thống' },
-      { slug: 'sao-luu', label: 'Sao lưu dữ liệu', permissions: ['system:read'], group: 'Hệ thống' },
-      // Bước 54: kết nối Fanpage (sửa cần setting:manage; người chỉ có system:read chỉ xem).
-      { slug: 'ket-noi-mang-xa-hoi', label: 'Kết nối mạng xã hội', permissions: ['system:read'], group: 'Hệ thống' },
       // Cùng trang giám sát với 'giam-sat' nhưng chỉ các thẻ cảnh báo, lỗi máy chủ, hàng đợi job.
-      { slug: 'loi-he-thong', label: 'Lỗi và hàng đợi', permissions: ['system:read'], group: 'Hệ thống' },
+      { slug: 'loi-he-thong', label: 'Lỗi và hàng đợi', permissions: ['system:read'], group: 'Giám sát' },
+      { slug: 'nhat-ky', label: 'Nhật ký hoạt động', permissions: ['system:read'], group: 'Giám sát' },
+      { slug: 'giam-sat-ai', label: 'Giám sát AI', permissions: ['system:read'], group: 'Giám sát' },
+      { slug: 'cau-hinh', label: 'Cấu hình', permissions: ['system:read'], group: 'Cấu hình' },
+      // Bước 54: kết nối Fanpage (sửa cần setting:manage; người chỉ có system:read chỉ xem).
+      { slug: 'ket-noi-mang-xa-hoi', label: 'Kết nối mạng xã hội', permissions: ['system:read'], group: 'Cấu hình' },
+      { slug: 'sao-luu', label: 'Sao lưu dữ liệu', permissions: ['system:read'], group: 'Cấu hình' },
       // Bước 38: tác vụ định kỳ của chính mình (đặt qua Trợ lý AI trên Telegram).
-      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Hệ thống' },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Cấu hình' },
     ],
   },
   bgh: {
@@ -61,30 +63,31 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
     name: 'Ban giám hiệu',
     roles: ['PRINCIPAL'],
     nav: [
+      // Bước 56: chia nhóm theo việc của BGH – việc hằng ngày trước, việc ít làm sau; nhóm cuối là "Trợ lý AI".
       { slug: '', label: 'Tổng quan' },
-      { slug: 'hoc-vu', label: 'Học vụ', permissions: ['academic:manage'] },
-      { slug: 'phan-cong', label: 'Phân công giảng dạy', permissions: ['teaching:read'] },
-      { slug: 'thoi-khoa-bieu', label: 'Thời khoá biểu', permissions: ['timetable:read'] },
-      { slug: 'day-thay', label: 'Dạy thay', permissions: ['timetable:manage'] },
-      { slug: 'diem', label: 'Đợt thi và điểm', permissions: ['score:read:all', 'assessment:manage'] },
-      { slug: 'thong-ke-diem', label: 'Xem và thống kê điểm', permissions: ['score:read:all'] },
-      { slug: 'khoa-so-diem', label: 'Hạn nhập và khoá sổ', permissions: ['assessment:manage'] },
-      { slug: 'dieu-chinh-diem', label: 'Duyệt điều chỉnh điểm', permissions: ['assessment:manage'] },
-      { slug: 'tong-ket', label: 'Tổng kết và xếp loại', permissions: ['score:read:all'] },
-      { slug: 'phieu-lien-lac', label: 'Phiếu liên lạc', permissions: ['score:read:all'] },
-      { slug: 'chuyen-nam-hoc', label: 'Kết thúc năm học', permissions: ['academic:manage'] },
-      { slug: 'thong-bao', label: 'Thông báo' },
-      { slug: 'bai-viet', label: 'Bài viết và duyệt bài', permissions: ['post:create'] },
-      { slug: 'mang-xa-hoi', label: 'Mạng xã hội', permissions: ['social:publish'] },
-      { slug: 'lich-noi-dung', label: 'Lịch nội dung', permissions: ['social:publish'] },
-      { slug: 'thu-vien-so', label: 'Thư viện số', permissions: ['library:manage'] },
-      { slug: 'de-xuat-thu-vien', label: 'Đề xuất từ trợ lý', permissions: ['library:manage'] },
-      { slug: 'nguon-tai-lieu', label: 'Nguồn tài liệu', permissions: ['library:manage'] },
-      { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:manage'] },
-      { slug: 'cong-viec', label: 'Giao việc', permissions: ['task:read:own', 'task:read:all'] },
-      { slug: 'lich', label: 'Lịch sự kiện' },
-      { slug: 'tro-ly-ai', label: 'Trợ lý AI' },
-      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động' },
+      { slug: 'cong-viec', label: 'Giao việc', permissions: ['task:read:own', 'task:read:all'], group: 'Điều hành' },
+      { slug: 'thong-bao', label: 'Thông báo', group: 'Điều hành' },
+      { slug: 'lich', label: 'Lịch sự kiện', group: 'Điều hành' },
+      { slug: 'hoc-vu', label: 'Học vụ', permissions: ['academic:manage'], group: 'Trường lớp' },
+      { slug: 'phan-cong', label: 'Phân công giảng dạy', permissions: ['teaching:read'], group: 'Trường lớp' },
+      { slug: 'thoi-khoa-bieu', label: 'Thời khoá biểu', permissions: ['timetable:read'], group: 'Trường lớp' },
+      { slug: 'day-thay', label: 'Dạy thay', permissions: ['timetable:manage'], group: 'Trường lớp' },
+      { slug: 'chuyen-nam-hoc', label: 'Kết thúc năm học', permissions: ['academic:manage'], group: 'Trường lớp' },
+      { slug: 'diem', label: 'Đợt thi và điểm', permissions: ['score:read:all', 'assessment:manage'], group: 'Điểm và đánh giá' },
+      { slug: 'thong-ke-diem', label: 'Xem và thống kê điểm', permissions: ['score:read:all'], group: 'Điểm và đánh giá' },
+      { slug: 'khoa-so-diem', label: 'Hạn nhập và khoá sổ', permissions: ['assessment:manage'], group: 'Điểm và đánh giá' },
+      { slug: 'dieu-chinh-diem', label: 'Duyệt điều chỉnh điểm', permissions: ['assessment:manage'], group: 'Điểm và đánh giá' },
+      { slug: 'tong-ket', label: 'Tổng kết và xếp loại', permissions: ['score:read:all'], group: 'Điểm và đánh giá' },
+      { slug: 'phieu-lien-lac', label: 'Phiếu liên lạc', permissions: ['score:read:all'], group: 'Điểm và đánh giá' },
+      { slug: 'bai-viet', label: 'Bài viết và duyệt bài', permissions: ['post:create'], group: 'Truyền thông' },
+      { slug: 'mang-xa-hoi', label: 'Mạng xã hội', permissions: ['social:publish'], group: 'Truyền thông' },
+      { slug: 'lich-noi-dung', label: 'Lịch nội dung', permissions: ['social:publish'], group: 'Truyền thông' },
+      { slug: 'thu-vien-so', label: 'Thư viện số', permissions: ['library:manage'], group: 'Học liệu' },
+      { slug: 'de-xuat-thu-vien', label: 'Đề xuất từ trợ lý', permissions: ['library:manage'], group: 'Học liệu' },
+      { slug: 'nguon-tai-lieu', label: 'Nguồn tài liệu', permissions: ['library:manage'], group: 'Học liệu' },
+      { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:manage'], group: 'Học liệu' },
+      { slug: 'tro-ly-ai', label: 'Trợ lý AI', group: 'Trợ lý AI' },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Trợ lý AI' },
     ],
   },
   'bien-tap': {
@@ -93,14 +96,14 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
     roles: ['EDITOR'],
     nav: [
       { slug: '', label: 'Tổng quan' },
-      { slug: 'bai-viet', label: 'Bài viết', permissions: ['post:create'] },
-      { slug: 'mang-xa-hoi', label: 'Mạng xã hội', permissions: ['social:publish'] },
-      { slug: 'lich-noi-dung', label: 'Lịch nội dung', permissions: ['social:publish'] },
-      { slug: 'chuyen-muc', label: 'Chuyên mục', permissions: ['post:approve'] },
-      { slug: 'lien-he', label: 'Liên hệ', permissions: ['post:approve'] },
-      { slug: 'lich', label: 'Lịch sự kiện' },
-      { slug: 'tro-ly-ai', label: 'Trợ lý AI' },
-      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động' },
+      { slug: 'bai-viet', label: 'Bài viết', permissions: ['post:create'], group: 'Nội dung website' },
+      { slug: 'chuyen-muc', label: 'Chuyên mục', permissions: ['post:approve'], group: 'Nội dung website' },
+      { slug: 'lich', label: 'Lịch sự kiện', group: 'Nội dung website' },
+      { slug: 'lien-he', label: 'Liên hệ', permissions: ['post:approve'], group: 'Nội dung website' },
+      { slug: 'mang-xa-hoi', label: 'Mạng xã hội', permissions: ['social:publish'], group: 'Mạng xã hội' },
+      { slug: 'lich-noi-dung', label: 'Lịch nội dung', permissions: ['social:publish'], group: 'Mạng xã hội' },
+      { slug: 'tro-ly-ai', label: 'Trợ lý AI', group: 'Trợ lý AI' },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Trợ lý AI' },
     ],
   },
   'thu-thu': {
@@ -109,14 +112,14 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
     roles: ['LIBRARIAN'],
     nav: [
       { slug: '', label: 'Tổng quan' },
-      { slug: 'duyet-tai-lieu', label: 'Hàng chờ duyệt', permissions: ['library:manage'] },
-      { slug: 'kho-tai-lieu', label: 'Kho tài liệu', permissions: ['library:manage'] },
-      { slug: 'de-xuat-thu-vien', label: 'Đề xuất từ trợ lý', permissions: ['library:manage'] },
-      { slug: 'danh-muc-thu-vien', label: 'Danh mục', permissions: ['library:manage'] },
-      { slug: 'nguon-tai-lieu', label: 'Nguồn tài liệu', permissions: ['library:manage'] },
-      { slug: 'tai-lieu-cua-toi', label: 'Tài liệu tôi gửi', permissions: ['library:submit'] },
-      { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:manage'] },
-      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động' },
+      { slug: 'duyet-tai-lieu', label: 'Hàng chờ duyệt', permissions: ['library:manage'], group: 'Kho tài liệu' },
+      { slug: 'kho-tai-lieu', label: 'Kho tài liệu', permissions: ['library:manage'], group: 'Kho tài liệu' },
+      { slug: 'danh-muc-thu-vien', label: 'Danh mục', permissions: ['library:manage'], group: 'Kho tài liệu' },
+      { slug: 'tai-lieu-cua-toi', label: 'Tài liệu tôi gửi', permissions: ['library:submit'], group: 'Kho tài liệu' },
+      { slug: 'de-xuat-thu-vien', label: 'Đề xuất từ trợ lý', permissions: ['library:manage'], group: 'Trợ lý tìm tài liệu' },
+      { slug: 'nguon-tai-lieu', label: 'Nguồn tài liệu', permissions: ['library:manage'], group: 'Trợ lý tìm tài liệu' },
+      { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:manage'], group: 'Ôn tập' },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Trợ lý AI' },
     ],
   },
   'giao-vien': {
@@ -139,8 +142,8 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'tai-lieu-cua-toi', label: 'Tài liệu tôi gửi', permissions: ['library:submit'], group: 'Học liệu' },
       { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', permissions: ['quiz:create', 'quiz:manage'], group: 'Học liệu' },
       { slug: 'tu-sach', label: 'Tủ sách của tôi', group: 'Học liệu' },
-      { slug: 'tro-ly-ai', label: 'Trợ lý AI', group: 'Trợ lý' },
-      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Trợ lý' },
+      { slug: 'tro-ly-ai', label: 'Trợ lý AI', group: 'Trợ lý AI' },
+      { slug: 'tac-vu-tu-dong', label: 'Tác vụ tự động', group: 'Trợ lý AI' },
     ],
   },
   'hoc-sinh': {
@@ -149,15 +152,15 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
     roles: ['STUDENT'],
     nav: [
       { slug: '', label: 'Trang của em' },
-      { slug: 'thoi-khoa-bieu', label: 'Thời khoá biểu' },
-      { slug: 'diem', label: 'Điểm của em' },
-      { slug: 'phieu-lien-lac', label: 'Phiếu liên lạc' },
-      { slug: 'thong-bao', label: 'Thông báo' },
-      { slug: 'lich', label: 'Lịch' },
-      { slug: 'tu-sach', label: 'Tủ sách của em' },
-      { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập' },
-      { slug: 'hoi-bai', label: 'Hỏi bài', studyOnly: true },
-      { slug: 'ho-so', label: 'Hồ sơ' },
+      { slug: 'thoi-khoa-bieu', label: 'Thời khoá biểu', group: 'Học tập' },
+      { slug: 'diem', label: 'Điểm của em', group: 'Học tập' },
+      { slug: 'phieu-lien-lac', label: 'Phiếu liên lạc', group: 'Học tập' },
+      { slug: 'trac-nghiem', label: 'Trắc nghiệm ôn tập', group: 'Ôn luyện' },
+      { slug: 'hoi-bai', label: 'Hỏi bài', studyOnly: true, group: 'Ôn luyện' },
+      { slug: 'tu-sach', label: 'Tủ sách của em', group: 'Ôn luyện' },
+      { slug: 'thong-bao', label: 'Thông báo', group: 'Tin trường' },
+      { slug: 'lich', label: 'Lịch', group: 'Tin trường' },
+      { slug: 'ho-so', label: 'Hồ sơ', group: 'Của em' },
     ],
   },
 };
