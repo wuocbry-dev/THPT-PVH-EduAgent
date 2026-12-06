@@ -48,6 +48,8 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'giam-sat-ai', label: 'Trợ lý AI', permissions: ['system:read'], group: 'Hệ thống' },
       { slug: 'nhat-ky', label: 'Nhật ký hoạt động', permissions: ['system:read'], group: 'Hệ thống' },
       { slug: 'sao-luu', label: 'Sao lưu dữ liệu', permissions: ['system:read'], group: 'Hệ thống' },
+      // Bước 54: kết nối Fanpage (sửa cần setting:manage; người chỉ có system:read chỉ xem).
+      { slug: 'ket-noi-mang-xa-hoi', label: 'Kết nối mạng xã hội', permissions: ['system:read'], group: 'Hệ thống' },
       // Cùng trang giám sát với 'giam-sat' nhưng chỉ các thẻ cảnh báo, lỗi máy chủ, hàng đợi job.
       { slug: 'loi-he-thong', label: 'Lỗi và hàng đợi', permissions: ['system:read'], group: 'Hệ thống' },
       // Bước 38: tác vụ định kỳ của chính mình (đặt qua Trợ lý AI trên Telegram).
@@ -73,6 +75,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'chuyen-nam-hoc', label: 'Kết thúc năm học', permissions: ['academic:manage'] },
       { slug: 'thong-bao', label: 'Thông báo' },
       { slug: 'bai-viet', label: 'Bài viết và duyệt bài', permissions: ['post:create'] },
+      { slug: 'mang-xa-hoi', label: 'Mạng xã hội', permissions: ['social:publish'] },
       { slug: 'thu-vien-so', label: 'Thư viện số', permissions: ['library:manage'] },
       { slug: 'de-xuat-thu-vien', label: 'Đề xuất từ trợ lý', permissions: ['library:manage'] },
       { slug: 'nguon-tai-lieu', label: 'Nguồn tài liệu', permissions: ['library:manage'] },
@@ -90,6 +93,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
     nav: [
       { slug: '', label: 'Tổng quan' },
       { slug: 'bai-viet', label: 'Bài viết', permissions: ['post:create'] },
+      { slug: 'mang-xa-hoi', label: 'Mạng xã hội', permissions: ['social:publish'] },
       { slug: 'chuyen-muc', label: 'Chuyên mục', permissions: ['post:approve'] },
       { slug: 'lien-he', label: 'Liên hệ', permissions: ['post:approve'] },
       { slug: 'lich', label: 'Lịch sự kiện' },

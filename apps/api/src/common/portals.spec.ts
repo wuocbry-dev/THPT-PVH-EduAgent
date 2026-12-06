@@ -123,6 +123,7 @@ describe('cổng theo vai trò (@pvh/shared)', () => {
       ['Hệ thống', 'Trợ lý AI'],
       ['Hệ thống', 'Nhật ký hoạt động'],
       ['Hệ thống', 'Sao lưu dữ liệu'],
+      ['Hệ thống', 'Kết nối mạng xã hội'],
       ['Hệ thống', 'Lỗi và hàng đợi'],
       ['Hệ thống', 'Tác vụ tự động'], // bước 38: tác vụ định kỳ của chính mình
     ]);

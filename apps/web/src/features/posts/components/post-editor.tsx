@@ -9,6 +9,7 @@ import { formatDateTime } from "@/shared/lib/format";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { CategorySelect } from "@/features/categories";
 import { MediaLibrary } from "@/features/media";
+import { ShareToSocial } from "@/features/social";
 import { mediaSrc } from "@/shared/lib/media-url";
 import { createPost, getManagePost, updatePost } from "../api/posts-api";
 import { AttachmentsField } from "./attachments-field";
@@ -154,6 +155,7 @@ function PostForm({ post, onPost }: { post: PostDto | null; onPost: (post: PostD
             onChanged={onPost}
             onDeleted={() => router.replace(`${base}/bai-viet`)}
           />
+          {(post.status === "PUBLISHED" || post.status === "SCHEDULED") && <ShareToSocial postId={post.id} />}
           {canRevise && !revising && (
             <Button variant="secondary" onClick={() => setRevising(true)}>
               Chỉnh sửa bài
