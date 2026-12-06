@@ -25,10 +25,12 @@ export type SocialSourceKind = (typeof SOCIAL_SOURCE_KINDS)[number];
 // ── Mẫu ảnh của trường (danh sách đóng) ──
 
 export const SOCIAL_CARD_SIZE = { width: 1080, height: 1350 } as const; // 4:5
-export const SOCIAL_CARD_FIELD_LIMITS = { badge: 24, headline: 70, subline: 120, bigNumber: 10, bigLabel: 40, source: 80 } as const;
-export type SocialCardField = keyof typeof SOCIAL_CARD_FIELD_LIMITS | 'dateLabel';
+export const SOCIAL_CARD_FIELD_LIMITS = { badge: 24, headline: 70, subline: 120, bigNumber: 10, bigLabel: 40, source: 80, occasion: 60 } as const;
+// dateLabel, lunarLabel: hệ thống điền (ngày của bài/sự kiện/dịp; nhãn âm lịch do lunar.ts tính), người dùng không gõ.
+export type SocialCardField = keyof typeof SOCIAL_CARD_FIELD_LIMITS | 'dateLabel' | 'lunarLabel';
+export const SOCIAL_LUNAR_LABEL_MAX = 40;
 
-export const SOCIAL_CARD_TEMPLATES = ['news', 'notice', 'celebrate', 'admission', 'learning'] as const;
+export const SOCIAL_CARD_TEMPLATES = ['news', 'notice', 'celebrate', 'admission', 'learning', 'occasion'] as const;
 export type SocialCardTemplate = (typeof SOCIAL_CARD_TEMPLATES)[number];
 
 export interface SocialCardTemplateInfo {
@@ -68,6 +70,12 @@ export const SOCIAL_CARD_TEMPLATE_INFO: Record<SocialCardTemplate, SocialCardTem
     description: 'Câu trích, câu hỏi, mẹo học tập: nền ô li, một câu lớn, nguồn.',
     fields: ['badge', 'headline', 'source'],
     photo: 'none',
+  },
+  occasion: {
+    name: 'Mừng dịp lễ',
+    description: 'Ngày lễ, ngày kỷ niệm: hoạ tiết lớn theo dịp, tên dịp, lời chúc ngắn, ngày dương (kèm âm lịch); có ảnh thật thì ảnh trong khung, hoạ tiết viền.',
+    fields: ['occasion', 'headline', 'subline', 'dateLabel', 'lunarLabel'],
+    photo: 'optional',
   },
 };
 
@@ -147,6 +155,9 @@ export interface SocialPostDto {
   source: SocialSourceDto;
   template: SocialCardTemplate;
   cardFields: SocialCardFields;
+  cardMotif: string | null; // bước 55: hoạ tiết của ảnh thẻ
+  // Bước 55: dịp gắn với bài (tên, ngày, giọng do code tính); null = bài không gắn dịp.
+  occasion: { key: string; occasionKey: string | null; customId: string | null; date: string; name: string; tone: 'celebrate' | 'solemn' } | null;
   cardMediaId: string | null;
   cardUrl: string | null;
   photos: { mediaId: string; url: string; width: number | null; height: number | null }[];

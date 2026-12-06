@@ -3,12 +3,16 @@
 // Màu lấy từ BRAND_COLORS (truyền vào), chữ Be Vietnam Pro (font đăng ký trong worker).
 import type * as Canvas from '@napi-rs/canvas';
 import type * as Layout from './card-layout.js';
+import type * as Motifs from './card-motifs.js';
 
 export const FONT = 'Be Vietnam Pro';
 
 export interface DrawInput {
-  template: 'news' | 'notice' | 'celebrate' | 'admission' | 'learning';
-  fields: { badge?: string; headline: string; subline?: string; dateLabel?: string; bigNumber?: string; bigLabel?: string; source?: string };
+  template: 'news' | 'notice' | 'celebrate' | 'admission' | 'learning' | 'occasion';
+  fields: { badge?: string; headline: string; subline?: string; dateLabel?: string; bigNumber?: string; bigLabel?: string; source?: string; occasion?: string; lunarLabel?: string };
+  // Bước 55: hoạ tiết theo dịp (mẫu occasion: lớn; mẫu notice: nhỏ ở góc). solemn: dịp trang trọng → nền trầm, chữ không đậm quá.
+  motif?: string | null;
+  solemn?: boolean;
   photo: Uint8Array | null;
   schoolName: string;
   // Màu đã đổi sang cú pháp canvas (canvasColor); `marginRed` là lề đỏ đậm, `paperLine` đường ô li.
@@ -22,7 +26,7 @@ type Lib = Pick<typeof Canvas, 'createCanvas' | 'loadImage'>;
 const font = (weight: number, size: number) => `${weight} ${size}px "${FONT}"`;
 const M = 72; // lề
 
-export async function drawCard(lib: Lib, layout: typeof Layout, input: DrawInput): Promise<Uint8Array> {
+export async function drawCard(lib: Lib, layout: typeof Layout, input: DrawInput, motifs?: typeof Motifs): Promise<Uint8Array> {
   const { width: W, height: H, colors: C } = input;
   const canvas = lib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
@@ -206,6 +210,8 @@ export async function drawCard(lib: Lib, layout: typeof Layout, input: DrawInput
         return y - y0;
       };
       block(run, (h) => Math.max(88, (footerTop - h) / 2 - 10));
+      // Bước 55: hoạ tiết nhỏ ở góc phải trên khi bài gắn với một dịp.
+      if (input.motif && motifs) motifs.drawMotif(ctx, input.motif, W - 300, 48, 240, 240, C);
       ctx.fillStyle = C.navy;
       ctx.fillRect(0, footerTop, W, 160);
       footer(H - 118, '#ffffff');
@@ -313,6 +319,92 @@ export async function drawCard(lib: Lib, layout: typeof Layout, input: DrawInput
       ctx.fillStyle = C.navy;
       ctx.fillRect(0, footerTop, W, 160);
       footer(H - 118, '#ffffff');
+      break;
+    }
+    case 'occasion': {
+      // Bước 55 – "Mừng dịp lễ": hoạ tiết lớn + tên dịp + lời chúc + ngày (dương · âm). Có ảnh thật: ảnh trong khung bo góc,
+      // hoạ tiết nhỏ ở góc làm viền (hoạ tiết là một vật – Quốc kỳ, trăng… – chỉ vẽ một lần). Dịp trang trọng: nền trầm, chữ đậm vừa.
+      // Chữ luôn ở vùng riêng dưới hình (không đè lên hoạ tiết), chia dòng cân; khối chữ dài thì ảnh thấp lại, không đè chân ảnh.
+      const motif = input.motif ?? 'generic';
+      const solemn = !!input.solemn;
+      const sc = motifs ? motifs.motifScheme(motif, solemn, C) : { background: [C.heroFrom, C.navy] as [string, string], text: '#ffffff', muted: 'rgba(255, 255, 255, 0.85)', label: '#ffffff', frame: '#ffffff', dark: true, paper: false };
+      if (sc.paper) paper(C.surface);
+      else {
+        const g = ctx.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, sc.background[0]);
+        g.addColorStop(1, sc.background[1]);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      }
+      ctx.strokeStyle = sc.frame;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(36, 36, W - 72, H - 72);
+      ctx.globalAlpha = 1;
+      const dateLine = [f.dateLabel, f.lunarLabel].filter(Boolean).join(' · ');
+      const headWeight = solemn ? 700 : 800;
+      const headSizes = photo ? [58, 52, 48, 44, 40] : [76, 68, 60, 54, 48, 44];
+      // Nền giấy có lề đỏ ở bên trái: khối chữ (căn giữa) không chạm đường lề.
+      const textW = sc.paper ? W - 2 * (M + 90) : W - 2 * (M + 30);
+      const fitBalanced = (str: string, sizes: number[], maxLines: number, weight: number) => {
+        const fit = layout.fitHeadline(str, { sizes, maxWidth: textW, maxLines, measure: measureAt(weight) });
+        return { size: fit.size, lines: layout.balanceLines(str, textW, fit.size, measureAt(weight), maxLines).lines };
+      };
+      const run = (y0: number) => {
+        let y = y0;
+        if (f.occasion) {
+          const { lines } = layout.balanceLines(f.occasion, textW, 36, measureAt(700), 2);
+          y += text(lines, W / 2, y, 36, 700, sc.label, 1.25, 'center') + 18;
+        }
+        const head = fitBalanced(f.headline, headSizes, 3, headWeight);
+        y += text(head.lines, W / 2, y, head.size, headWeight, sc.text, 1.18, 'center') + 20;
+        if (f.subline) {
+          const { lines } = layout.balanceLines(f.subline, textW, 30, measureAt(500), 3);
+          y += text(lines, W / 2, y, 30, 500, sc.muted, 1.35, 'center') + 14;
+        }
+        if (dateLine) {
+          if (!dry) {
+            ctx.fillStyle = sc.label;
+            ctx.fillRect(W / 2 - 60, y + 4, 120, 6);
+          }
+          y += 30;
+          y += text([dateLine], W / 2, y, 34, 600, sc.text, 1.2, 'center');
+        }
+        return y - y0;
+      };
+      dry = true;
+      const textH = run(0);
+      dry = false;
+      const textBottom = H - 200; // trên chân ảnh (tên trường)
+      if (photo) {
+        const pw = 840;
+        const py = 130;
+        const gap = 64;
+        const ph = Math.max(300, Math.min(540, textBottom - gap - textH - py));
+        const px = (W - pw) / 2;
+        ctx.save();
+        roundRect(px, py, pw, ph, 28);
+        ctx.clip();
+        drawPhoto(px, py, pw, ph);
+        ctx.restore();
+        ctx.strokeStyle = sc.frame;
+        ctx.lineWidth = 6;
+        roundRect(px, py, pw, ph, 28);
+        ctx.stroke();
+        if (motifs) {
+          motifs.drawMotif(ctx, motif, 24, 24, 230, 230, C);
+          if (motifs.MOTIF_TWO_CORNERS.has(motif)) motifs.drawMotif(ctx, motif, W - 254, py + ph - 180, 230, 230, C);
+        }
+        const top = py + ph + gap;
+        run(Math.max(top, top + (textBottom - top - textH) / 2));
+      } else {
+        const heroTop = 80;
+        const heroH = Math.max(380, Math.min(560, textBottom - 40 - textH - heroTop));
+        if (motifs) motifs.drawMotif(ctx, motif, (W - heroH) / 2, heroTop, heroH, heroH, C);
+        const top = heroTop + heroH + 36;
+        run(Math.max(top, top + (textBottom - top - textH) / 2));
+      }
+      footer(H - 150, sc.text, 'center');
       break;
     }
   }

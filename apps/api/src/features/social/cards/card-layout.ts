@@ -44,6 +44,23 @@ export function wrapLines(text: string, maxWidth: number, size: number, measure:
   return { lines: kept, overflow: true };
 }
 
+// Bước 55 – chia dòng cân (như CSS text-wrap: balance): giữ đúng số dòng của cách ngắt thường nhưng thu hẹp bề rộng tới
+// mức nhỏ nhất còn giữ được số dòng đó, để dòng cuối không chỉ còn một chữ.
+export function balanceLines(text: string, maxWidth: number, size: number, measure: Measure, maxLines = Infinity): { lines: string[]; overflow: boolean } {
+  const base = wrapLines(text, maxWidth, size, measure, maxLines);
+  if (base.overflow || base.lines.length < 2) return base;
+  const n = base.lines.length;
+  let lo = maxWidth * 0.4;
+  let hi = maxWidth;
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) / 2;
+    const r = wrapLines(text, mid, size, measure);
+    if (r.lines.length <= n) hi = mid;
+    else lo = mid;
+  }
+  return wrapLines(text, hi, size, measure, maxLines);
+}
+
 // Tiêu đề: thử lần lượt các cỡ chữ (lớn → nhỏ) cho tới khi vừa `maxLines` dòng. Không cỡ nào vừa → lỗi tiếng Việt (không cắt
 // bớt tiêu đề: tiêu đề bị cắt dễ sai nghĩa).
 export function fitHeadline(text: string, opts: { sizes: readonly number[]; maxWidth: number; maxLines: number; measure: Measure }): { size: number; lines: string[] } {

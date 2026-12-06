@@ -1,4 +1,4 @@
-import { coverCrop, fitHeadline, HEADLINE_TOO_LONG, needsBackdrop, splitDateLabel, wrapLines } from './card-layout.js';
+import { balanceLines, coverCrop, fitHeadline, HEADLINE_TOO_LONG, needsBackdrop, splitDateLabel, wrapLines } from './card-layout.js';
 
 // Hàm đo giả: mỗi ký tự rộng 0,5 × cỡ chữ.
 const measure = (text: string, size: number) => text.length * size * 0.5;
@@ -32,5 +32,16 @@ describe('card-layout (bước 54)', () => {
     expect(needsBackdrop(1600, 1000, 1080, 760)).toBe(false);
     expect(splitDateLabel('20/11/2026')).toEqual({ big: '20/11', small: '2026' });
     expect(splitDateLabel('Tuần này')).toEqual({ big: 'Tuần này', small: '' });
+  });
+
+  it('balanceLines (bước 55) giữ số dòng, dòng cuối không còn một chữ lẻ', () => {
+    const text = 'Tri ân thầy cô những người thắp sáng ước mơ';
+    const normal = wrapLines(text, 300, 20, measure);
+    const balanced = balanceLines(text, 300, 20, measure);
+    expect(balanced.lines).toHaveLength(normal.lines.length);
+    expect(balanced.lines.join(' ')).toBe(text);
+    const widths = balanced.lines.map((l) => measure(l, 20));
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(Math.max(...normal.lines.map((l) => measure(l, 20))) - Math.min(...normal.lines.map((l) => measure(l, 20))));
+    expect(balanceLines('Một dòng', 300, 20, measure).lines).toEqual(['Một dòng']);
   });
 });

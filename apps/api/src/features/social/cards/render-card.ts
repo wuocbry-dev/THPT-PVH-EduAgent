@@ -24,7 +24,8 @@ const { parentPort, workerData } = require('node:worker_threads');
     for (const path of workerData.fonts) canvas.GlobalFonts.registerFromPath(path);
     const layout = await import(workerData.layoutUrl);
     const draw = await import(workerData.drawUrl);
-    const image = await draw.drawCard(canvas, layout, workerData.input);
+    const motifs = await import(workerData.motifsUrl);
+    const image = await draw.drawCard(canvas, layout, workerData.input, motifs);
     parentPort.postMessage({ ok: true, image });
   } catch (err) {
     parentPort.postMessage({ ok: false, message: String((err && err.message) || err), textError: !!(err && err.constructor && err.constructor.name === 'CardTextError') });
@@ -84,6 +85,8 @@ export interface RenderCardInput {
   fields: DrawInput['fields'];
   photo: Buffer | null;
   schoolName: string;
+  motif?: string | null; // bước 55: khoá hoạ tiết (SOCIAL_MOTIFS)
+  solemn?: boolean;
 }
 
 // Lỗi chữ (tiêu đề quá dài) → CardRenderError với câu tiếng Việt cho người dùng; lỗi khác/quá giờ → CardRenderError chung.
@@ -94,6 +97,8 @@ export function renderCard(input: RenderCardInput, options: { timeoutMs?: number
       fields: input.fields,
       photo: input.photo ? new Uint8Array(input.photo) : null,
       schoolName: input.schoolName,
+      motif: input.motif ?? null,
+      solemn: input.solemn ?? false,
       colors: CARD_COLORS,
       width: SOCIAL_CARD_SIZE.width,
       height: SOCIAL_CARD_SIZE.height,
@@ -102,7 +107,7 @@ export function renderCard(input: RenderCardInput, options: { timeoutMs?: number
     try {
       worker = new Worker(WORKER_CODE, {
         eval: true,
-        workerData: { canvasUrl: canvasModuleUrl(), layoutUrl: moduleUrl('card-layout'), drawUrl: moduleUrl('card-draw'), fonts: fontPaths(), input: drawInput },
+        workerData: { canvasUrl: canvasModuleUrl(), layoutUrl: moduleUrl('card-layout'), drawUrl: moduleUrl('card-draw'), motifsUrl: moduleUrl('card-motifs'), fonts: fontPaths(), input: drawInput },
         resourceLimits: { maxOldGenerationSizeMb: RENDER_MEMORY_MB, maxYoungGenerationSizeMb: 64 },
         stdout: true,
         stderr: true,
