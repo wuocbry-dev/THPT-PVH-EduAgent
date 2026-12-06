@@ -1,4 +1,4 @@
-import type { SettingKey } from '@pvh/shared';
+import { SOCIAL_SUGGESTION_KEEP_DAYS, type SettingKey } from '@pvh/shared';
 
 // Bước 37 – lưu giữ dữ liệu. Danh sách ĐÓNG các bảng job hằng đêm được xoá (mỗi mục một câu lệnh cố định trong
 // retention.service.ts) và các bảng không bao giờ bị xoá tự động. Unit test khẳng định hai danh sách không giao nhau.
@@ -17,7 +17,8 @@ export type PurgeKind =
   | 'library_candidates'
   | 'library_reports'
   | 'library_scout_runs'
-  | 'social_posts';
+  | 'social_posts'
+  | 'social_occasion_suggestions';
 
 export interface PurgeSpec {
   kind: PurgeKind;
@@ -60,6 +61,13 @@ export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'library_reports', table: 'library_reports', setting: null, fixedDays: LIBRARY_ORPHAN_REPORT_KEEP_DAYS, label: 'Báo cáo của tài liệu đã xoá' },
   { kind: 'library_scout_runs', table: 'library_scout_runs', setting: null, fixedDays: LIBRARY_SCOUT_RUN_KEEP_DAYS, label: 'Lượt tìm của trợ lý thư viện đã xong' },
   { kind: 'social_posts', table: 'social_posts', setting: null, fixedDays: SOCIAL_POST_KEEP_DAYS, label: 'Bài mạng xã hội nháp, đã huỷ, bỏ qua hoặc lỗi' },
+  {
+    kind: 'social_occasion_suggestions',
+    table: 'social_occasion_suggestions',
+    setting: null,
+    fixedDays: SOCIAL_SUGGESTION_KEEP_DAYS,
+    label: 'Nháp bài theo dịp đã dùng, bỏ qua hoặc lỗi',
+  },
 ];
 
 // Bảng KHÔNG BAO GIỜ bị job lưu giữ xoá: điểm và lịch sử điểm, tổng kết, rèn luyện, xếp lớp, chuyển lớp, lịch sử sửa bài

@@ -130,6 +130,11 @@ export class RetentionService {
         return this.prisma.$executeRaw(Prisma.sql`
           DELETE FROM "social_posts" WHERE "id" IN (
             SELECT "id" FROM "social_posts" WHERE "status" IN ('DRAFT', 'CANCELLED', 'SKIPPED', 'FAILED') AND "updated_at" < ${cutoff} LIMIT ${limit})`);
+      case 'social_occasion_suggestions':
+        // Bước 55: nháp theo dịp đã dùng/bỏ qua/lỗi; nháp READY giữ (dịp chưa tới hoặc chưa ai dùng).
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "social_occasion_suggestions" WHERE "id" IN (
+            SELECT "id" FROM "social_occasion_suggestions" WHERE "status" IN ('USED', 'DISMISSED', 'FAILED') AND "updated_at" < ${cutoff} LIMIT ${limit})`);
     }
   }
 }

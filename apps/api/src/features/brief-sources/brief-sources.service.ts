@@ -6,6 +6,8 @@ import type { AuthUser } from '../../common/types/auth-user.js';
 export interface BriefExtraFacts {
   scoreDeadlines: { name: string; deadline: string }[] | null;
   pendingAdjustments: number | null;
+  // Bước 55: dịp sắp tới trong 7 ngày (chỉ tên + ngày YYYY-MM-DD), cho người có social:publish.
+  upcomingOccasions: { name: string; date: string }[] | null;
 }
 
 export type BriefSource = (user: AuthUser, now: Date) => Promise<Partial<BriefExtraFacts>>;
@@ -22,7 +24,7 @@ export class BriefSourcesService {
   }
 
   async collect(user: AuthUser, now: Date): Promise<BriefExtraFacts> {
-    const facts: BriefExtraFacts = { scoreDeadlines: null, pendingAdjustments: null };
+    const facts: BriefExtraFacts = { scoreDeadlines: null, pendingAdjustments: null, upcomingOccasions: null };
     for (const source of this.sources) {
       try {
         Object.assign(facts, await source(user, now));

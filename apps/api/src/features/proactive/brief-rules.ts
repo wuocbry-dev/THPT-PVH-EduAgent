@@ -73,6 +73,8 @@ export interface PrincipalFacts {
   overdueTasks: number | null;
   openAlerts: number | null;
   pendingAdjustments: number | null;
+  // Bước 55: dịp sắp tới 7 ngày (tên + ngày); null = không có quyền mạng xã hội. Không tuỳ chọn để mọi chỗ tạo phải điền.
+  upcomingOccasions: { name: string; date: string }[] | null;
 }
 
 export interface TeacherFacts {
@@ -147,6 +149,14 @@ function principalSections(p: PrincipalFacts, delivery: 'telegram' | 'web'): Bri
       title: 'Hệ thống',
       items: [p.openAlerts > 0 ? `${p.openAlerts} cảnh báo hệ thống đang mở` : 'Không có cảnh báo hệ thống'],
       count: p.openAlerts,
+    });
+  }
+  if (p.upcomingOccasions && p.upcomingOccasions.length > 0) {
+    sections.push({
+      key: 'occasions',
+      title: 'Dịp sắp tới (7 ngày)',
+      items: listed(p.upcomingOccasions, (o) => `${vnDayText(o.date)} – ${o.name}`),
+      count: p.upcomingOccasions.length,
     });
   }
   if (p.pendingAdjustments !== null && p.pendingAdjustments > 0) {

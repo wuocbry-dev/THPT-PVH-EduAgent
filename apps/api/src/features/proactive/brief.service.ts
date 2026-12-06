@@ -260,13 +260,20 @@ export class BriefService {
       day,
       events: events.filter((e) => new Date(e.startAt) >= start && new Date(e.startAt) < end).map((e) => ({ title: e.title, startAt: e.startAt, location: e.location })),
     };
-    if (profile === 'principal') facts.principal = await this.principalFacts(user, now, start, end, extra.pendingAdjustments);
+    if (profile === 'principal') facts.principal = await this.principalFacts(user, now, start, end, extra.pendingAdjustments, extra.upcomingOccasions);
     if (profile === 'teacher') facts.teacher = await this.teacherFacts(user, now, day, extra.scoreDeadlines);
     if (profile === 'admin') facts.admin = await this.adminFacts(user);
     return facts;
   }
 
-  private async principalFacts(user: AuthUser, now: Date, start: Date, end: Date, pendingAdjustments: number | null): Promise<PrincipalFacts> {
+  private async principalFacts(
+    user: AuthUser,
+    now: Date,
+    start: Date,
+    end: Date,
+    pendingAdjustments: number | null,
+    upcomingOccasions: PrincipalFacts['upcomingOccasions'],
+  ): Promise<PrincipalFacts> {
     const [pendingReview, scheduled, overdueTasks, openAlerts] = await Promise.all([
       can(user, 'post:approve') ? this.prisma.post.count({ where: { status: 'PENDING_REVIEW' } }) : null,
       can(user, 'post:schedule')
@@ -281,6 +288,7 @@ export class BriefService {
       overdueTasks,
       openAlerts,
       pendingAdjustments,
+      upcomingOccasions,
     };
   }
 

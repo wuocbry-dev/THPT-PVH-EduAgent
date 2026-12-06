@@ -24,6 +24,7 @@ const principal = (over: Partial<NonNullable<BriefFacts['principal']>> = {}): Br
     overdueTasks: 2,
     openAlerts: 1,
     pendingAdjustments: 4,
+    upcomingOccasions: null,
     ...over,
   },
 });

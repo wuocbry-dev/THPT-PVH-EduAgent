@@ -46,6 +46,9 @@ export const JOB_SOCIAL_PUBLISH = 'social-publish'; // bước 54: một kênh c
 export const JOB_SOCIAL_SWEEP = 'social-sweep'; // bước 54: mỗi phút đăng bù, gỡ bài kẹt, bỏ qua Zalo chờ quá 72 giờ
 export const SCHEDULER_SOCIAL_SWEEP = 'social-sweep';
 export const socialJobId = (targetId: string, at: Date) => `social-${targetId}-${at.getTime()}`;
+export const JOB_SOCIAL_OCCASIONS = 'social-occasions'; // bước 55: soạn nháp + nhắc trước dịp 7 ngày và 1 ngày
+export const SCHEDULER_SOCIAL_OCCASIONS = 'social-occasions-daily';
+export const SOCIAL_OCCASIONS_CRON = '0 6 * * *'; // 06:00 giờ Việt Nam
 // Bước 38 (hàng đợi agent): mỗi người một lịch bản tin, mỗi tác vụ định kỳ một lịch; chẩn đoán cảnh báo là job một lần.
 export const JOB_BRIEF = 'brief'; // data { userId }
 export const JOB_ROUTINE = 'routine'; // data { routineId }

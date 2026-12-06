@@ -5,7 +5,7 @@ import { describeError } from '../../common/logging/log-format.js';
 import { sanitizeErrorMessage } from '../../common/utils/sanitize-error.js';
 import { defang } from '../../common/utils/defang.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { JOB_SOCIAL_PUBLISH, JOB_SOCIAL_SWEEP, SCHEDULER_SOCIAL_SWEEP, SOCIAL_QUEUE } from '../../infrastructure/queue/queue.constants.js';
+import { JOB_SOCIAL_OCCASIONS, JOB_SOCIAL_PUBLISH, JOB_SOCIAL_SWEEP, SCHEDULER_SOCIAL_SWEEP, SOCIAL_QUEUE } from '../../infrastructure/queue/queue.constants.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
@@ -18,6 +18,7 @@ import { TelegramBotService } from '../telegram/telegram-bot.service.js';
 import { isPublicHttps } from '../../common/utils/public-url.js';
 import { SOCIAL_CHANNEL, SocialChannelError, UNCERTAIN_MESSAGE, type SocialChannelDriver } from './channels/social-channel.js';
 import { SOCIAL_TOKEN_ALERT_KEY, SocialAccountsService } from './social-accounts.service.js';
+import { SocialOccasionDraftsService } from './social-occasion-drafts.service.js';
 import { SocialPostsService } from './social-posts.service.js';
 import { publishDecision } from './social-rules.js';
 
@@ -60,6 +61,7 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     private readonly posts: PostsService,
     private readonly accounts: SocialAccountsService,
     private readonly social: SocialPostsService,
+    private readonly occasionDrafts: SocialOccasionDraftsService,
     @Inject(SOCIAL_CHANNEL) private readonly channel: SocialChannelDriver,
   ) {}
 
@@ -87,6 +89,7 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
   private async handle(job: Job): Promise<unknown> {
     if (job.name === JOB_SOCIAL_PUBLISH) return this.publishTarget(String((job.data as { targetId: string }).targetId));
     if (job.name === JOB_SOCIAL_SWEEP) return this.sweep();
+    if (job.name === JOB_SOCIAL_OCCASIONS) return this.occasionDrafts.scan(); // bước 55
     return null;
   }
 
