@@ -3,7 +3,7 @@ import type { QueueStatusDto } from './admin.js';
 import type { LibraryScoutStatsDto } from './library-scout.js';
 import type { AgentUserGroup } from './proactive.js';
 
-export const MONITOR_SERVICES = ['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude', 'backup', 'mail'] as const;
+export const MONITOR_SERVICES = ['database', 'redis', 'queue', 'r2_public', 'r2_private', 'telegram', 'claude', 'backup', 'mail', 'facebook'] as const;
 export type MonitorService = (typeof MONITOR_SERVICES)[number];
 
 export const MONITOR_SERVICE_NAMES: Record<MonitorService, string> = {
@@ -16,6 +16,7 @@ export const MONITOR_SERVICE_NAMES: Record<MonitorService, string> = {
   claude: 'Claude API (chỉ kiểm cấu hình)',
   backup: 'Sao lưu cơ sở dữ liệu',
   mail: 'Máy chủ gửi email (SMTP)',
+  facebook: 'Fanpage Facebook (trạng thái kết nối)',
 };
 
 // OFF = dịch vụ không dùng/chưa cấu hình (vd. bot Telegram tắt): không báo động.
@@ -76,6 +77,8 @@ export const ALERT_KINDS = [
   // Bước 43: email thông báo chạm trần ngày / tỉ lệ lỗi cao.
   'mail_quota',
   'mail_failing',
+  // Bước 54: mã truy cập Fanpage hỏng/hết hạn (cần Quản trị kết nối lại).
+  'social_token',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 export const ALERT_KIND_NAMES: Record<AlertKind, string> = {
@@ -93,6 +96,7 @@ export const ALERT_KIND_NAMES: Record<AlertKind, string> = {
   backup: 'Sao lưu cơ sở dữ liệu',
   mail_quota: 'Email chạm trần gửi trong ngày',
   mail_failing: 'Email gửi lỗi nhiều',
+  social_token: 'Fanpage cần kết nối lại',
 };
 
 export interface SystemAlertDto {

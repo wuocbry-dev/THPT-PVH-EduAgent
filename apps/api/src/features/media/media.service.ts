@@ -410,6 +410,16 @@ export class MediaService {
     });
     // Bước 36: media còn được phiên bản bài tham chiếu (nội dung, ảnh đại diện, tệp đính kèm) coi là đang dùng.
     const used = await this.revisionsUsing(found);
+    // Bước 54: ảnh thẻ và ảnh thật của bài mạng xã hội cũng là đang dùng.
+    if (found.length > 0) {
+      const ids = found.map((m) => m.id);
+      const [cards, photos] = await Promise.all([
+        this.prisma.socialPost.findMany({ where: { cardMediaId: { in: ids } }, select: { cardMediaId: true } }),
+        this.prisma.socialPostMedia.findMany({ where: { mediaId: { in: ids } }, select: { mediaId: true } }),
+      ]);
+      for (const c of cards) if (c.cardMediaId) used.set(c.cardMediaId.toString(), []);
+      for (const p of photos) used.set(p.mediaId.toString(), []);
+    }
     const stale = found.filter((m) => !used.has(m.id.toString()));
     let cleaned = 0;
     for (const media of stale) {

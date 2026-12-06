@@ -19,6 +19,7 @@ import { RosterModule } from './features/roster/roster.module.js';
 import { ScoresModule } from './features/scores/scores.module.js';
 import { TermResultsModule } from './features/term-results/term-results.module.js';
 import { ReportCardsModule } from './features/report-cards/report-cards.module.js';
+import { SocialModule } from './features/social/social.module.js';
 import { RolloverModule } from './features/rollover/rollover.module.js';
 import { AnnouncementsModule } from './features/announcements/announcements.module.js';
 import { LibraryModule } from './features/library/library.module.js';
@@ -73,6 +74,7 @@ import { RevalidateModule } from './infrastructure/revalidate/revalidate.module.
     ScoresModule,
     TermResultsModule,
     ReportCardsModule,
+    SocialModule,
     RolloverModule,
     AnnouncementsModule,
     LibraryModule,

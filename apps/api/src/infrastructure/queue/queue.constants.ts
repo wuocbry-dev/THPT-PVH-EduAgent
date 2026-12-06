@@ -39,6 +39,7 @@ export const JOB_MONITOR_CLEANUP = 'cleanup'; // bước 26: mỗi ngày
 export const JOB_BACKUP = 'backup'; // bước 32: sao lưu CSDL mỗi đêm theo backup.time
 export const JOB_GRADUATE_LOCK = 'graduate-lock'; // bước 35: khoá tài khoản học sinh ra trường quá N ngày, mỗi ngày
 export const JOB_RETENTION = 'retention'; // bước 37: dọn dữ liệu cũ theo retention.*, mỗi đêm
+export const JOB_SOCIAL_CHECK = 'social-check'; // bước 54: kiểm mã truy cập Fanpage mỗi ngày
 // Bước 38 (hàng đợi agent): mỗi người một lịch bản tin, mỗi tác vụ định kỳ một lịch; chẩn đoán cảnh báo là job một lần.
 export const JOB_BRIEF = 'brief'; // data { userId }
 export const JOB_ROUTINE = 'routine'; // data { routineId }
@@ -78,6 +79,8 @@ export const SCHEDULER_GRADUATE_LOCK = 'graduate-lock-daily';
 export const GRADUATE_LOCK_CRON = '30 3 * * *'; // 03:30 giờ Việt Nam
 export const SCHEDULER_RETENTION = 'retention-nightly';
 export const RETENTION_CRON = '45 2 * * *'; // 02:45 giờ Việt Nam (trước sao lưu, ít người dùng)
+export const SCHEDULER_SOCIAL_CHECK = 'social-check-daily';
+export const SOCIAL_CHECK_CRON = '30 5 * * *'; // 05:30 giờ Việt Nam
 export const SCHEDULER_AGENT_RECONCILE = 'agent-reconcile';
 export const AGENT_RECONCILE_CRON = '5 0 * * *'; // 00:05 giờ Việt Nam
 export const SCHEDULER_TASK_DIGEST = 'task-digest-weekly';

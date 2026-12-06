@@ -73,6 +73,13 @@ export class HealthProbeService {
         await this.mail.verify(5000);
         return 'Máy chủ SMTP nhận kết nối';
       },
+      // Bước 54: chỉ đọc bảng social_accounts (job social-check kiểm mã mỗi ngày; không gọi Facebook mỗi phút).
+      facebook: async () => {
+        const row = await this.prisma.socialAccount.findUnique({ where: { channel: 'FACEBOOK' }, select: { name: true, status: true, checkedAt: true } });
+        if (!row) return { off: 'Chưa kết nối Fanpage' };
+        if (row.status === 'NEEDS_RECONNECT') throw new Error(`Fanpage ${row.name} cần kết nối lại`);
+        return `Đã kết nối ${row.name}${row.checkedAt ? `, kiểm lúc ${formatVnTime(row.checkedAt)}` : ''}`;
+      },
       // Bước 32: chỉ đọc bảng backups. Bản thành công gần nhất quá BACKUP_STALE_HOURS giờ → Ngừng (mở cảnh báo).
       backup: async () => {
         if (!this.config.get('BACKUP_ENABLED', { infer: true })) return { off: 'Sao lưu tự động đang tắt (BACKUP_ENABLED=false)' };

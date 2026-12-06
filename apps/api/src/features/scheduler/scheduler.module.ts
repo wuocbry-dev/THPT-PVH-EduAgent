@@ -11,6 +11,7 @@ import { AnnouncementsModule } from '../announcements/announcements.module.js';
 import { RetentionModule } from '../retention/retention.module.js';
 import { ScoresModule } from '../scores/scores.module.js';
 import { RolloverModule } from '../rollover/rollover.module.js';
+import { SocialModule } from '../social/social.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
 import { DeadlineReminderProcessor } from './deadline-reminder.processor.js';
@@ -34,7 +35,7 @@ import { SchedulerService } from './scheduler.service.js';
 // - hàng đợi monitoring, job graduate-lock (bước 35)  khoá tài khoản học sinh ra trường quá N ngày, 03:30 mỗi ngày
 // - hàng đợi monitoring, job retention (bước 37)  dọn dữ liệu cũ theo retention.*, 02:45 mỗi đêm
 @Module({
-  imports: [PostsModule, PrivateFilesModule, QuizzesModule, AnnouncementsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule, RetentionModule, ScoresModule, EmailNotifyModule],
+  imports: [PostsModule, PrivateFilesModule, QuizzesModule, AnnouncementsModule, SettingsModule, AgentActionsModule, MediaModule, MonitoringModule, BackupModule, RolloverModule, RetentionModule, ScoresModule, EmailNotifyModule, SocialModule],
   providers: [
     PublishPostProcessor,
     DeadlineReminderProcessor,

@@ -20,11 +20,14 @@ import {
   JOB_HEALTH_CHECK,
   JOB_BACKUP,
   JOB_GRADUATE_LOCK,
+  JOB_SOCIAL_CHECK,
   JOB_RETENTION,
   RETENTION_CRON,
   SCHEDULER_RETENTION,
   GRADUATE_LOCK_CRON,
   SCHEDULER_GRADUATE_LOCK,
+  SCHEDULER_SOCIAL_CHECK,
+  SOCIAL_CHECK_CRON,
   JOB_MONITOR_CLEANUP,
   JOB_PUBLISH_SWEEP,
   JOB_STORAGE_USAGE,
@@ -57,6 +60,7 @@ import { ScoreChangeNotifier } from '../scores/score-change-notifier.service.js'
 import { RetentionService } from '../retention/retention.service.js';
 import { RolloverService } from '../rollover/rollover.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { SocialAccountsService } from '../social/social-accounts.service.js';
 import { DailyReportProcessor } from './daily-report.processor.js';
 import { DeadlineReminderProcessor } from './deadline-reminder.processor.js';
 import { PublishPostProcessor } from './publish-post.processor.js';
@@ -84,6 +88,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly monitoring: MonitoringService,
     private readonly backups: BackupService,
     private readonly rollover: RolloverService,
+    private readonly social: SocialAccountsService,
     private readonly retention: RetentionService,
     private readonly eventReminders: EventRemindersService,
     private readonly systemErrors: SystemErrorsService,
@@ -181,6 +186,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       if (job.name === JOB_BACKUP) return this.backups.runScheduled();
       if (job.name === JOB_GRADUATE_LOCK) return this.rollover.lockGraduates();
       if (job.name === JOB_RETENTION) return this.retention.run();
+      if (job.name === JOB_SOCIAL_CHECK) return this.social.checkAll();
       return this.monitoring.runHealthCheck();
     });
   }
@@ -220,6 +226,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       await monitor?.upsertJobScheduler(SCHEDULER_GRADUATE_LOCK, { pattern: GRADUATE_LOCK_CRON, tz: TIME_ZONE }, { name: JOB_GRADUATE_LOCK, opts: jobOpts });
       // Bước 37: dọn dữ liệu cũ theo retention.* (không bao giờ đụng bảng điểm).
       await monitor?.upsertJobScheduler(SCHEDULER_RETENTION, { pattern: RETENTION_CRON, tz: TIME_ZONE }, { name: JOB_RETENTION, opts: jobOpts });
+      // Bước 54: kiểm mã truy cập Fanpage mỗi ngày (mã hỏng → cần kết nối lại + cảnh báo social_token).
+      await monitor?.upsertJobScheduler(SCHEDULER_SOCIAL_CHECK, { pattern: SOCIAL_CHECK_CRON, tz: TIME_ZONE }, { name: JOB_SOCIAL_CHECK, opts: jobOpts });
       // Bước 26: tắt bằng MONITORING_ENABLED=false (e2e) thì gỡ lịch cũ nếu có.
       if (this.monitoring.enabled) {
         await monitor?.upsertJobScheduler(SCHEDULER_HEALTH_CHECK, { every: MONITOR_INTERVAL_SEC * 1000 }, { name: JOB_HEALTH_CHECK, opts: jobOpts });
