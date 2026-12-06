@@ -48,6 +48,12 @@ export class SocialController {
 
   // ── Bài mạng xã hội ──
 
+  // Trang soạn: nguồn, ảnh của bài nguồn, các lần đã chia sẻ (đặt trước 'posts/:id').
+  @Get('sources')
+  source(@CurrentUser() user: AuthUser, @Query() query: unknown) {
+    return this.posts.sourcePreview(user, query);
+  }
+
   @Get('posts')
   listPosts(@CurrentUser() user: AuthUser, @Query() query: unknown) {
     return this.posts.list(user, query);

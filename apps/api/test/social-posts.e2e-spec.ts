@@ -209,10 +209,21 @@ describe('Bài mạng xã hội: soạn, hẹn, đăng đúng giờ (bước 54,
 
     // Cùng bài web đã lên Facebook: hẹn lần nữa phải xác nhận chia sẻ lại.
     const again = await draft(postId);
-    await principal.post(`/social/posts/${again.id}/schedule`).send({ publishAt: inMinutes(10) }).expect(409);
+    const reshare = await principal.post(`/social/posts/${again.id}/schedule`).send({ publishAt: inMinutes(10) }).expect(409);
+    expect(reshare.body.code).toBe('SOCIAL_RESHARE_CONFIRM');
     await principal.post(`/social/posts/${again.id}/schedule`).send({ publishAt: inMinutes(10), confirmReshare: true }).expect(200);
     await principal.post(`/social/posts/${again.id}/cancel`).send({}).expect(200);
     expect(await status(again.id)).toBe('CANCELLED');
+
+    // Trang soạn: thông tin nguồn + các lần đã chia sẻ bài này (mới nhất trước).
+    const source = await principal.get(`/social/sources?kind=POST&id=${postId}`).expect(200);
+    expect(source.body.source).toMatchObject({ kind: 'POST', id: postId });
+    expect(source.body.shares.map((s: { id: string }) => s.id)).toEqual(expect.arrayContaining([sp.id, again.id]));
+    expect(source.body.shares.find((s: { id: string }) => s.id === sp.id).targets).toEqual(
+      expect.arrayContaining([expect.objectContaining({ channel: 'FACEBOOK', status: 'PUBLISHED' })]),
+    );
+    await principal.get('/social/sources?kind=POST').expect(400);
+    await principal.get('/social/sources?kind=FREE').expect(200);
   });
 
   it('bài web bị gỡ → bài mạng xã hội đang hẹn bị huỷ và người hẹn được báo', async () => {

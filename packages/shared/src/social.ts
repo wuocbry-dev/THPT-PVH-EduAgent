@@ -112,6 +112,8 @@ export const SOCIAL_WEB_WAIT_MINUTES = 10; // bài web hẹn cùng giờ: chờ 
 export const SOCIAL_REMIND_EXPIRE_HOURS = 72; // Zalo chờ đăng tay quá 72 giờ → bỏ qua
 export const SOCIAL_STUCK_MINUTES = 10; // PUBLISHING kẹt quá 10 phút → lỗi, không thử lại
 export const SOCIAL_AI_PER_HOUR = 20;
+// 409 khi bài web đã được chia sẻ trước đó: web hỏi lại rồi gửi kèm confirmReshare.
+export const SOCIAL_RESHARE_CONFIRM = 'SOCIAL_RESHARE_CONFIRM';
 export const SOCIAL_STUDENT_PHOTO_NOTE = 'Ảnh có học sinh phải là ảnh nhà trường được phép đăng công khai.';
 
 export const SOCIAL_TABS = ['upcoming', 'published', 'attention', 'draft'] as const;
@@ -166,6 +168,14 @@ export interface SocialPostListDto {
   total: number;
   page: number;
   pageSize: number;
+}
+
+// Trang soạn: thông tin nguồn, ảnh của bài nguồn (chọn làm ảnh thật), các lần đã chia sẻ bài này.
+export interface SocialSourcePreviewDto {
+  source: SocialSourceDto;
+  photos: { mediaId: string; url: string; width: number | null; height: number | null }[];
+  shares: { id: string; status: SocialStatus; publishAt: string | null; targets: { channel: SocialChannel; status: SocialStatus; externalUrl: string | null }[] }[];
+  textMax: number;
 }
 
 // Kết quả "Viết giúp bằng AI": chỉ điền vào ô cho người sửa, không lưu.

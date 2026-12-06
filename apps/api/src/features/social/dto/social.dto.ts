@@ -81,6 +81,11 @@ export type CancelSocialPostInput = z.infer<typeof cancelSocialPostSchema>;
 export const zaloDoneSchema = z.object({ url: z.string().trim().max(300).nullish() });
 export type ZaloDoneInput = z.infer<typeof zaloDoneSchema>;
 
+export const socialSourceQuerySchema = z.object({
+  kind: z.enum(['POST', 'EVENT', 'FREE']),
+  id: id.optional(),
+});
+
 export const socialListSchema = z.object({
   tab: z.enum(['upcoming', 'published', 'attention', 'draft']).default('upcoming'),
   channel: z.enum(['FACEBOOK', 'ZALO']).optional(),

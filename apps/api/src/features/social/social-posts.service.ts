@@ -7,6 +7,7 @@ import {
   SOCIAL_CHANNEL_NAMES,
   SOCIAL_EDIT_LOCK_MINUTES,
   SOCIAL_FREE_TEXT_MAX,
+  SOCIAL_RESHARE_CONFIRM,
   SOCIAL_STUDENT_PHOTO_NOTE,
   SOCIAL_TEXT_MAX,
   type AgentActionDto,
@@ -15,6 +16,7 @@ import {
   type SocialChannel,
   type SocialPostDto,
   type SocialPostListDto,
+  type SocialSourcePreviewDto,
   type SocialStatus,
 } from '@pvh/shared';
 import { assertPermission } from '../../common/guards/permission.js';
@@ -39,6 +41,7 @@ import {
   createSocialPostSchema,
   scheduleSocialPostSchema,
   socialListSchema,
+  socialSourceQuerySchema,
   updateSocialPostSchema,
   zaloDoneSchema,
   type CreateSocialPostInput,
@@ -381,6 +384,38 @@ export class SocialPostsService implements OnModuleInit {
     return { cancelled, published };
   }
 
+  // Trang soạn: nguồn (cùng kiểm tra như khi lưu), ảnh READY của bài nguồn để chọn làm ảnh thật, các lần đã chia sẻ bài này.
+  async sourcePreview(actor: AuthUser, query: unknown): Promise<SocialSourcePreviewDto> {
+    assertPermission(actor, 'social:publish');
+    const q = parseOr400(socialSourceQuerySchema, query);
+    if (q.kind !== 'FREE' && !q.id) throw new BadRequestException('Thiếu mã bài hoặc sự kiện');
+    const source = q.kind === 'POST' ? { kind: 'POST' as const, postId: q.id! } : q.kind === 'EVENT' ? { kind: 'EVENT' as const, eventId: q.id! } : { kind: 'FREE' as const };
+    const r = await this.resolveSource(source);
+    const post = r.postId ? await this.prisma.post.findUniqueOrThrow({ where: { id: r.postId }, select: { slug: true, status: true } }) : null;
+    const photos = r.postId
+      ? await this.prisma.media.findMany({ where: { postId: r.postId, kind: 'IMAGE', status: 'READY' }, select: { id: true, url: true, width: true, height: true }, orderBy: { id: 'asc' }, take: 24 })
+      : [];
+    const shares = r.postId || r.eventId
+      ? await this.prisma.socialPost.findMany({
+          where: r.postId ? { postId: r.postId } : { eventId: r.eventId },
+          include: { targets: { orderBy: { channel: 'asc' } } },
+          orderBy: { id: 'desc' },
+          take: 10,
+        })
+      : [];
+    return {
+      source: { kind: q.kind, id: q.id ?? null, title: r.title, date: r.date?.toISOString() ?? null, url: r.url, status: post?.status ?? null },
+      photos: photos.map((m) => ({ mediaId: m.id.toString(), url: m.url, width: m.width, height: m.height })),
+      shares: shares.map((s) => ({
+        id: s.id.toString(),
+        status: s.status as SocialStatus,
+        publishAt: s.publishAt?.toISOString() ?? null,
+        targets: s.targets.map((t) => ({ channel: t.channel, status: t.status as SocialStatus, externalUrl: t.externalUrl })),
+      })),
+      textMax: r.max,
+    };
+  }
+
   // Dữ liệu nguồn cho "Viết giúp bằng AI": tiêu đề, sapo, đoạn đầu của bài đã đăng/đã hẹn, hoặc sự kiện toàn trường (cùng
   // kiểm tra như khi soạn). Quyền kiểm TRƯỚC khi đọc nguồn.
   async writerSource(actor: AuthUser, source: CreateSocialPostInput['source']): Promise<{ kind: 'POST' | 'EVENT' | 'FREE'; lines: string[]; max: number }> {
@@ -427,9 +462,10 @@ export class SocialPostsService implements OnModuleInit {
         orderBy: { publishedAt: 'desc' },
       });
       if (earlier) {
-        throw new ConflictException(
-          `Bài này đã được chia sẻ lên ${SOCIAL_CHANNEL_NAMES[earlier.channel]} lúc ${earlier.publishedAt ? vnTime(earlier.publishedAt) : '?'}; gửi lại kèm xác nhận chia sẻ lại nếu vẫn muốn đăng`,
-        );
+        throw new ConflictException({
+          message: `Bài này đã được chia sẻ lên ${SOCIAL_CHANNEL_NAMES[earlier.channel]} lúc ${earlier.publishedAt ? vnTime(earlier.publishedAt) : '?'}; gửi lại kèm xác nhận chia sẻ lại nếu vẫn muốn đăng`,
+          code: SOCIAL_RESHARE_CONFIRM,
+        });
       }
     }
     return publishAt;

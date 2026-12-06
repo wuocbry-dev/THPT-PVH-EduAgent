@@ -324,6 +324,7 @@ export const ROUTES: Record<string, Access> = {
   'POST /social/accounts/facebook/check': ['setting:manage'],
   'DELETE /social/accounts/facebook': ['setting:manage'], // + nhập lại mật khẩu
   'POST /social/cards': ['social:publish'], // vẽ ảnh thẻ theo mẫu của trường
+  'GET /social/sources': ['social:publish'], // trang soạn: nguồn, ảnh của bài, các lần đã chia sẻ
   'GET /social/posts': ['social:publish'],
   'POST /social/posts': ['social:publish'],
   'POST /social/posts/ai-text': ['social:publish'], // "Viết giúp bằng AI", không lưu
