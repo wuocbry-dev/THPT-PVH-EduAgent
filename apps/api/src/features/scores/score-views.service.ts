@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Inj
 import {
   bucketOf,
   formatScore,
+  regularGap,
   requiredRegularCount,
   SCORE_BUCKETS,
   SCORE_FORMULA_NOTE,
@@ -40,12 +41,12 @@ import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.ser
 import { enrolledThroughYear, placementsAt, studyingAt } from '../academic/enrollment.js';
 import { closedYearName } from '../academic/school-year-guard.js';
 import { resolveViewYear } from '../academic/viewable-years.js';
-import { isHomeroomOf } from '../academic/homeroom.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { safeCell } from '../roster/excel.js';
 import { vnToday } from '../timetable/timetable-dates.js';
 import type { ClassSummaryQuery, GradebookQuery, StatsQuery } from './dto/score-views.dto.js';
-import { assignmentCovers } from './score-rules.js';
+import { scoreAccess } from './score-access.js';
+import { periodsPerWeekMap } from './score-periods.js';
 import { effectiveDeadline, isLocked, ScoreCalendarService } from './score-calendar.service.js';
 import { byVietnameseName, OUT_OF_SCOPE, ScoresService } from './scores.service.js';
 
@@ -269,6 +270,13 @@ export class ScoreViewsService {
       publishedOnly: access.publishedOnly,
       periodsPerWeek,
       requiredRegular: subject.gradingType === 'COMMENT' ? rules.comment.regularCount : requiredRegularCount(formula, periodsPerWeek),
+      // Bước 53: cột thường xuyên đang có của lớp này (bỏ đợt huỷ, cột của lớp cũ) so với TT22, cho mọi môn.
+      regularGap: regularGap(
+        formula,
+        periodsPerWeek,
+        columns.filter((c) => c.type === 'THUONG_XUYEN' && !c.cancelled && !c.fromClassName).length,
+        subject.gradingType === 'COMMENT' ? { ruleCount: rules.comment.regularCount } : null,
+      ),
       semesterLocked: !!gate?.locked,
       canRequestAdjustment: access.view === 'TEACHER' && columns.some((c) => c.locked && !c.fromClassName),
       teacherName: teaching?.teacher.fullName ?? null,
@@ -288,10 +296,14 @@ export class ScoreViewsService {
       if (reader) throw new NotFoundException('Lớp không tồn tại');
       throw new ForbiddenException('Bạn chỉ xem được bảng điểm lớp mình chủ nhiệm');
     }
-    let view: ScoreView;
-    if (reader) view = 'PRINCIPAL';
-    else if (can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, cls.id))) view = 'HOMEROOM';
-    else throw new ForbiddenException('Bạn chỉ xem được bảng điểm lớp mình chủ nhiệm');
+    const view = (
+      await scoreAccess(
+        this.prisma,
+        actor,
+        { kind: 'class', classId: cls.id, schoolYearId: cls.schoolYearId },
+        { views: ['PRINCIPAL', 'HOMEROOM'], message: 'Bạn chỉ xem được bảng điểm lớp mình chủ nhiệm' },
+      )
+    ).view as ScoreView;
 
     const semesters = cls.schoolYear.semesters;
     const semester = q.semesterId ? semesters.find((s) => s.id.toString() === q.semesterId) : undefined;
@@ -463,7 +475,7 @@ export class ScoreViewsService {
   // Học sinh xem điểm của chính mình: chỉ điểm đã công bố, không thấy điểm bạn khác, không xếp hạng.
   // Bước 35: chọn được năm trước của chính em; em đã ra trường/chờ xếp lớp mặc định xem năm gần nhất.
   async myReport(actor: AuthUser, schoolYearId?: string): Promise<StudentReportDto> {
-    if (!actor.roles.includes('STUDENT')) throw new ForbiddenException('Chỉ học sinh xem được trang điểm của em');
+    await scoreAccess(this.prisma, actor, { kind: 'student', studentId: BigInt(actor.id), schoolYearId: null }, { views: ['SELF'], message: 'Chỉ học sinh xem được trang điểm của em' });
     await this.limitReads(actor);
     const view = await resolveViewYear(this.prisma, actor, schoolYearId);
     return { ...(await this.report(BigInt(actor.id), true, view.year ? BigInt(view.year.id) : null)), years: view.years };
@@ -475,15 +487,17 @@ export class ScoreViewsService {
     const sid = parseId(studentId);
     const reader = can(actor, 'score:read:all');
     const year = await this.prisma.schoolYear.findFirst({ where: schoolYearId ? { id: parseId(schoolYearId) } : { isCurrent: true } });
-    const enrollment = year ? await this.prisma.classEnrollment.findUnique({ where: { studentId_schoolYearId: { studentId: sid, schoolYearId: year.id } } }) : null;
-    if (!reader) {
-      const homeroom = !!enrollment && can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, enrollment.classId));
-      if (!homeroom) throw new ForbiddenException('Bạn chỉ xem được điểm của học sinh lớp mình chủ nhiệm');
-    } else if (!(await this.prisma.studentProfile.findUnique({ where: { userId: sid } }))) {
+    const access = await scoreAccess(
+      this.prisma,
+      actor,
+      { kind: 'student', studentId: sid, schoolYearId: year?.id ?? null },
+      { views: ['PRINCIPAL', 'HOMEROOM'], message: 'Bạn chỉ xem được điểm của học sinh lớp mình chủ nhiệm' },
+    );
+    if (reader && !(await this.prisma.studentProfile.findUnique({ where: { userId: sid } }))) {
       throw new NotFoundException('Học sinh không tồn tại');
     }
     await this.limitReads(actor);
-    return this.report(sid, !reader, year?.id ?? null);
+    return this.report(sid, access.publishedOnly, year?.id ?? null);
   }
 
   // ───────────── Thống kê toàn trường (BGH) ─────────────
@@ -757,27 +771,20 @@ export class ScoreViewsService {
     return { ...base, className: enrollment?.class.name ?? null, schoolYearId: year.id.toString(), schoolYearName: year.name, semesters, year: yearRows };
   }
 
-  // Ai được xem sổ điểm lớp–môn–học kỳ và xem ở chế độ nào.
+  // Ai được xem sổ điểm lớp–môn–học kỳ và xem ở chế độ nào (bước 53: qua scoreAccess).
   private async gradebookAccess(
     actor: AuthUser,
     classId: bigint,
     subjectId: bigint,
     semester: { id: bigint; schoolYearId: bigint },
   ): Promise<Access> {
-    if (can(actor, 'score:enter')) {
-      const scopes = await this.scores.teacherScopes(actor, semester.schoolYearId);
-      const covered = assignmentCovers(scopes, {
-        teacherId: actor.id,
-        classId: classId.toString(),
-        subjectId: subjectId.toString(),
-        schoolYearId: semester.schoolYearId.toString(),
-        semesterId: semester.id.toString(),
-      });
-      if (covered) return { view: 'TEACHER', publishedOnly: false };
-    }
-    if (can(actor, 'score:read:all')) return { view: 'PRINCIPAL', publishedOnly: false };
-    if (can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, classId))) return { view: 'HOMEROOM', publishedOnly: true };
-    throw new ForbiddenException(OUT_OF_SCOPE);
+    const a = await scoreAccess(
+      this.prisma,
+      actor,
+      { kind: 'pair', classId, subjectId, semesterId: semester.id, schoolYearId: semester.schoolYearId },
+      { views: ['TEACHER', 'PRINCIPAL', 'HOMEROOM'], message: OUT_OF_SCOPE },
+    );
+    return { view: a.view as ScoreView, publishedOnly: a.publishedOnly };
   }
 
   // Học sinh của một lớp tại một ngày (bước 33): em xếp ở lớp này lúc đó (theo class_enrollments + class_transfers),
@@ -880,26 +887,9 @@ export class ScoreViewsService {
       .filter((f) => !filter.publishedOnly || f.published);
   }
 
-  // Số tiết/tuần của lớp–môn: ghi đè theo lớp, không có thì định mức theo khối, không có nữa thì số tiết phân công.
+  // Số tiết/tuần của lớp–môn (một chỗ: score-periods.ts).
   private async periodsMap(classIds: bigint[]): Promise<Map<string, number>> {
-    if (classIds.length === 0) return new Map();
-    const classes = await this.prisma.schoolClass.findMany({ where: { id: { in: classIds } }, select: { id: true, gradeId: true, schoolYearId: true } });
-    const [overrides, quotas, assignments] = await Promise.all([
-      this.prisma.classPeriodQuota.findMany({ where: { classId: { in: classIds } } }),
-      this.prisma.subjectPeriodQuota.findMany({
-        where: { schoolYearId: { in: [...new Set(classes.map((c) => c.schoolYearId))] }, gradeId: { in: [...new Set(classes.map((c) => c.gradeId))] } },
-      }),
-      this.prisma.teachingAssignment.findMany({ where: { classId: { in: classIds } }, select: { classId: true, subjectId: true, periodsPerWeek: true } }),
-    ]);
-    const result = new Map<string, number>();
-    for (const a of assignments) result.set(pairKey(a.classId, a.subjectId), Math.max(result.get(pairKey(a.classId, a.subjectId)) ?? 0, a.periodsPerWeek));
-    for (const c of classes) {
-      for (const q of quotas) {
-        if (q.gradeId === c.gradeId && q.schoolYearId === c.schoolYearId) result.set(pairKey(c.id, q.subjectId), q.periodsPerWeek);
-      }
-    }
-    for (const o of overrides) result.set(pairKey(o.classId, o.subjectId), o.periodsPerWeek);
-    return result;
+    return periodsPerWeekMap(this.prisma, classIds);
   }
 
   private async subjectsByIds(...idLists: bigint[][]) {

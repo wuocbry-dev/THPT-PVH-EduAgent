@@ -246,6 +246,19 @@ export interface ScoreProgressClassDto extends AssessmentClassDto {
 export interface ScoreProgressDto {
   assessments: (Omit<AssessmentDto, 'classes'> & { classes: ScoreProgressClassDto[] })[];
   totals: { assessments: number; classes: number; complete: number; published: number };
+  // Bước 53: lớp–môn còn thiếu cột thường xuyên theo TT22 trong học kỳ (chỉ số lượng cột, không điểm).
+  regularGaps: RegularGapRowDto[];
+}
+
+export interface RegularGapRowDto {
+  classId: string;
+  className: string;
+  subjectId: string;
+  subjectName: string;
+  present: number;
+  required: number;
+  missing: number;
+  text: string; // "Toán: còn thiếu 1 cột thường xuyên"
 }
 
 // ───────────────────────────── Bước 19: điểm trung bình, xem điểm, khoá sổ, điều chỉnh ─────────────────────────────
@@ -290,6 +303,13 @@ export interface ScoreAverageDto {
   provisional: boolean;
   missing: string[];
 }
+
+// Số tuần thực học mỗi năm dùng để đối chiếu mốc TT22 (theo số tiết/năm) với mốc theo số tiết/tuần của công thức:
+//   ≤ 1 tiết/tuần  ≈ ≤ 35 tiết/năm  → 2 cột thường xuyên;
+//   ≤ 2 tiết/tuần  ≈ ≤ 70 tiết/năm  → 3 cột;
+//   > 2 tiết/tuần  ≈ > 70 tiết/năm  → 4 cột.
+// Số tiết/tuần lấy theo thứ tự ghi đè lớp → định mức khối → phân công (như ĐTB).
+export const SCHOOL_WEEKS_PER_YEAR = 35;
 
 export function requiredRegularCount(formula: ScoreFormula, periodsPerWeek: number | null): number {
   if (periodsPerWeek === null) return formula.regularMinOther;
@@ -414,6 +434,7 @@ export interface GradebookDto {
   publishedOnly: boolean;
   periodsPerWeek: number | null;
   requiredRegular: number;
+  regularGap: RegularGapDto; // bước 53: số cột thường xuyên đang có / cần theo TT22
   semesterLocked: boolean;
   canRequestAdjustment: boolean;
   teacherName: string | null; // giáo viên dạy lớp–môn ở học kỳ này (bước 36)
@@ -582,3 +603,37 @@ export interface ScoreAdjustmentDto {
   reviewedAt: string | null;
   reviewNote: string | null;
 }
+
+// ───────────── Bước 53: nhắc thiếu cột thường xuyên (chỉ cảnh báo, không chặn nhập hay tính ĐTB) ─────────────
+
+export interface RegularGapDto {
+  present: number; // số cột thường xuyên đang có của lớp–môn–học kỳ (bỏ đợt đã huỷ)
+  required: number; // theo TT22 (requiredRegularCount) cho MỌI môn, kể cả môn nhận xét
+  missing: number;
+  text: string; // "Cột thường xuyên học kỳ này: 2/3" (+ ghi chú của môn nhận xét)
+}
+
+// Môn nhận xét: lời nhắc theo TT22 nhưng xếp loại hiện vẫn tính theo `DEFAULT_RANKING_RULES.comment.regularCount` (BGH quyết
+// có đổi hay không), nên câu nhắc ghi rõ cả hai con số khi khác nhau.
+export function regularGap(
+  formula: ScoreFormula,
+  periodsPerWeek: number | null,
+  present: number,
+  comment?: { ruleCount: number } | null,
+): RegularGapDto {
+  const required = requiredRegularCount(formula, periodsPerWeek);
+  const missing = Math.max(0, required - present);
+  let text = `Cột thường xuyên học kỳ này: ${present}/${required}`;
+  if (comment && comment.ruleCount !== required) text += ` (theo TT22 cần ${required} cột; xếp loại hiện tính tối thiểu ${comment.ruleCount})`;
+  return { present, required, missing, text };
+}
+
+// Câu nhắc ngắn cho danh sách (phiếu liên lạc, tiến độ): "Toán: còn thiếu 1 cột thường xuyên".
+export function regularGapLine(subjectName: string, gap: Pick<RegularGapDto, 'missing' | 'required'>, comment?: { ruleCount: number } | null): string | null {
+  if (gap.missing <= 0) return null;
+  const note = comment && comment.ruleCount !== gap.required ? ` (theo TT22 cần ${gap.required} cột; xếp loại hiện tính tối thiểu ${comment.ruleCount})` : '';
+  return `${subjectName}: còn thiếu ${gap.missing} cột thường xuyên${note}`;
+}
+
+// Câu hướng dẫn trên trang Nhập điểm/Sổ điểm của giáo viên (bước 53).
+export const SCORE_SCOPE_HINT = 'Bạn chỉ nhập và xem điểm lớp–môn được phân công. Thiếu lớp? Liên hệ Ban giám hiệu (Phân công giảng dạy).';

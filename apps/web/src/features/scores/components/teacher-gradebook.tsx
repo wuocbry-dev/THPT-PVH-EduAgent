@@ -1,5 +1,6 @@
 "use client";
 
+import { SCORE_SCOPE_HINT } from "@pvh/shared";
 import { useState } from "react";
 import { errorText, useData } from "@/shared/lib/use-data";
 import {
@@ -93,6 +94,7 @@ export function TeacherGradebook() {
             </Button>
           )}
         </div>
+        <p className="text-sm text-muted">{SCORE_SCOPE_HINT}</p>
         {pairs.length === 0 && <EmptyState>Bạn chưa được phân công lớp–môn nào trong học kỳ này.</EmptyState>}
         {gradebook.error && <ErrorState message={gradebook.error} onRetry={gradebook.reload} />}
         {gradebook.data && (

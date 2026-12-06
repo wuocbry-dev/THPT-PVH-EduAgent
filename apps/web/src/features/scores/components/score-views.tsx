@@ -79,6 +79,11 @@ export function GradebookTable({
           : `${g.periodsPerWeek !== null ? ` · ${g.periodsPerWeek} tiết/tuần` : ""} · cần tối thiểu ${g.requiredRegular} điểm thường xuyên`}
         {g.semesterLocked && <span className="ml-2 text-danger">· Học kỳ đã khoá sổ</span>}
       </p>
+      {/* Bước 53: nhắc số cột thường xuyên theo TT22 (chỉ cảnh báo, không chặn nhập hay tính ĐTB). */}
+      <p className={`text-sm ${g.regularGap.missing > 0 ? "font-medium text-warning" : "text-muted"}`}>
+        {g.regularGap.text}
+        {g.regularGap.missing > 0 && ` – còn thiếu ${g.regularGap.missing} cột`}
+      </p>
       {g.publishedOnly && <p className="text-sm text-muted">Chỉ hiện điểm đã được giáo viên công bố.</p>}
       {(g.columns.some((c) => c.fromClassName) || g.rows.some((r) => r.mark)) && (
         <p className="text-sm text-muted">

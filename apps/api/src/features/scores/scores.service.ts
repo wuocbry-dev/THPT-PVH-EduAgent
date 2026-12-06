@@ -9,11 +9,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  regularGap,
+  regularGapLine,
   type AssessmentCancelPreviewDto,
   type AssessmentClassDto,
   type AssessmentDto,
   type ScoreContextDto,
   type RosterMarkDto,
+  type RegularGapRowDto,
   type ScoreProgressDto,
   type ScoreRowDto,
   type ScoreSheetDto,
@@ -54,6 +57,8 @@ import {
   type CodeInput,
   type DesiredScore,
 } from './score-rules.js';
+import { scoreAccess, scoreScopes } from './score-access.js';
+import { pairKey as periodKey, periodsPerWeekMap, regularCounts } from './score-periods.js';
 import { effectiveDeadline, isLocked, ScoreCalendarService } from './score-calendar.service.js';
 
 // Số lần ghi điểm (lưu lưới, nhập Excel, công bố, miễn) tối đa mỗi phút cho một tài khoản.
@@ -267,7 +272,7 @@ export class ScoresService {
   async progress(actor: AuthUser, query: ProgressQuery): Promise<ScoreProgressDto> {
     assertPermission(actor, 'score:read:all');
     const semester = await this.semesterOrDefault(query.semesterId);
-    if (!semester) return { assessments: [], totals: { assessments: 0, classes: 0, complete: 0, published: 0 } };
+    if (!semester) return { assessments: [], totals: { assessments: 0, classes: 0, complete: 0, published: 0 }, regularGaps: [] };
     const rows = await this.prisma.assessment.findMany({
       where: {
         semesterId: semester.id,
@@ -316,7 +321,51 @@ export class ScoresService {
         }),
       };
     });
-    return { assessments, totals: { assessments: assessments.length, classes, complete, published } };
+    return { assessments, totals: { assessments: assessments.length, classes, complete, published }, regularGaps: await this.regularGaps(semester, query) };
+  }
+
+  // Bước 53: lớp–môn được phân công ở học kỳ còn thiếu cột thường xuyên theo TT22 (chỉ cảnh báo; chỉ số cột, không điểm).
+  private async regularGaps(
+    semester: { id: bigint; schoolYearId: bigint },
+    query: Pick<ProgressQuery, 'gradeLevel' | 'subjectId'>,
+  ): Promise<RegularGapRowDto[]> {
+    const assignments = await this.prisma.teachingAssignment.findMany({
+      where: {
+        schoolYearId: semester.schoolYearId,
+        OR: [{ semesterId: null }, { semesterId: semester.id }],
+        subjectId: query.subjectId ? parseId(query.subjectId) : undefined,
+        class: query.gradeLevel === undefined ? undefined : { grade: { level: query.gradeLevel } },
+      },
+      include: { class: { select: { name: true } }, subject: { select: { name: true, gradingType: true } } },
+    });
+    const classIds = [...new Set(assignments.map((a) => a.classId))];
+    const [periods, counts, rules] = await Promise.all([
+      periodsPerWeekMap(this.prisma, classIds),
+      regularCounts(this.prisma, semester.id, classIds),
+      this.calendar.ranking(),
+    ]);
+    const formula = await this.calendar.formula();
+    const seen = new Set<string>();
+    const out: RegularGapRowDto[] = [];
+    for (const a of assignments) {
+      const key = periodKey(a.classId, a.subjectId);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const comment = a.subject.gradingType === 'COMMENT' ? { ruleCount: rules.comment.regularCount } : null;
+      const gap = regularGap(formula, periods.get(key) ?? null, counts.get(key) ?? 0, comment);
+      if (gap.missing === 0) continue;
+      out.push({
+        classId: a.classId.toString(),
+        className: a.class.name,
+        subjectId: a.subjectId.toString(),
+        subjectName: a.subject.name,
+        present: gap.present,
+        required: gap.required,
+        missing: gap.missing,
+        text: regularGapLine(a.subject.name, gap, comment)!,
+      });
+    }
+    return out.sort((x, y) => x.className.localeCompare(y.className, 'vi') || x.subjectName.localeCompare(y.subjectName, 'vi'));
   }
 
   // ───────────── Tạo / sửa / xoá đợt thi ─────────────
@@ -558,16 +607,15 @@ export class ScoresService {
       if (reader || manager) throw new NotFoundException('Không tìm thấy lớp của đợt thi');
       throw new ForbiddenException(OUT_OF_SCOPE);
     }
-    const inScope =
-      can(actor, 'score:enter') &&
-      assignmentCovers(await this.teacherScopes(actor, ac.assessment.semester.schoolYearId), {
-        teacherId: actor.id,
-        classId: ac.classId.toString(),
-        subjectId: ac.assessment.subjectId.toString(),
-        schoolYearId: ac.assessment.semester.schoolYearId.toString(),
-        semesterId: ac.assessment.semesterId.toString(),
-      });
-    if (!inScope && !reader && !manager) throw new ForbiddenException(OUT_OF_SCOPE);
+    // Bước 53: qua scoreAccess. Bảng nhập điểm chỉ cho giáo viên được phân công (cả nháp) và BGH; chủ nhiệm xem môn khác ở
+    // sổ điểm/bảng tổng hợp (chỉ đã công bố), không mở bảng nhập.
+    const read = await scoreAccess(
+      this.prisma,
+      actor,
+      { kind: 'pair', classId: ac.classId, subjectId: ac.assessment.subjectId, semesterId: ac.assessment.semesterId, schoolYearId: ac.assessment.semester.schoolYearId },
+      { views: ['TEACHER', 'PRINCIPAL'], manageReads: true, message: OUT_OF_SCOPE },
+    );
+    const inScope = read.view === 'TEACHER';
     const gate = (await this.calendar.gates([ac.assessment.semesterId])).get(ac.assessment.semesterId.toString());
     const yearClosed = await closedYearName(this.prisma, ac.assessment.semester.schoolYearId);
     return {
@@ -945,15 +993,9 @@ export class ScoresService {
     );
   }
 
+  // Phân công của giáo viên trong năm (bước 53: một chỗ, `scoreScopes` ở score-access.ts).
   async teacherScopes(actor: AuthUser, schoolYearId: bigint): Promise<AssignmentScope[]> {
-    const rows = await this.prisma.teachingAssignment.findMany({ where: { teacherId: BigInt(actor.id), schoolYearId } });
-    return rows.map((r) => ({
-      teacherId: r.teacherId.toString(),
-      classId: r.classId.toString(),
-      subjectId: r.subjectId.toString(),
-      schoolYearId: r.schoolYearId.toString(),
-      semesterId: r.semesterId?.toString() ?? null,
-    }));
+    return scoreScopes(this.prisma, actor, schoolYearId);
   }
 
   private currentSemester<T extends { startDate: Date; endDate: Date }>(semesters: T[]): T | null {

@@ -141,6 +141,22 @@ export function PrincipalScores() {
         </p>
       )}
 
+      {/* Bước 53: lớp–môn còn thiếu cột thường xuyên theo TT22 (chỉ cảnh báo). */}
+      {(progress.data?.regularGaps.length ?? 0) > 0 && (
+        <details className="rounded-xl border border-warning/35 bg-warning-soft p-3">
+          <summary className="cursor-pointer text-sm font-medium text-warning">
+            {progress.data!.regularGaps.length} lớp–môn còn thiếu cột thường xuyên theo TT22
+          </summary>
+          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm">
+            {progress.data!.regularGaps.map((r) => (
+              <li key={`${r.classId}:${r.subjectId}`}>
+                Lớp {r.className} – {r.text} (đang có {r.present}/{r.required})
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {(cancelled.data?.length ?? 0) > 0 && (
         <details className="rounded-xl border border-border p-3">
           <summary className="cursor-pointer text-sm font-medium">Đợt đã huỷ ({cancelled.data!.length}): không tính điểm trung bình, tiến độ</summary>

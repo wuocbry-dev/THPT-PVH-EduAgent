@@ -1,6 +1,6 @@
 "use client";
 
-import { ASSESSMENT_CLASS_STATUS_NAMES, ASSESSMENT_TYPE_NAMES, type AssessmentDto, type ScoreTeachingPairDto } from "@pvh/shared";
+import { ASSESSMENT_CLASS_STATUS_NAMES, ASSESSMENT_TYPE_NAMES, SCORE_SCOPE_HINT, type AssessmentDto, type ScoreTeachingPairDto } from "@pvh/shared";
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { formatDate, vnToday } from "@/shared/lib/format";
 import { errorText, useData } from "@/shared/lib/use-data";
@@ -113,6 +113,7 @@ export function TeacherScores() {
         </label>
       </div>
 
+      <p className="text-sm text-muted">{SCORE_SCOPE_HINT}</p>
       {pairs.length === 0 && (
         <EmptyState>Học kỳ này bạn chưa được phân công môn nào. Liên hệ Ban giám hiệu nếu cần.</EmptyState>
       )}
