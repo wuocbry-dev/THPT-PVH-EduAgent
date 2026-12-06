@@ -176,6 +176,13 @@ const envSchema = z
   LIBRARY_SCOUT_RUN_BUDGET_USD: z.coerce.number().positive().max(20).default(1),
   // CHỈ e2e: cho tải trang từ máy chủ giả ở 127.0.0.1 (http, cổng bất kỳ). Production từ chối khởi động nếu bật.
   LIBRARY_FETCH_TEST_LOOPBACK: z.preprocess((v) => (v === '' ? undefined : v), z.stringbool().default(false)),
+  // Bước 54: khoá mã hoá mã truy cập Fanpage lưu trong CSDL (AES-256-GCM), 32 byte base64 (openssl rand -base64 32).
+  // Thiếu thì API vẫn chạy nhưng trang kết nối báo "Chưa cấu hình khoá mã hoá" và từ chối kết nối (503).
+  SOCIAL_TOKEN_KEY: optional(
+    z.string().trim().refine((v) => Buffer.from(v, 'base64').length === 32, 'Phải là 32 byte dạng base64 (openssl rand -base64 32)'),
+  ),
+  // live: gọi Graph API thật; memory: chỉ e2e (ghi bài vào bộ nhớ, không bao giờ gọi Facebook). Production từ chối memory.
+  SOCIAL_DRIVER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['live', 'memory']).default('live')),
   })
   .superRefine((env, ctx) => {
     if (env.PRIVATE_UPLOAD_DIR === env.UPLOAD_DIR) {
@@ -232,6 +239,7 @@ export function productionProblems(env: Env): string[] {
     problems.push('R2_PRIVATE_BUCKET cần có: tài liệu thư viện số phải nằm trong bucket R2 riêng tư');
   }
   if (!env.REDIS_URL) problems.push('REDIS_URL cần có: giới hạn tần suất, OTP Telegram và bộ lập lịch dùng Redis');
+  if (env.SOCIAL_DRIVER !== 'live') problems.push('SOCIAL_DRIVER phải là live (memory chỉ dùng cho e2e, không đăng lên Fanpage)');
   if (env.LIBRARY_FETCH_TEST_LOOPBACK) problems.push('LIBRARY_FETCH_TEST_LOOPBACK phải là false (chỉ dùng cho e2e, cho tải trang từ máy nội bộ)');
   return problems;
 }

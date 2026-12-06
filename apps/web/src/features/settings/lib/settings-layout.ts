@@ -202,6 +202,12 @@ export const SETTINGS_TABS: SettingTab[] = [
     main: ["backup.time"],
     groups: [
       {
+        id: "mang-xa-hoi",
+        title: "Mạng xã hội",
+        keys: ["social.enabled", "social.zalo_manual", "social.hashtags", "social.daily_max", "social.late_max_minutes"],
+        summary: (v) => onOff(v, "social.enabled", `${v("social.daily_max")} bài/kênh/ngày · đăng bù ${v("social.late_max_minutes")} phút`),
+      },
+      {
         id: "nguong-canh-bao",
         title: "Ngưỡng cảnh báo",
         keys: [

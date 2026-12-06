@@ -45,6 +45,7 @@ const PERMISSION_DESCRIPTIONS: Record<Permission, string> = {
   'library:manage': 'Quản lý thư viện số: danh mục, duyệt/từ chối/ẩn tài liệu, thống kê lượt đọc',
   'quiz:create': 'Soạn trắc nghiệm ôn tập cho môn mình dạy, giao cho khối/lớp mình dạy (kết quả không tính vào điểm)',
   'quiz:manage': 'Quản lý mọi bộ trắc nghiệm ôn tập (sửa, ẩn, xem thống kê), giao cho mọi đối tượng',
+  'social:publish': 'Soạn, hẹn giờ, huỷ bài đăng lên Fanpage Facebook và chuẩn bị bài Zalo của trường (luôn qua xác nhận)',
 };
 
 // Mật khẩu chung cho tài khoản mẫu, chỉ dùng trên máy phát triển.
@@ -390,6 +391,8 @@ async function seedContent(users: Map<Role, bigint>) {
           ['mail.notify_enabled', 'true'],
           // Bước 44: trợ lý tìm tài liệu (CSDL test giữ tắt; vẫn chỉ chạy khi có key Claude và nguồn đang bật).
           ['library.scout_enabled', 'true'],
+          // Bước 54: đăng mạng xã hội (CSDL test giữ tắt, test bật bằng spy).
+          ['social.enabled', 'true'],
         ];
   for (const [key, value] of [
     ['school.name', 'Trường THPT Phan Văn Hớn'],

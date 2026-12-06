@@ -118,6 +118,21 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
     .max(80, 'Tối đa 80 ký tự')
     .refine((v) => !/[<>\p{Cc}]/u.test(v), 'Không dùng ký tự < > hay ký tự điều khiển'),
   'report.show_national_motto': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'social.enabled': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
+  'social.hashtags': z
+    .string()
+    .trim()
+    .max(100, 'Tối đa 100 ký tự')
+    .refine((v) => v === '' || /^(#[\p{L}\p{N}_]{1,40})(\s+#[\p{L}\p{N}_]{1,40}){0,2}$/u.test(v), 'Tối đa 3 hashtag dạng #TuKhoa, cách nhau bằng dấu cách'),
+  'social.daily_max': z
+    .string()
+    .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 1 đến 50')
+    .refine((v) => Number(v) >= 1 && Number(v) <= 50, 'Phải từ 1 đến 50'),
+  'social.late_max_minutes': z
+    .string()
+    .regex(/^\d{1,4}$/, 'Phải là số nguyên từ 5 đến 1440')
+    .refine((v) => Number(v) >= 5 && Number(v) <= 1440, 'Phải từ 5 đến 1440 phút'),
+  'social.zalo_manual': z.enum(['true', 'false'], { error: 'Chỉ nhận true hoặc false' }),
   'teaching.default_quota': z
     .string()
     .regex(/^\d{1,2}$/, 'Phải là số nguyên từ 1 đến 40')

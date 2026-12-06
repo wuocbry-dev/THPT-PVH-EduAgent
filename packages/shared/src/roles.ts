@@ -30,6 +30,8 @@ export const PERMISSIONS = [
   'library:manage',
   'quiz:create',
   'quiz:manage',
+  // Bước 54: soạn, hẹn, huỷ bài đăng lên Fanpage Facebook / chuẩn bị bài Zalo (BGH, biên tập). Quản trị chỉ kết nối tài khoản.
+  'social:publish',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -57,13 +59,15 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
       // Thư viện số (bước 21): duyệt nội dung là việc của thủ thư và BGH, không phải của quản trị hệ thống.
       !p.startsWith('library:') &&
       // Trắc nghiệm ôn tập (bước 22) cũng là nội dung học tập.
-      !p.startsWith('quiz:'),
+      !p.startsWith('quiz:') &&
+      // Mạng xã hội (bước 54): quản trị chỉ kết nối/ngắt kết nối Fanpage (setting:manage), không soạn hay đăng.
+      !p.startsWith('social:'),
   ),
   // BGH tạo đợt thi chung và xem mọi điểm nhưng không tự nhập điểm (score:enter là của giáo viên được phân công).
   PRINCIPAL: PERMISSIONS.filter(
     (p) => p !== 'user:manage' && p !== 'setting:manage' && p !== 'student:import' && p !== 'score:enter',
   ),
-  EDITOR: ['task:read:all', 'post:create', 'post:approve', 'post:schedule', 'post:unpublish', 'post:edit:any'],
+  EDITOR: ['task:read:all', 'post:create', 'post:approve', 'post:schedule', 'post:unpublish', 'post:edit:any', 'social:publish'],
   // Thủ thư (bước 21): quản lý danh mục, duyệt/ẩn tài liệu, xem thống kê thư viện số; cũng tự gửi tài liệu.
   // quiz:manage (bước 22): quản lý mọi bộ trắc nghiệm ôn tập; quiz:create (giáo viên) chỉ môn mình dạy.
   LIBRARIAN: ['library:submit', 'library:manage', 'quiz:manage'],

@@ -171,6 +171,12 @@ model User {
   reportCardsSent      ReportCard[]   @relation("ReportCardSender")
   reportAcks           ReportAck[]    @relation("ReportAckStudent")
   reportAcksMade       ReportAck[]    @relation("ReportAckActor")
+
+  // Bước 54: mạng xã hội
+  socialAccounts     SocialAccount[]    @relation("SocialAccountConnector")
+  socialPostsCreated SocialPost[]       @relation("SocialPostCreator")
+  socialPostsTimed   SocialPost[]       @relation("SocialPostScheduler")
+  socialTargetsDone  SocialPostTarget[] @relation("SocialTargetDoneBy")
   conductHistory ConductHistory[] @relation("ConductHistoryStudent")
   conductChanges ConductHistory[] @relation("ConductHistoryChanger")
   conductReopens ConductReopen[]  @relation("ConductReopener")
@@ -273,6 +279,7 @@ model Post {
   media       Media[]
   attachments PostAttachment[]
   revisions   PostRevision[]
+  socialPosts SocialPost[]
 
   // Scheduler quét bài SCHEDULED có publish_at đã đến hạn.
   @@index([status, publishAt])
@@ -353,6 +360,8 @@ model Media {
   post        Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
   uploader    User             @relation(fields: [uploadedBy], references: [id])
   attachments PostAttachment[]
+  socialCards SocialPost[]      @relation("SocialCardMedia")
+  socialPosts SocialPostMedia[]
 
   @@index([status, createdAt])
   @@map("media")
@@ -378,6 +387,7 @@ model Event {
   creator            User            @relation(fields: [createdBy], references: [id])
   class              SchoolClass?    @relation(fields: [classId], references: [id], onDelete: Cascade)
   reminders          EventReminder[]
+  socialPosts        SocialPost[]
 
   @@index([startAt])
   @@map("events")
@@ -2632,4 +2642,126 @@ model ReportAck {
 
   @@index([studentId])
   @@map("report_acks")
+}
+
+// ───────────── Mạng xã hội (bước 54) ─────────────
+// Một "bài mạng xã hội" (social_posts) gắn với bài đã đăng, sự kiện toàn trường hoặc bài tự do; mỗi kênh một dòng
+// social_post_targets (Facebook đăng qua Graph API, Zalo bán tự động). Mã truy cập Fanpage chỉ nằm mã hoá trong token_enc.
+
+enum SocialChannel {
+  FACEBOOK
+  ZALO
+}
+
+enum SocialAccountStatus {
+  ACTIVE
+  NEEDS_RECONNECT
+}
+
+enum SocialSourceKind {
+  POST
+  EVENT
+  FREE
+}
+
+enum SocialTargetMode {
+  API
+  MANUAL
+}
+
+enum SocialStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  REMINDED
+  FAILED
+  SKIPPED
+  CANCELLED
+  REMOVED
+}
+
+model SocialAccount {
+  id          BigInt              @id @default(autoincrement())
+  channel     SocialChannel       @unique
+  externalId  String              @map("external_id") @db.VarChar(64)
+  name        String              @db.VarChar(200)
+  tokenEnc    Bytes               @map("token_enc")
+  status      SocialAccountStatus @default(ACTIVE)
+  connectedBy BigInt              @map("connected_by")
+  connectedAt DateTime            @default(now()) @map("connected_at") @db.Timestamptz
+  checkedAt   DateTime?           @map("checked_at") @db.Timestamptz
+  lastError   String?             @map("last_error") @db.VarChar(500)
+
+  connector User @relation("SocialAccountConnector", fields: [connectedBy], references: [id])
+
+  @@map("social_accounts")
+}
+
+model SocialPost {
+  id           BigInt           @id @default(autoincrement())
+  sourceKind   SocialSourceKind @map("source_kind")
+  postId       BigInt?          @map("post_id")
+  eventId      BigInt?          @map("event_id")
+  template     String           @db.VarChar(20)
+  cardFields   Json             @default("{}") @map("card_fields")
+  cardMediaId  BigInt?          @map("card_media_id")
+  publishAt    DateTime?        @map("publish_at") @db.Timestamptz
+  status       SocialStatus     @default(DRAFT)
+  createdBy    BigInt           @map("created_by")
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  scheduledBy  BigInt?          @map("scheduled_by")
+  scheduledAt  DateTime?        @map("scheduled_at") @db.Timestamptz
+  cancelledAt  DateTime?        @map("cancelled_at") @db.Timestamptz
+  cancelReason String?          @map("cancel_reason") @db.VarChar(300)
+
+  post      Post?              @relation(fields: [postId], references: [id], onDelete: SetNull)
+  event     Event?             @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  cardMedia Media?             @relation("SocialCardMedia", fields: [cardMediaId], references: [id], onDelete: SetNull)
+  creator   User               @relation("SocialPostCreator", fields: [createdBy], references: [id])
+  scheduler User?              @relation("SocialPostScheduler", fields: [scheduledBy], references: [id], onDelete: SetNull)
+  media     SocialPostMedia[]
+  targets   SocialPostTarget[]
+
+  @@index([status, publishAt])
+  @@index([postId])
+  @@map("social_posts")
+}
+
+model SocialPostMedia {
+  id           BigInt @id @default(autoincrement())
+  socialPostId BigInt @map("social_post_id")
+  mediaId      BigInt @map("media_id")
+  position     Int
+
+  socialPost SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
+  media      Media      @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([socialPostId, position])
+  @@map("social_post_media")
+}
+
+model SocialPostTarget {
+  id           BigInt           @id @default(autoincrement())
+  socialPostId BigInt           @map("social_post_id")
+  channel      SocialChannel
+  mode         SocialTargetMode
+  title        String?          @db.VarChar(150)
+  text         String
+  status       SocialStatus     @default(DRAFT)
+  attempts     Int              @default(0)
+  externalId   String?          @map("external_id") @db.VarChar(100)
+  externalUrl  String?          @map("external_url") @db.VarChar(300)
+  publishedAt  DateTime?        @map("published_at") @db.Timestamptz
+  doneBy       BigInt?          @map("done_by")
+  lastError    String?          @map("last_error") @db.VarChar(500)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  socialPost SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
+  doer       User?      @relation("SocialTargetDoneBy", fields: [doneBy], references: [id], onDelete: SetNull)
+
+  @@unique([socialPostId, channel])
+  @@index([status])
+  @@map("social_post_targets")
 }

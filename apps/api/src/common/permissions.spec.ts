@@ -62,4 +62,12 @@ describe('bảng quyền (@pvh/shared)', () => {
   it('mọi quyền của vai trò đều nằm trong danh sách PERMISSIONS', () => {
     for (const role of ROLES) for (const p of ROLE_PERMISSIONS[role]) expect(PERMISSIONS).toContain(p);
   });
+
+  it('mạng xã hội (bước 54): BGH và biên tập soạn/đăng; ADMIN chỉ kết nối tài khoản (setting:manage), không có social:publish', () => {
+    expect(hasPermission('PRINCIPAL', 'social:publish')).toBe(true);
+    expect(hasPermission('EDITOR', 'social:publish')).toBe(true);
+    for (const role of ['ADMIN', 'LIBRARIAN', 'TEACHER', 'STUDENT'] as const) expect(hasPermission(role, 'social:publish'), role).toBe(false);
+    expect(ROLE_PERMISSIONS.ADMIN.filter((p) => p.startsWith('social:'))).toEqual([]);
+    expect(hasPermission('ADMIN', 'setting:manage')).toBe(true);
+  });
 });

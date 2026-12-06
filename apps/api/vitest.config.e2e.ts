@@ -58,6 +58,9 @@ export default defineConfig({
       // Bước 46: trần mỗi lượt cố định cho test (không phụ thuộc .env của máy dev).
       LIBRARY_SCOUT_RUN_BUDGET_USD: '1',
       BACKUP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+      // Bước 54: mạng xã hội không bao giờ gọi Facebook thật; khoá mã hoá giả cố định.
+      SOCIAL_DRIVER: 'memory',
+      SOCIAL_TOKEN_KEY: Buffer.alloc(32, 9).toString('base64'),
     },
     globalSetup: ['./test/global-setup.ts'],
     // Xoá bộ đếm tần suất trong Redis trước mỗi file để không phụ thuộc thứ tự chạy các file.
