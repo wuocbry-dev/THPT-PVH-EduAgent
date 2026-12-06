@@ -1,3 +1,4 @@
+import type { HomeroomProblem } from './academic.js';
 import type { ViewableYearDto } from './rollover.js';
 // Đánh giá, xếp loại và tổng kết theo Thông tư 22/2021/TT-BGDĐT (bước 34). Mọi kết quả là HÀM THUẦN tính lại từ điểm,
 // đánh giá rèn luyện và quy tắc (khoá `scores.ranking`); chỉ lưu bản chụp khi Ban giám hiệu chốt tổng kết (term_results).
@@ -295,6 +296,7 @@ export interface ConductSheetDto {
   canEdit: boolean; // chủ nhiệm, còn hạn (hoặc được mở lại)
   canReopen: boolean; // BGH (assessment:manage)
   finalized: boolean; // đã chốt tổng kết học kỳ: lưu thay đổi sẽ cập nhật bản chụp
+  homeroomProblemText: string | null; // bước 52: lớp không có chủ nhiệm hoạt động → không ai nhập được rèn luyện
   rows: ConductRowDto[];
   note: string;
 }
@@ -439,13 +441,26 @@ export interface TermSummaryDto {
   byGrade: TermSummaryGroupDto[];
   byClass: TermSummaryGroupDto[];
   students: TermSummaryStudentDto[]; // chỉ cả năm: em có kết quả khác lên lớp hoặc có danh hiệu
+  // Bước 52: lớp còn em chưa có rèn luyện mà lớp không có chủ nhiệm hoạt động → không ai nhập được, không chốt đủ được.
+  blockedClasses: TermBlockedClassDto[];
   note: string;
+}
+
+export interface TermBlockedClassDto {
+  classId: string;
+  className: string;
+  gradeLevel: number;
+  problem: HomeroomProblem;
+  problemText: string; // "Chưa có chủ nhiệm", "Chủ nhiệm đã bị khoá (…)"
+  missingConduct: number; // số em chưa có rèn luyện của kỳ
 }
 
 export interface TermActionResultDto {
   classes: number;
   students: number;
   insufficient: number; // số em chưa đủ dữ liệu lúc chốt
+  // Bước 52: lớp có em thiếu rèn luyện vì lớp không có chủ nhiệm hoạt động (nói rõ nguyên nhân thay vì chỉ "thiếu dữ liệu").
+  noHomeroom: { className: string; problemText: string; missingConduct: number }[];
 }
 
 export const TERM_RETEST_NOTE =

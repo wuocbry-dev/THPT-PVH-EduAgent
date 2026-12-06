@@ -7,6 +7,7 @@ import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { PostsService } from '../posts/posts.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { missingHomeroomWhere } from '../academic/homeroom.js';
 import { activeTeacherProfileWhere } from '../academic/teacher.js';
 
 const TZ = 'Asia/Ho_Chi_Minh';
@@ -75,12 +76,14 @@ export class SystemService {
   async getOverview(user: AuthUser): Promise<SchoolOverviewDto> {
     assertPermission(user, 'academic:manage');
     const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true } });
-    const [classes, students, teachers] = await Promise.all([
+    const [classes, students, teachers, classesWithoutHomeroom] = await Promise.all([
       year ? this.prisma.schoolClass.count({ where: { schoolYearId: year.id } }) : 0,
       year ? this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ schoolYearId: year.id, student: { status: { not: 'LOCKED' } } }) }) : 0,
       this.prisma.teacherProfile.count({ where: activeTeacherProfileWhere() }),
+      // Bước 52: lớp không ai nhập được rèn luyện (chưa gán chủ nhiệm, hoặc chủ nhiệm bị khoá/không còn là giáo viên).
+      year ? this.prisma.schoolClass.count({ where: missingHomeroomWhere({ schoolYearId: year.id }) }) : 0,
     ]);
-    return { schoolYearName: year?.name ?? null, classes, students, teachers };
+    return { schoolYearName: year?.name ?? null, classes, students, teachers, classesWithoutHomeroom };
   }
 
   // Số liệu cho trang tổng quan của cổng: mỗi nhóm chỉ trả khi người dùng có quyền tương ứng.

@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  HOMEROOM_MISSING_FILTER,
+  HOMEROOM_PROBLEM_CONSEQUENCE,
   RESULT_LEVEL_NAMES,
   RESULT_LEVELS,
   STUDENT_TITLE_NAMES,
@@ -10,9 +12,11 @@ import {
   type TermSummaryDto,
   type TermSummaryGroupDto,
 } from "@pvh/shared";
+import Link from "next/link";
 import { useState } from "react";
 import { PastYearNote, YearPicker } from "@/features/scores";
 import { errorText, useData } from "@/shared/lib/use-data";
+import { usePortalBase } from "@/shared/lib/use-portal-base";
 import { Alert, Badge, Button, DataState, EmptyState, errorClass, Section, Select, Table, useConfirm, useToast } from "@/shared/ui";
 import { downloadTermSummary, finalizeTerm, getTermContext, getTermSummary, publishTerm } from "../api/term-results-api";
 import { ClassTermResults } from "./class-term-results";
@@ -101,6 +105,7 @@ export function PrincipalTermSummary() {
   const [error, setError] = useState<string | null>(null);
   const ask = useConfirm();
   const toast = useToast();
+  const base = usePortalBase();
 
   const semesterId = period ?? ctx.data?.currentSemesterId ?? "";
   const summary = useData(loadSummary, ctx.data ? `${ctx.data.schoolYearId ?? ""}:${semesterId}:${grade}` : "");
@@ -124,6 +129,10 @@ export function PrincipalTermSummary() {
       title: `Chốt tổng kết ${year ? "cả năm" : s.periodName} ${scope}?`,
       message: `Lưu cố định kết quả của ${s.school.students - s.school.finalized} học sinh chưa chốt. Sau khi chốt, đổi công thức không làm đổi kết quả; sửa chỉ qua đề nghị điều chỉnh điểm hoặc khi mở lại rèn luyện.${
         missing ? ` Có ${missing} em chưa đủ dữ liệu xếp loại học tập.` : ""
+      }${
+        s.blockedClasses.length
+          ? ` Lớp ${s.blockedClasses.map((c) => c.className).join(", ")} chưa có chủ nhiệm hoạt động nên ${s.blockedClasses.reduce((n, c) => n + c.missingConduct, 0)} em sẽ được chốt khi chưa có rèn luyện (nên gán chủ nhiệm và chờ nhập rèn luyện trước).`
+          : ""
       }`,
       confirmLabel: "Chốt tổng kết",
     });
@@ -132,6 +141,10 @@ export function PrincipalTermSummary() {
       const res = await finalizeTerm({ semesterId: s.semesterId, gradeLevel: grade || undefined });
       summary.reload();
       toast.success(`Đã chốt ${res.students} học sinh của ${res.classes} lớp.`);
+      // Bước 52: nói rõ nguyên nhân thiếu rèn luyện thay vì chỉ "thiếu dữ liệu".
+      for (const c of res.noHomeroom) {
+        toast.info(`Lớp ${c.className}: ${c.missingConduct} em chưa có rèn luyện vì ${c.problemText.toLowerCase()} (${HOMEROOM_PROBLEM_CONSEQUENCE}).`);
+      }
     });
   }
 
@@ -216,6 +229,21 @@ export function PrincipalTermSummary() {
                     <Alert tone="info">
                       {year ? "Cần khoá sổ cả hai học kỳ" : `Cần khoá sổ ${s.periodName}`} (mục Hạn nhập và khoá sổ) rồi mới chốt được tổng kết. Số liệu dưới đây
                       đang tính lại theo điểm đã công bố và có thể thay đổi.
+                    </Alert>
+                  )}
+                  {s.blockedClasses.length > 0 && (
+                    <Alert tone="warning" title="Lớp không chốt đủ được vì thiếu chủ nhiệm hoạt động">
+                      <p>Chỉ giáo viên chủ nhiệm nhập được rèn luyện; các lớp dưới đây {HOMEROOM_PROBLEM_CONSEQUENCE}.</p>
+                      <ul className="mt-1 list-disc pl-5">
+                        {s.blockedClasses.map((c) => (
+                          <li key={c.classId}>
+                            Lớp {c.className}: {c.problemText} · {c.missingConduct} em chưa có rèn luyện
+                          </li>
+                        ))}
+                      </ul>
+                      <Link href={`${base}/hoc-vu?chu-nhiem=${HOMEROOM_MISSING_FILTER}`} className="mt-1 inline-block font-medium underline">
+                        Gán chủ nhiệm ở Học vụ
+                      </Link>
                     </Alert>
                   )}
                   {s.school.students === 0 ? (

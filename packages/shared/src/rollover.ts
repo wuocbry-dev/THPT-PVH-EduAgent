@@ -225,7 +225,7 @@ export interface RolloverDraftDto {
   // Phân công gợi ý được dựng ở server theo lớp kế tiếp; trình hướng dẫn gọi lại khi đổi danh sách lớp.
   assignments: RolloverDraftAssignmentDto[];
   skippedAssignments: { className: string; subjectName: string; reason: string }[];
-  teachers: { id: string; name: string; locked: boolean }[];
+  teachers: { id: string; name: string; locked: boolean; inactive: boolean }[]; // inactive: bị khoá hoặc không còn là giáo viên (bước 52)
 }
 
 // ───────────── Xem trước và kết quả ─────────────

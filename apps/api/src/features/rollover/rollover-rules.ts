@@ -1,4 +1,5 @@
 import {
+  HOMEROOM_PROBLEM_CONSEQUENCE,
   MAX_GRADE_LEVEL,
   nextClassName,
   type ClassSessions,
@@ -25,7 +26,9 @@ export interface OldClass {
   sessions: ClassSessions;
   homeroomTeacherId: string | null;
   homeroomName: string | null;
-  homeroomLocked: boolean;
+  // Bước 52: chủ nhiệm không còn hoạt động (bị khoá hoặc không còn là giáo viên; homeroomProblem = INACTIVE) và câu hiển thị.
+  homeroomInactive: boolean;
+  homeroomProblemText: string | null;
 }
 
 export interface DraftClass extends RolloverClassInput {
@@ -35,7 +38,7 @@ export interface DraftClass extends RolloverClassInput {
 }
 
 // Lớp năm mới gợi ý từ lớp năm cũ:
-// - lớp kế tiếp (khoá `c<id>`): 10A1 → 11A1, giữ tổ hợp, buổi học, chủ nhiệm (chủ nhiệm đã khoá thì để trống);
+// - lớp kế tiếp (khoá `c<id>`): 10A1 → 11A1, giữ tổ hợp, buổi học, chủ nhiệm (chủ nhiệm không còn hoạt động thì để trống, checkPlan cảnh báo);
 // - lớp đầu cấp mới (khoá `n<id>`): cùng tên lớp đầu cấp cũ, trống, chưa có tổ hợp (học sinh mới), chưa có chủ nhiệm.
 // Lớp cuối cấp không có lớp kế tiếp.
 export function draftClasses(old: OldClass[], minLevel = MIN_GRADE_LEVEL, maxLevel = MAX_GRADE_LEVEL): DraftClass[] {
@@ -57,7 +60,7 @@ export function draftClasses(old: OldClass[], minLevel = MIN_GRADE_LEVEL, maxLev
   const promoted: DraftClass[] = sorted.flatMap((c) => {
     const next = nextClassName(c.name, c.gradeLevel, maxLevel);
     if (!next.name) return [];
-    const keep = c.homeroomTeacherId && !c.homeroomLocked;
+    const keep = c.homeroomTeacherId && !c.homeroomInactive;
     return [
       {
         key: `c${c.id}`,
@@ -195,7 +198,10 @@ export interface PlanFacts {
   oldClassIds: Set<string>;
   gradeLevels: Set<number>;
   students: PlanStudentFact[];
-  teachers: Map<string, { name: string; locked: boolean }>;
+  // inactive: không thoả activeTeacherWhere (bị khoá hoặc không còn vai trò/hồ sơ Giáo viên) – bước 52.
+  teachers: Map<string, { name: string; locked: boolean; inactive?: boolean }>;
+  // Bước 52: lớp năm cũ (id) có chủ nhiệm không hoạt động → câu hiển thị, để cảnh báo lớp kế tiếp chưa có chủ nhiệm.
+  oldHomeroomProblems?: Map<string, { className: string; text: string }>;
   subjectIds: Set<string>;
   maxLevel?: number;
 }
@@ -247,7 +253,17 @@ export function checkPlan(plan: RolloverPlanInput, facts: PlanFacts, gradeQuotaC
       const t = facts.teachers.get(c.homeroomTeacherId);
       if (!t) errors.push(`Lớp ${c.name}: giáo viên chủ nhiệm không tồn tại`);
       else if (t.locked) errors.push(`Lớp ${c.name}: giáo viên chủ nhiệm ${t.name} đã bị khoá`);
+      else if (t.inactive) errors.push(`Lớp ${c.name}: ${t.name} không còn là giáo viên nên không chủ nhiệm được`);
     }
+  }
+  // Bước 52: lớp kế tiếp của lớp có chủ nhiệm không hoạt động, và lớp chưa có chủ nhiệm (không ai nhập được rèn luyện).
+  for (const c of plan.classes) {
+    const old = c.fromClassId ? facts.oldHomeroomProblems?.get(c.fromClassId) : undefined;
+    if (old && !c.homeroomTeacherId) warnings.push(`Lớp ${c.name}: lớp ${old.className} năm cũ có ${lowerFirst(old.text)}, nên chưa mang chủ nhiệm sang; hãy gán chủ nhiệm mới`);
+  }
+  const noHomeroom = plan.classes.filter((c) => !c.homeroomTeacherId).map((c) => c.name);
+  if (noHomeroom.length > 0) {
+    warnings.push(`${noHomeroom.length} lớp chưa có chủ nhiệm (${noHomeroom.slice(0, 20).join(', ')}${noHomeroom.length > 20 ? '…' : ''}): ${HOMEROOM_PROBLEM_CONSEQUENCE}`);
   }
   const homerooms = new Map<string, string[]>();
   for (const c of plan.classes) if (c.homeroomTeacherId) homerooms.set(c.homeroomTeacherId, [...(homerooms.get(c.homeroomTeacherId) ?? []), c.name]);
@@ -419,3 +435,5 @@ export function undoBlockers(f: UndoFacts): string[] {
   for (const [label, count] of Object.entries(f.newData)) if (count > 0) out.push(`Năm mới đã có ${count} ${label}`);
   return out;
 }
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);

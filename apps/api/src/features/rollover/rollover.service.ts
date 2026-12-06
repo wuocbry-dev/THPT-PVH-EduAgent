@@ -27,6 +27,7 @@ import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
+import { HOMEROOM_TEACHER_SELECT, homeroomProblem, homeroomProblemText } from '../academic/homeroom.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { vnToday } from '../timetable/timetable-dates.js';
@@ -67,7 +68,7 @@ interface Facts {
   year: FromYear;
   classes: OldClass[];
   students: (PlanStudentFact & { outcome: YearOutcome | null; electives: RolloverElectiveDto[] })[];
-  teachers: Map<string, { name: string; locked: boolean }>;
+  teachers: Map<string, { name: string; locked: boolean; inactive: boolean }>;
   electiveBelow: number;
 }
 
@@ -213,7 +214,7 @@ export class RolloverService {
       ),
       assignments: suggestions,
       skippedAssignments: skipped,
-      teachers: [...facts.teachers.entries()].map(([id, t]) => ({ id, name: t.name, locked: t.locked })).sort((a, b) => a.name.localeCompare(b.name, 'vi')),
+      teachers: [...facts.teachers.entries()].map(([id, t]) => ({ id, name: t.name, locked: t.locked, inactive: t.inactive })).sort((a, b) => a.name.localeCompare(b.name, 'vi')),
     };
   }
 
@@ -639,7 +640,7 @@ export class RolloverService {
     const [classes, enrollments, snaps, electives, teachers, electiveBelow] = await Promise.all([
       this.prisma.schoolClass.findMany({
         where: { schoolYearId: year.id },
-        include: { grade: true, homeroomTeacher: { select: { fullName: true, status: true } } },
+        include: { grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } },
       }),
       this.prisma.classEnrollment.findMany({
         where: { schoolYearId: year.id },
@@ -647,7 +648,7 @@ export class RolloverService {
       }),
       this.prisma.termResult.findMany({ where: { schoolYearId: year.id, semesterId: null }, select: { studentId: true, outcome: true, data: true } }),
       this.prisma.subject.findMany({ where: { isElective: true }, select: { id: true } }),
-      this.prisma.teacherProfile.findMany({ include: { user: { select: { fullName: true, status: true } } } }),
+      this.prisma.teacherProfile.findMany({ include: { user: { select: HOMEROOM_TEACHER_SELECT } } }),
       this.electiveBelow(),
     ]);
     const classOf = new Map(classes.map((c) => [c.id.toString(), c]));
@@ -685,10 +686,16 @@ export class RolloverService {
         sessions: c.sessions,
         homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null,
         homeroomName: c.homeroomTeacher?.fullName ?? null,
-        homeroomLocked: c.homeroomTeacher?.status === 'LOCKED',
+        homeroomInactive: !!c.homeroomTeacherId && homeroomProblem(c) === 'INACTIVE',
+        homeroomProblemText: c.homeroomTeacherId ? homeroomProblemText(c) : null,
       })),
       students,
-      teachers: new Map(teachers.map((t) => [t.userId.toString(), { name: t.user.fullName, locked: t.user.status === 'LOCKED' }])),
+      teachers: new Map(
+        teachers.map((t) => [
+          t.userId.toString(),
+          { name: t.user.fullName, locked: t.user.status === 'LOCKED', inactive: homeroomProblem({ homeroomTeacherId: t.userId, homeroomTeacher: t.user }) !== null },
+        ]),
+      ),
       electiveBelow,
     };
   }
@@ -710,6 +717,9 @@ export class RolloverService {
       gradeLevels: new Set(grades.map((g) => g.level)),
       students: facts.students,
       teachers: facts.teachers,
+      oldHomeroomProblems: new Map(
+        facts.classes.filter((c) => c.homeroomInactive && c.homeroomProblemText).map((c) => [c.id, { className: c.name, text: c.homeroomProblemText! }]),
+      ),
       subjectIds: new Set(subjects.map((s) => s.id.toString())),
     };
     const result = checkPlan(plan, planFacts, gradeQuotas);

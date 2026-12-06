@@ -104,14 +104,14 @@ describe('năm cũ chỉ đọc và học trọn năm', () => {
 });
 
 const OLD: OldClass[] = [
-  { id: '1', name: '10A1', gradeLevel: 10, subjectCombo: 'KHTN', sessions: 'BOTH', homeroomTeacherId: 't1', homeroomName: 'Cô A', homeroomLocked: false },
-  { id: '2', name: '11A1', gradeLevel: 11, subjectCombo: 'KHXH', sessions: 'MORNING', homeroomTeacherId: 't2', homeroomName: 'Thầy B', homeroomLocked: true },
-  { id: '3', name: '12A1', gradeLevel: 12, subjectCombo: 'KHTN', sessions: 'BOTH', homeroomTeacherId: 't3', homeroomName: 'Cô C', homeroomLocked: false },
+  { id: '1', name: '10A1', gradeLevel: 10, subjectCombo: 'KHTN', sessions: 'BOTH', homeroomTeacherId: 't1', homeroomName: 'Cô A', homeroomInactive: false, homeroomProblemText: null },
+  { id: '2', name: '11A1', gradeLevel: 11, subjectCombo: 'KHXH', sessions: 'MORNING', homeroomTeacherId: 't2', homeroomName: 'Thầy B', homeroomInactive: true, homeroomProblemText: 'Chủ nhiệm đã bị khoá (Thầy B)' },
+  { id: '3', name: '12A1', gradeLevel: 12, subjectCombo: 'KHTN', sessions: 'BOTH', homeroomTeacherId: 't3', homeroomName: 'Cô C', homeroomInactive: false, homeroomProblemText: null },
 ];
 
 describe('draftClasses / defaultTarget', () => {
   const classes = draftClasses(OLD);
-  it('lớp 10 mới trống, chưa có tổ hợp; lớp kế tiếp giữ tổ hợp, buổi, chủ nhiệm (đã khoá thì bỏ); lớp 12 không có lớp kế tiếp', () => {
+  it('lớp 10 mới trống, chưa có tổ hợp; lớp kế tiếp giữ tổ hợp, buổi, chủ nhiệm (không còn hoạt động thì bỏ); lớp 12 không có lớp kế tiếp', () => {
     expect(classes.map((c) => [c.key, c.name, c.gradeLevel])).toEqual([
       ['n1', '10A1', 10],
       ['c1', '11A1', 11],
@@ -177,7 +177,9 @@ describe('checkPlan', () => {
     teachers: new Map([
       ['t1', { name: 'Cô A', locked: false }],
       ['t9', { name: 'Thầy Z', locked: true }],
+      ['t8', { name: 'Cô Y', locked: false, inactive: true }],
     ]),
+    oldHomeroomProblems: new Map([['2', { className: '11A1', text: 'Chủ nhiệm đã bị khoá (Thầy B)' }]]),
     subjectIds: new Set(['s1']),
   };
   const base = (): RolloverPlanInput => ({
@@ -236,6 +238,18 @@ describe('checkPlan', () => {
     expect(text).toMatch(/HS5 đã nghỉ học/);
     expect(text).toMatch(/Thầy Z đã bị khoá/);
     expect(text).toMatch(/cả năm và theo học kỳ/);
+  });
+
+  it('bước 52: cảnh báo lớp kế tiếp của lớp có chủ nhiệm không hoạt động và lớp chưa có chủ nhiệm; lỗi khi gán người không còn là giáo viên', () => {
+    const r = checkPlan(base(), facts, 0);
+    expect(r.errors).toEqual([]);
+    const warnings = r.warnings.join(' | ');
+    expect(warnings).toMatch(/Lớp 12A1: lớp 11A1 năm cũ có chủ nhiệm đã bị khoá \(Thầy B\), nên chưa mang chủ nhiệm sang/);
+    expect(warnings).toMatch(/2 lớp chưa có chủ nhiệm \(10A1, 12A1\): không ai nhập được rèn luyện/);
+    const plan = base();
+    plan.classes = plan.classes.map((c) => (c.key === 'c2' ? { ...c, homeroomTeacherId: 't8' } : c));
+    expect(checkPlan(plan, facts, 0).errors.join(' | ')).toMatch(/Lớp 12A1: Cô Y không còn là giáo viên/);
+    expect(checkPlan(plan, facts, 0).warnings.join(' | ')).not.toMatch(/lớp 11A1 năm cũ/);
   });
 
   it('báo lỗi ngày: năm mới phải sau năm cũ, học kỳ trong năm và không chồng nhau', () => {

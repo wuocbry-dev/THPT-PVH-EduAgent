@@ -33,7 +33,9 @@ import {
   type ScoreView,
   type StudentTitle,
   type SubjectResultInput,
+  type HomeroomProblem,
   type TermActionResultDto,
+  type TermBlockedClassDto,
   type TermStudentResultDto,
   type TermSubjectColumnDto,
   type TermSubjectResultDto,
@@ -50,7 +52,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { assertYearOpen, closedYearName } from '../academic/school-year-guard.js';
 import { resolveViewYear } from '../academic/viewable-years.js';
-import { isHomeroomOf } from '../academic/homeroom.js';
+import { HOMEROOM_TEACHER_SELECT, homeroomProblem, homeroomProblemText, isHomeroomOf, type HomeroomFacts } from '../academic/homeroom.js';
 import { enrolledThroughYear, placementsAt } from '../academic/enrollment.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -255,9 +257,10 @@ export class TermResultsService implements OnModuleInit {
     await this.views.limitReadsFor(actor);
     const classes = await this.prisma.schoolClass.findMany({
       where: { schoolYearId: year.id, grade: q.gradeLevel ? { level: q.gradeLevel } : undefined },
-      include: { grade: true },
+      include: { grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } },
       orderBy: { name: 'asc' },
     });
+    const blockedClasses: TermBlockedClassDto[] = [];
     const school = this.group('school', 'Toàn trường', null, null);
     const byGrade = new Map<number, TermSummaryGroupDto>();
     const byClass: TermSummaryGroupDto[] = [];
@@ -286,6 +289,8 @@ export class TermResultsService implements OnModuleInit {
         }
       }
       byClass.push(classGroup);
+      const blocked = yearClosed ? null : this.blockedBy(c, rows);
+      if (blocked) blockedClasses.push({ classId: c.id.toString(), className: c.name, gradeLevel: c.grade.level, ...blocked });
     }
     const year2 = await this.prisma.semester.findMany({ where: { schoolYearId: year.id }, orderBy: { number: 'asc' }, include: { scoreLock: true } });
     const manager = can(actor, 'assessment:manage');
@@ -304,6 +309,7 @@ export class TermResultsService implements OnModuleInit {
       byGrade: [...byGrade.values()].sort((a, b) => a.gradeLevel! - b.gradeLevel!),
       byClass: byClass.sort((a, b) => a.gradeLevel! - b.gradeLevel! || a.label.localeCompare(b.label, 'vi')),
       students: students.sort((a, b) => a.className.localeCompare(b.className, 'vi') || byVietnameseName(a.fullName, b.fullName)),
+      blockedClasses,
       note: RANKING_NOTE,
     };
   }
@@ -323,7 +329,15 @@ export class TermResultsService implements OnModuleInit {
     const rules = await this.currentRules();
     const classes = (await this.classesOf(year.id, input.gradeLevel)).filter((c) => !input.classId || c.id.toString() === input.classId);
     if (input.classId && classes.length === 0) throw new NotFoundException('Lớp không thuộc năm học hiện hành');
-    const result: TermActionResultDto = { classes: 0, students: 0, insufficient: 0 };
+    const result: TermActionResultDto = { classes: 0, students: 0, insufficient: 0, noHomeroom: [] };
+    const homerooms = new Map(
+      (
+        await this.prisma.schoolClass.findMany({
+          where: { id: { in: classes.map((c) => c.id) } },
+          select: { id: true, homeroomTeacherId: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } },
+        })
+      ).map((c) => [c.id.toString(), c]),
+    );
     for (const cls of classes) {
       const done = new Set(
         (await this.prisma.termResult.findMany({ where: { classId: cls.id, schoolYearId: year.id, semesterId: period.semesterId }, select: { studentId: true } })).map(
@@ -354,8 +368,18 @@ export class TermResultsService implements OnModuleInit {
       result.classes++;
       result.students += rows.length;
       result.insufficient += rows.filter((r) => r.learning === null || r.conduct === null || (period.semesterId === null && r.outcome === null)).length;
+      const blocked = this.blockedBy(homerooms.get(cls.id.toString())!, rows);
+      if (blocked) result.noHomeroom.push({ className: cls.name, problemText: blocked.problemText, missingConduct: blocked.missingConduct });
     }
-    await this.record(actor, 'term.finalize', ip, { period: period.name, gradeLevel: input.gradeLevel ?? null, classId: input.classId ?? null, ...result });
+    // Audit chỉ lớp, kỳ, số lượng (không tên chủ nhiệm).
+    const { noHomeroom, ...counts } = result;
+    await this.record(actor, 'term.finalize', ip, {
+      period: period.name,
+      gradeLevel: input.gradeLevel ?? null,
+      classId: input.classId ?? null,
+      ...counts,
+      noHomeroomClasses: noHomeroom.length,
+    });
     return result;
   }
 
@@ -380,8 +404,8 @@ export class TermResultsService implements OnModuleInit {
       })),
       'web',
     );
-    const result = { classes: new Set(pending.map((p) => p.classId.toString())).size, students: pending.length, insufficient: 0 };
-    await this.record(actor, 'term.publish', ip, { period: period.name, classId: input.classId ?? null, gradeLevel: input.gradeLevel ?? null, ...result });
+    const result = { classes: new Set(pending.map((p) => p.classId.toString())).size, students: pending.length, insufficient: 0, noHomeroom: [] };
+    await this.record(actor, 'term.publish', ip, { period: period.name, classId: input.classId ?? null, gradeLevel: input.gradeLevel ?? null, classes: result.classes, students: result.students, insufficient: 0 });
     return result;
   }
 
@@ -704,6 +728,14 @@ export class TermResultsService implements OnModuleInit {
       outcome: after.outcome,
       outcomeReasons: PENDING_OUTCOMES.includes(initial!) ? after.reasons : row.outcomeReasons,
     };
+  }
+
+  // Bước 52: lớp không có chủ nhiệm hoạt động mà còn em chưa chốt thiếu rèn luyện → không ai nhập được (chỉ chủ nhiệm đánh giá).
+  private blockedBy(cls: HomeroomFacts, rows: TermRow[]): { problem: HomeroomProblem; problemText: string; missingConduct: number } | null {
+    const problem = homeroomProblem(cls);
+    if (!problem) return null;
+    const missingConduct = rows.filter((r) => r.conduct === null && !r.finalizedAt).length;
+    return missingConduct > 0 ? { problem, problemText: homeroomProblemText(cls)!, missingConduct } : null;
   }
 
   // Bản chụp (nếu đã chốt) hoặc kết quả tính lại của mọi học sinh lớp lúc cuối kỳ.

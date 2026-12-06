@@ -52,7 +52,7 @@ import type {
 } from './dto/academic.dto.js';
 import { activeEnrollmentWhere, enrolledThroughYearWhere } from './enrollment.js';
 import { assertYearOpen, closedYearName } from './school-year-guard.js';
-import { isHomeroomOf } from './homeroom.js';
+import { HOMEROOM_TEACHER_SELECT, homeroomProblem, homeroomProblemText, isHomeroomOf } from './homeroom.js';
 import { activeTeacherProfileWhere, activeTeacherWhere } from './teacher.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -64,7 +64,7 @@ const SESSION_NAMES = { MORNING: 'buổi sáng', AFTERNOON: 'buổi chiều' } a
 const CLASS_INCLUDE = {
   grade: true,
   schoolYear: true,
-  homeroomTeacher: { select: { fullName: true } },
+  homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT },
   // Sĩ số = học sinh đang học (bước 33).
   _count: { select: { enrollments: { where: { status: 'STUDYING' } } } },
 } satisfies Prisma.SchoolClassInclude;
@@ -939,6 +939,8 @@ function toClassDto(c: ClassRow): ClassDto {
     subjectCombo: c.subjectCombo,
     homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null,
     homeroomTeacherName: c.homeroomTeacher?.fullName ?? null,
+    homeroomProblem: homeroomProblem(c),
+    homeroomProblemText: homeroomProblemText(c),
     studentCount: c._count.enrollments,
     sessions: c.sessions,
   };

@@ -79,6 +79,13 @@ export interface RoomDto {
 
 import type { ClassSessions } from './timetable.js';
 
+// Bước 52 – lớp có chủ nhiệm hoạt động: NONE = chưa gán; INACTIVE = chủ nhiệm bị khoá hoặc không còn là giáo viên.
+// Lớp như vậy không ai nhập được rèn luyện, nên không chốt được tổng kết cho tới khi gán chủ nhiệm mới.
+export type HomeroomProblem = 'NONE' | 'INACTIVE';
+export const HOMEROOM_PROBLEM_CONSEQUENCE = 'không ai nhập được rèn luyện cho tới khi gán chủ nhiệm mới';
+// Lọc danh sách lớp ở Học vụ: `?chu-nhiem=thieu`.
+export const HOMEROOM_MISSING_FILTER = 'thieu';
+
 export interface ClassDto {
   id: string;
   name: string;
@@ -89,6 +96,9 @@ export interface ClassDto {
   subjectCombo: string | null;
   homeroomTeacherId: string | null;
   homeroomTeacherName: string | null;
+  // Bước 52: lớp chưa có chủ nhiệm hoạt động (null = bình thường) và câu hiển thị ("Chưa có chủ nhiệm", "Chủ nhiệm đã bị khoá"…).
+  homeroomProblem: HomeroomProblem | null;
+  homeroomProblemText: string | null;
   studentCount: number;
   // Lớp học buổi nào (thời khoá biểu).
   sessions: ClassSessions;
@@ -213,4 +223,5 @@ export interface SchoolOverviewDto {
   classes: number;
   students: number;
   teachers: number;
+  classesWithoutHomeroom: number; // bước 52: lớp năm hiện hành chưa có chủ nhiệm hoạt động
 }

@@ -3,6 +3,7 @@
 import {
   CONDUCT_ABSENCE_MAX,
   CONDUCT_COMMENT_MAX,
+  HOMEROOM_PROBLEM_CONSEQUENCE,
   RESULT_LEVEL_NAMES,
   RESULT_LEVELS,
   type ConductRowDto,
@@ -131,6 +132,11 @@ export function ConductSheet({ classId, semesterId }: { classId: string; semeste
             {data.reopenedUntil && <Badge tone="warning">BGH mở lại tới {formatDateTime(data.reopenedUntil)}</Badge>}
             {data.finalized && <Badge tone="primary">Đã chốt tổng kết</Badge>}
           </div>
+          {data.view === "PRINCIPAL" && data.homeroomProblemText && (
+            <Alert tone="warning" title={`Lớp ${data.className}: ${data.homeroomProblemText}`}>
+              Chỉ giáo viên chủ nhiệm nhập được rèn luyện nên lớp này {HOMEROOM_PROBLEM_CONSEQUENCE} (Học vụ → Lớp học).
+            </Alert>
+          )}
           {data.view === "HOMEROOM" && !data.canEdit && (
             <Alert tone="warning">
               {data.semesterLocked ? "Học kỳ đã khoá sổ" : "Đã quá hạn đánh giá"}: không sửa được rèn luyện. Cần Ban giám hiệu mở lại cho lớp.

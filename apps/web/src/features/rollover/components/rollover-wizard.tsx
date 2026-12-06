@@ -130,7 +130,7 @@ function Wizard({ draft, onDone }: { draft: RolloverDraftDto; onDone: () => void
   const check = draft.check;
   const hard = check.items.filter((i) => i.hard);
   const soft = check.items.filter((i) => !i.hard);
-  const teachers = draft.teachers.filter((t) => !t.locked);
+  const teachers = draft.teachers.filter((t) => !t.inactive);
   const classByKey = new Map(st.classes.map((c) => [c.key, c]));
   const oldClasses = [...new Map(draft.students.map((s) => [s.fromClassId, s.fromClassName])).entries()];
 

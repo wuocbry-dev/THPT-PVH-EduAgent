@@ -213,6 +213,16 @@ describe('Cổng theo vai trò (bước 15, e2e)', () => {
         classes: await prisma.schoolClass.count({ where: { schoolYearId: year.id } }),
         students: await prisma.classEnrollment.count({ where: { schoolYearId: year.id, student: { status: { not: 'LOCKED' } } } }),
         teachers: await prisma.teacherProfile.count({ where: { user: { status: { not: 'LOCKED' } } } }),
+        // Bước 52: lớp chưa gán chủ nhiệm hoặc chủ nhiệm không còn hoạt động (khoá / không còn vai trò Giáo viên).
+        classesWithoutHomeroom: await prisma.schoolClass.count({
+          where: {
+            schoolYearId: year.id,
+            OR: [
+              { homeroomTeacherId: null },
+              { homeroomTeacher: { OR: [{ status: 'LOCKED' }, { teacherProfile: null }, { roles: { none: { role: { code: 'TEACHER' } } } }] } },
+            ],
+          },
+        }),
       };
       expect((await (await loginAs(PRINCIPAL)).get('/system/overview').expect(200)).body).toEqual(expected);
       expect((await admin.get('/system/overview').expect(200)).body).toEqual(expected);

@@ -386,7 +386,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
       await admin.post('/term-results/finalize').send(body).expect(403);
       await principal.post('/term-results/finalize').send(body).expect(409);
       await lock(0, true).expect(200);
-      expect((await principal.post('/term-results/finalize').send(body).expect(200)).body).toEqual({ classes: 1, students: 4, insufficient: 1 });
+      expect((await principal.post('/term-results/finalize').send(body).expect(200)).body).toEqual({ classes: 1, students: 4, insufficient: 1, noHomeroom: [] });
       // Chốt lại không tạo bản mới.
       expect((await principal.post('/term-results/finalize').send(body).expect(200)).body.students).toBe(0);
       await lock(0, false).expect(409);

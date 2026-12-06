@@ -1,6 +1,7 @@
 "use client";
 
-import { CLASS_SESSION_NAMES, CLASS_SESSIONS, type ClassSessions } from "@pvh/shared";
+import { CLASS_SESSION_NAMES, CLASS_SESSIONS, HOMEROOM_MISSING_FILTER, HOMEROOM_PROBLEM_CONSEQUENCE, type ClassSessions } from "@pvh/shared";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
@@ -15,7 +16,7 @@ import {
 } from "../api/academic-api";
 import { ClassStudents } from "./class-students";
 import { errorText, useData } from "@/shared/lib/use-data";
-import { Button, errorClass, ErrorState, Input, Select, Table, useConfirm, usePrompt } from "@/shared/ui";
+import { Alert, Badge, Button, Checkbox, errorClass, ErrorState, Input, Select, Table, useConfirm, usePrompt } from "@/shared/ui";
 
 export function ClassSection() {
   const ask = useConfirm();
@@ -26,6 +27,11 @@ export function ClassSection() {
   const [selectedYear, setSelectedYear] = useState<string | null>(null);
   const yearId = selectedYear ?? years.data?.find((y) => y.isCurrent)?.id ?? "";
   const classes = useData(listClasses, yearId);
+  // Bước 52: `?chu-nhiem=thieu` (ô "lớp chưa có chủ nhiệm hoạt động" ở tổng quan BGH) lọc sẵn các lớp đó.
+  const params = useSearchParams();
+  const [onlyMissing, setOnlyMissing] = useState(() => params.get("chu-nhiem") === HOMEROOM_MISSING_FILTER);
+  const missing = classes.data?.filter((c) => c.homeroomProblem) ?? [];
+  const shown = onlyMissing ? missing : (classes.data ?? []);
   const [openClass, setOpenClass] = useState<string | null>(null);
   const opened = classes.data?.find((c) => c.id === openClass) ?? null;
   const studentsRef = useRef<HTMLElement>(null);
@@ -79,6 +85,16 @@ export function ClassSection() {
         </Select>
       </label>
 
+      {missing.length > 0 && (
+        <Alert tone="warning">
+          {missing.length} lớp chưa có chủ nhiệm hoạt động ({missing.map((c) => c.name).join(", ")}): {HOMEROOM_PROBLEM_CONSEQUENCE}. Chọn chủ nhiệm mới ở cột
+          Chủ nhiệm.
+        </Alert>
+      )}
+      {(missing.length > 0 || onlyMissing) && (
+        <Checkbox label="Chỉ hiện lớp chưa có chủ nhiệm hoạt động" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />
+      )}
+
       <Table>
         <thead className="border-b border-border">
           <tr>
@@ -92,7 +108,7 @@ export function ClassSection() {
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
-          {classes.data?.map((c) => (
+          {shown.map((c) => (
             <tr key={c.id} className="align-top">
               <td className="py-2 pr-4 font-medium">{c.name}</td>
               <td className="py-2 pr-4">{c.gradeLevel}</td>
@@ -105,12 +121,20 @@ export function ClassSection() {
                   className="w-48"
                 >
                   <option value="">— Chưa có —</option>
+                  {c.homeroomTeacherId && !teachers.data?.some((t) => t.userId === c.homeroomTeacherId) && (
+                    <option value={c.homeroomTeacherId}>{c.homeroomTeacherName ?? "Giáo viên"} (không hoạt động)</option>
+                  )}
                   {teachers.data?.map((t) => (
                     <option key={t.userId} value={t.userId}>
                       {t.fullName} ({t.teacherCode})
                     </option>
                   ))}
                 </Select>
+                {c.homeroomProblemText && (
+                  <Badge tone="warning" className="mt-1">
+                    {c.homeroomProblemText}
+                  </Badge>
+                )}
               </td>
               <td className="py-2 pr-4">{c.studentCount}</td>
               <td className="py-2 pr-4">
@@ -153,10 +177,10 @@ export function ClassSection() {
               </td>
             </tr>
           ))}
-          {classes.data?.length === 0 && (
+          {classes.data && shown.length === 0 && (
             <tr>
               <td colSpan={7} className="py-4 text-muted">
-                Năm học này chưa có lớp.
+                {onlyMissing ? "Mọi lớp đều có chủ nhiệm hoạt động." : "Năm học này chưa có lớp."}
               </td>
             </tr>
           )}

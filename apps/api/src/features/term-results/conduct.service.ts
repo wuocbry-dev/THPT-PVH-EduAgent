@@ -7,7 +7,7 @@ import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { placementsAt, studyingAt } from '../academic/enrollment.js';
 import { closedYearMessage, closedYearName } from '../academic/school-year-guard.js';
-import { isHomeroomOf } from '../academic/homeroom.js';
+import { HOMEROOM_TEACHER_SELECT, homeroomProblemText, isHomeroomOf, type HomeroomFacts } from '../academic/homeroom.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ScoreCalendarService } from '../scores/score-calendar.service.js';
@@ -19,7 +19,7 @@ import { TermResultsService } from './term-results.service.js';
 const NOT_HOMEROOM = 'Chỉ giáo viên chủ nhiệm của lớp mới đánh giá rèn luyện';
 
 interface ConductAccess {
-  cls: { id: bigint; name: string; schoolYearId: bigint; homeroomTeacherId: bigint | null };
+  cls: { id: bigint; name: string; schoolYearId: bigint; homeroomTeacherId: bigint | null } & Required<Pick<HomeroomFacts, 'homeroomTeacher'>>;
   semester: { id: bigint; name: string; endDate: Date; schoolYear: { name: string } };
   view: ScoreView;
   homeroom: boolean;
@@ -197,7 +197,7 @@ export class ConductService {
     if (!can(actor, 'score:enter') && !can(actor, 'score:read:all')) assertPermission(actor, 'score:read:all');
     const reader = can(actor, 'score:read:all');
     const [cls, semester] = await Promise.all([
-      this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) } }),
+      this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } } }),
       this.prisma.semester.findUnique({ where: { id: parseId(semesterId) }, include: { schoolYear: true } }),
     ]);
     const homeroom = !!cls && can(actor, 'score:enter') && (await isHomeroomOf(this.prisma, actor, cls.id));
@@ -280,6 +280,7 @@ export class ConductService {
       canEdit: access.canEdit,
       canReopen: can(actor, 'assessment:manage'),
       finalized: await this.terms.isFinalized(access.cls.id, access.semester.id),
+      homeroomProblemText: homeroomProblemText(access.cls),
       rows,
       note: RANKING_NOTE,
     };
