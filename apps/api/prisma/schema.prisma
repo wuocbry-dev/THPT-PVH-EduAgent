@@ -160,8 +160,8 @@ model User {
   transfersAbout     ClassTransfer[] @relation("ClassTransferStudent")
   transfersPerformed ClassTransfer[] @relation("ClassTransferActor")
 
-  conductRatings ConductRating[]  @relation("ConductStudent")
-  conductRated   ConductRating[]  @relation("ConductRater")
+  conductRatings ConductRating[] @relation("ConductStudent")
+  conductRated   ConductRating[] @relation("ConductRater")
 
   // Bước 53: phiếu liên lạc
   reportPeriodsCreated ReportPeriod[] @relation("ReportPeriodCreator")
@@ -173,13 +173,17 @@ model User {
   reportAcksMade       ReportAck[]    @relation("ReportAckActor")
 
   // Bước 54: mạng xã hội
-  socialAccounts     SocialAccount[]    @relation("SocialAccountConnector")
-  socialPostsCreated SocialPost[]       @relation("SocialPostCreator")
-  socialPostsTimed   SocialPost[]       @relation("SocialPostScheduler")
-  socialTargetsDone  SocialPostTarget[] @relation("SocialTargetDoneBy")
-  conductHistory ConductHistory[] @relation("ConductHistoryStudent")
-  conductChanges ConductHistory[] @relation("ConductHistoryChanger")
-  conductReopens ConductReopen[]  @relation("ConductReopener")
+  socialAccounts         SocialAccount[]            @relation("SocialAccountConnector")
+  socialPostsCreated     SocialPost[]               @relation("SocialPostCreator")
+  socialPostsTimed       SocialPost[]               @relation("SocialPostScheduler")
+  socialOccasions        SocialOccasion[]           @relation("SocialOccasionCreator")
+  socialOccasionSettings SocialOccasionSetting[]    @relation("SocialOccasionSettingUpdater")
+  socialSuggestionsUsed  SocialOccasionSuggestion[] @relation("SocialSuggestionUser")
+  schoolProfileUpdates   SchoolProfile[]            @relation("SchoolProfileUpdater")
+  socialTargetsDone      SocialPostTarget[]         @relation("SocialTargetDoneBy")
+  conductHistory         ConductHistory[]           @relation("ConductHistoryStudent")
+  conductChanges         ConductHistory[]           @relation("ConductHistoryChanger")
+  conductReopens         ConductReopen[]            @relation("ConductReopener")
 
   termResults          TermResult[]        @relation("TermResultStudent")
   finalizedTermResults TermResult[]        @relation("TermResultFinalizer")
@@ -341,24 +345,24 @@ model PostRevision {
 }
 
 model Media {
-  id          BigInt           @id @default(autoincrement())
-  postId      BigInt?          @map("post_id")
-  uploadedBy  BigInt           @map("uploaded_by")
-  url         String           @db.VarChar(500)
+  id          BigInt            @id @default(autoincrement())
+  postId      BigInt?           @map("post_id")
+  uploadedBy  BigInt            @map("uploaded_by")
+  url         String            @db.VarChar(500)
   // Khoá object trong kho lưu trữ (R2: tên object; local: tên file trong uploads/). Sinh ngẫu nhiên, không dùng tên file người dùng.
-  storageKey  String           @unique @map("storage_key") @db.VarChar(120)
-  status      MediaStatus      @default(PENDING)
-  kind        MediaKind        @default(IMAGE)
-  mimeType    String           @map("mime_type") @db.VarChar(80)
+  storageKey  String            @unique @map("storage_key") @db.VarChar(120)
+  status      MediaStatus       @default(PENDING)
+  kind        MediaKind         @default(IMAGE)
+  mimeType    String            @map("mime_type") @db.VarChar(80)
   size        Int
   // Bước 49: ảnh/video quản trị tải lên riêng cho banner trang chủ (công khai, không cần nằm trong bài viết nào).
-  forSite     Boolean          @default(false) @map("for_site")
+  forSite     Boolean           @default(false) @map("for_site")
   // Bước 50: kích thước ảnh đọc từ phần đầu tệp lúc tải lên (EXIF Orientation 5–8 đã đổi chỗ); video/tệp để trống. CHECK > 0.
   width       Int?
   height      Int?
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  post        Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
-  uploader    User             @relation(fields: [uploadedBy], references: [id])
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  post        Post?             @relation(fields: [postId], references: [id], onDelete: SetNull)
+  uploader    User              @relation(fields: [uploadedBy], references: [id])
   attachments PostAttachment[]
   socialCards SocialPost[]      @relation("SocialCardMedia")
   socialPosts SocialPostMedia[]
@@ -2699,33 +2703,44 @@ model SocialAccount {
 }
 
 model SocialPost {
-  id           BigInt           @id @default(autoincrement())
-  sourceKind   SocialSourceKind @map("source_kind")
-  postId       BigInt?          @map("post_id")
-  eventId      BigInt?          @map("event_id")
-  template     String           @db.VarChar(20)
-  cardFields   Json             @default("{}") @map("card_fields")
-  cardMediaId  BigInt?          @map("card_media_id")
-  publishAt    DateTime?        @map("publish_at") @db.Timestamptz
-  status       SocialStatus     @default(DRAFT)
-  createdBy    BigInt           @map("created_by")
-  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz
-  scheduledBy  BigInt?          @map("scheduled_by")
-  scheduledAt  DateTime?        @map("scheduled_at") @db.Timestamptz
-  cancelledAt  DateTime?        @map("cancelled_at") @db.Timestamptz
-  cancelReason String?          @map("cancel_reason") @db.VarChar(300)
+  id               BigInt           @id @default(autoincrement())
+  sourceKind       SocialSourceKind @map("source_kind")
+  postId           BigInt?          @map("post_id")
+  eventId          BigInt?          @map("event_id")
+  template         String           @db.VarChar(20)
+  cardFields       Json             @default("{}") @map("card_fields")
+  cardMediaId      BigInt?          @map("card_media_id")
+  publishAt        DateTime?        @map("publish_at") @db.Timestamptz
+  status           SocialStatus     @default(DRAFT)
+  createdBy        BigInt           @map("created_by")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  scheduledBy      BigInt?          @map("scheduled_by")
+  scheduledAt      DateTime?        @map("scheduled_at") @db.Timestamptz
+  cancelledAt      DateTime?        @map("cancelled_at") @db.Timestamptz
+  cancelReason     String?          @map("cancel_reason") @db.VarChar(300)
+  // Bước 55: bài gắn với một lần xảy ra của dịp (dịp có sẵn theo khoá, hoặc dịp riêng của trường) + hoạ tiết của ảnh thẻ.
+  // CHECK: cả ba trống, hoặc có occasion_date và đúng một trong occasion_key/custom_occasion_id. Xoá dịp riêng → khoá ngoại
+  // đặt rỗng cả custom_occasion_id lẫn occasion_date (ON DELETE SET NULL có danh sách cột, viết trong migration).
+  occasionKey      String?          @map("occasion_key") @db.VarChar(40)
+  customOccasionId BigInt?          @map("custom_occasion_id")
+  occasionDate     DateTime?        @map("occasion_date") @db.Date
+  cardMotif        String?          @map("card_motif") @db.VarChar(30)
 
-  post      Post?              @relation(fields: [postId], references: [id], onDelete: SetNull)
-  event     Event?             @relation(fields: [eventId], references: [id], onDelete: SetNull)
-  cardMedia Media?             @relation("SocialCardMedia", fields: [cardMediaId], references: [id], onDelete: SetNull)
-  creator   User               @relation("SocialPostCreator", fields: [createdBy], references: [id])
-  scheduler User?              @relation("SocialPostScheduler", fields: [scheduledBy], references: [id], onDelete: SetNull)
-  media     SocialPostMedia[]
-  targets   SocialPostTarget[]
+  post           Post?                      @relation(fields: [postId], references: [id], onDelete: SetNull)
+  event          Event?                     @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  cardMedia      Media?                     @relation("SocialCardMedia", fields: [cardMediaId], references: [id], onDelete: SetNull)
+  creator        User                       @relation("SocialPostCreator", fields: [createdBy], references: [id])
+  scheduler      User?                      @relation("SocialPostScheduler", fields: [scheduledBy], references: [id], onDelete: SetNull)
+  media          SocialPostMedia[]
+  targets        SocialPostTarget[]
+  customOccasion SocialOccasion?            @relation(fields: [customOccasionId], references: [id], onDelete: SetNull)
+  suggestions    SocialOccasionSuggestion[]
 
   @@index([status, publishAt])
   @@index([postId])
+  @@index([occasionKey, occasionDate])
+  @@index([customOccasionId, occasionDate])
   @@map("social_posts")
 }
 
@@ -2764,4 +2779,98 @@ model SocialPostTarget {
   @@unique([socialPostId, channel])
   @@index([status])
   @@map("social_post_targets")
+}
+
+// ───────────── Bước 55: dịp lễ, nháp soạn sẵn, hồ sơ trường ─────────────
+
+enum SocialOccasionCalendar {
+  SOLAR
+  LUNAR
+}
+
+enum SocialSuggestionStage {
+  D7
+  D1
+}
+
+enum SocialSuggestionStatus {
+  READY
+  FAILED
+  USED
+  DISMISSED
+}
+
+// Dịp riêng của trường. year rỗng = lặp hằng năm; có = một lần (năm dương lịch với SOLAR, năm âm lịch với LUNAR).
+model SocialOccasion {
+  id        BigInt                 @id @default(autoincrement())
+  title     String                 @db.VarChar(120)
+  calendar  SocialOccasionCalendar
+  month     Int                    @db.SmallInt
+  day       Int                    @db.SmallInt
+  year      Int?
+  tone      String                 @default("celebrate") @db.VarChar(20)
+  motif     String                 @default("generic") @db.VarChar(30)
+  note      String?                @db.VarChar(300)
+  enabled   Boolean                @default(true)
+  createdBy BigInt                 @map("created_by")
+  createdAt DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  creator     User                       @relation("SocialOccasionCreator", fields: [createdBy], references: [id])
+  posts       SocialPost[]
+  suggestions SocialOccasionSuggestion[]
+
+  @@map("social_occasions")
+}
+
+// Bật/tắt dịp có sẵn (VN_OCCASIONS); không có dòng = theo defaultOn. Không sửa ngày của dịp có sẵn.
+model SocialOccasionSetting {
+  occasionKey String   @id @map("occasion_key") @db.VarChar(40)
+  enabled     Boolean
+  updatedBy   BigInt?  @map("updated_by")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  updater User? @relation("SocialOccasionSettingUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@map("social_occasion_settings")
+}
+
+// Nháp soạn sẵn cho MỘT lần xảy ra của một dịp (trước 7 ngày / 1 ngày). Duy nhất (dịp, ngày, mốc) bằng index biểu thức trong
+// migration. draft: JSON đã kiểm (chữ Facebook/Zalo + tối đa 3 đặc tả ảnh thẻ), không URL, không mã.
+model SocialOccasionSuggestion {
+  id               BigInt                 @id @default(autoincrement())
+  occasionKey      String?                @map("occasion_key") @db.VarChar(40)
+  customOccasionId BigInt?                @map("custom_occasion_id")
+  occursOn         DateTime               @map("occurs_on") @db.Date
+  stage            SocialSuggestionStage
+  status           SocialSuggestionStatus
+  draft            Json?
+  failReason       String?                @map("fail_reason") @db.VarChar(300)
+  usedBy           BigInt?                @map("used_by")
+  socialPostId     BigInt?                @map("social_post_id")
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  customOccasion SocialOccasion? @relation(fields: [customOccasionId], references: [id], onDelete: Cascade)
+  user           User?           @relation("SocialSuggestionUser", fields: [usedBy], references: [id], onDelete: SetNull)
+  socialPost     SocialPost?     @relation(fields: [socialPostId], references: [id], onDelete: SetNull)
+
+  @@index([occursOn, status])
+  @@map("social_occasion_suggestions")
+}
+
+// Hồ sơ trường cho AI (một dòng, id = 1). Chỉ thông tin chung của trường, không dữ liệu cá nhân.
+model SchoolProfile {
+  id           Int      @id @default(1)
+  foundedYear  Int?     @map("founded_year")
+  motto        String?  @db.VarChar(150)
+  traditions   String?  @db.VarChar(600)
+  achievements String?  @db.VarChar(600)
+  voice        String?  @db.VarChar(300)
+  updatedBy    BigInt?  @map("updated_by")
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  updater User? @relation("SchoolProfileUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@map("school_profile")
 }
