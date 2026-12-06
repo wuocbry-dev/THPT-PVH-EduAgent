@@ -36,7 +36,7 @@ const DRAFT = 'soạn, sửa nháp của mình, gửi duyệt';
 const PUBLISH = 'duyệt, đăng, hẹn giờ';
 const TASK_PROGRESS = 'xem tiến độ';
 const ASSIGN = 'giao việc';
-const DOCUMENTS = 'đọc tệp gửi kèm, đính vào bài khi được yêu cầu';
+const DOCUMENTS = 'đọc tệp gửi kèm, đính vào bài khi được nhờ';
 
 // Thứ tự trong bảng là thứ tự tool đưa cho Claude (cố định, để các lượt cùng vai trò dùng chung bộ nhớ đệm prompt).
 export const AGENT_TOOL_RULES = {
@@ -62,6 +62,11 @@ export const AGENT_TOOL_RULES = {
     can: 'viết và đăng luôn',
   },
   create_routine: { mode: 'write', confirm: true, requires: 'staff', group: 'routines', can: 'đặt tác vụ định kỳ (chỉ xem)' },
+  // Bước 54: mạng xã hội (Fanpage Facebook, Zalo bán tự động). Service kiểm social:publish.
+  draft_social_post: { mode: 'write', confirm: false, requires: { anyOf: ['social:publish'] }, group: 'posts', can: 'bài Facebook/Zalo' },
+  schedule_social_post: { mode: 'write', confirm: true, requires: { anyOf: ['social:publish'] }, group: 'posts', can: 'bài Facebook/Zalo' },
+  cancel_social_post: { mode: 'write', confirm: true, requires: { anyOf: ['social:publish'] }, group: 'posts', can: 'bài Facebook/Zalo' },
+  list_social_posts: { mode: 'read', confirm: false, requires: { anyOf: ['social:publish'] }, group: 'posts', can: 'bài Facebook/Zalo' },
   propose_plan: { mode: 'write', confirm: true, requires: 'plan', group: 'plans', can: 'gộp nhiều việc, xác nhận một lần' },
   // Công việc
   check_deadlines: { mode: 'read', confirm: false, requires: { anyOf: ['task:read:all', 'task:read:own'] }, group: 'tasks', can: 'xem hạn' },

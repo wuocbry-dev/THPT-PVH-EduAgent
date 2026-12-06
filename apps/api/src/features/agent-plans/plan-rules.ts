@@ -20,6 +20,8 @@ export const RESULT_FIELDS: Record<PlanStepKind, readonly string[]> = {
   remind_task: [],
   record_absence: [],
   create_substitution: [],
+  // Bước 54: mã bài mạng xã hội và giờ đăng (tên trường theo quy ước snake_case của tham chiếu {{buocN.truong}}).
+  share_to_social: ['id', 'thoi_gian'],
 };
 
 export const FIELD_NAMES: Record<string, string> = {

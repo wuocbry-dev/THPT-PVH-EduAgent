@@ -23,6 +23,8 @@ const KIND_LINES: Record<PlanStepKind, string> = {
   record_absence: '- record_absence: ghi giáo viên nghỉ (teacherId, fromDate, toDate, session) – luôn đặt TRƯỚC các tiết dạy thay của người đó.',
   create_substitution:
     '- create_substitution: dạy thay MỘT tiết theo ngày (date, period, classId, substituteTeacherId từ find_substitutes; null = để tiết trống). Chia đều theo monthCount, không chọn người declaredBusy nếu còn người khác.',
+  share_to_social:
+    '- share_to_social: chia sẻ bài web lên Facebook/Zalo (postId có sẵn hoặc "{{buocN.id}}"; bài nháp trong kế hoạch phải có bước schedule_post trước, giờ chia sẻ không sớm hơn giờ đăng web). Tự viết facebookText/zaloTitle/zaloText theo quy tắc giọng văn của draft_social_post; headline ngắn cho ảnh thẻ.',
 };
 
 // Trường kết quả dùng được ở bước sau ({{buocN.truong}}), theo RESULT_FIELDS của AgentPlansService.

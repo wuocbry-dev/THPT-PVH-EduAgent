@@ -11,6 +11,7 @@ import { SystemModule } from '../system/system.module.js';
 import { TasksModule } from '../tasks/tasks.module.js';
 import { TimetableModule } from '../timetable/timetable.module.js';
 import { RoutinesModule } from '../routines/routines.module.js';
+import { SocialModule } from '../social/social.module.js';
 import { TOOL_PROVIDERS } from './agent-tool-providers.js';
 import { AGENT_TOOL_PROVIDERS, type AgentToolProvider } from './agent-tool.js';
 import { AgentFeedbackService } from './agent-feedback.service.js';
@@ -36,6 +37,7 @@ const toolProviders = TOOL_PROVIDERS;
     AnnouncementsModule,
     DocumentsModule,
     PageContextModule,
+    SocialModule,
   ],
   controllers: [AgentController],
   providers: [

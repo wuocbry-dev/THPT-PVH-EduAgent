@@ -17,6 +17,7 @@ import { EventsService } from '../events/events.service.js';
 import { postManageUrl } from '../posts/post-links.js';
 import { PostsService } from '../posts/posts.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { SocialPostsService } from '../social/social-posts.service.js';
 import { createTaskSchema } from '../tasks/dto/tasks.dto.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { TimetableSubstitutionsService } from '../timetable/timetable-substitutions.service.js';
@@ -74,6 +75,7 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
     private readonly settings: SettingsService,
     private readonly audit: AuditLogService,
     private readonly substitutions: TimetableSubstitutionsService,
+    private readonly social: SocialPostsService,
     config: ConfigService<Env, true>,
   ) {
     this.webOrigin = config.get('WEB_ORIGIN', { infer: true }).replace(/\/+$/, '');
@@ -250,6 +252,25 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
         const p = await this.substitutions.previewItem(user, this.substitutionItem(step), { pendingAbsences, pendingItems });
         return `Dạy thay ${p.description}${p.warnings.length ? `\n   Lưu ý: ${p.warnings.join('; ')}` : ''}`;
       }
+      case 'share_to_social': {
+        // Bài nháp tạo trong kế hoạch: phải có bước hẹn đăng web trước, giờ chia sẻ không sớm hơn giờ đăng web.
+        const ref = postRef(step.postId);
+        if (ref) {
+          assertPermission(user, 'social:publish');
+          const webAt = all
+            .slice(ref, position - 1)
+            .flatMap((s) => (s.kind === 'schedule_post' && postRef(s.postId) === ref ? [new Date(s.publishAt)] : []))
+            .at(-1);
+          if (all[ref - 1]?.kind !== 'create_post_draft' || !webAt) {
+            throw new BadRequestException(`Bài nháp ở bước ${ref} phải được hẹn đăng lên website (schedule_post) ở một bước trước khi chia sẻ`);
+          }
+          if (webAt > new Date(step.publishAt)) throw new BadRequestException('Giờ chia sẻ mạng xã hội không được sớm hơn giờ đăng bài trên website');
+        }
+        const p = await this.social.previewShare(user, { ...this.shareTexts(step), postId: ref ? null : step.postId, channels: step.channels, publishAt: step.publishAt });
+        return `Chia sẻ ${ref ? `bài tạo ở bước ${ref}` : 'bài'} lên mạng xã hội (ảnh thẻ mẫu ${step.template}): ${p.summary}\n   Tiêu đề ảnh: ${oneLine(step.headline, 80)}${
+          step.facebookText ? `\n   Facebook: ${oneLine(step.facebookText, 200)}` : ''
+        }`;
+      }
     }
   }
 
@@ -358,7 +379,31 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
           fields: {},
         };
       }
+      case 'share_to_social': {
+        const draft = await this.social.draftWithCard(
+          user,
+          {
+            source: { kind: 'POST', postId: step.postId },
+            channels: step.channels,
+            ...this.shareTexts(step),
+            template: step.template,
+            cardFields: { headline: step.headline, badge: step.badge, subline: step.subline },
+            photoMediaIds: step.photoMediaIds ?? [],
+          },
+          meta.channel,
+        );
+        const sp = await this.social.schedule(user, draft.id, { publishAt: step.publishAt }, meta.ip, meta.channel);
+        return {
+          message: `Đã hẹn chia sẻ lên ${sp.targets.map((t) => (t.channel === 'FACEBOOK' ? 'Facebook' : 'Zalo (nhắc đăng tay)')).join(', ')} lúc ${vnDateTime(step.publishAt)}`,
+          link: this.social.manageUrl(sp.id, user.roles),
+          fields: { id: sp.id, thoi_gian: vnDateTime(step.publishAt) },
+        };
+      }
     }
+  }
+
+  private shareTexts(step: StepOf<'share_to_social'>) {
+    return { facebookText: step.facebookText ?? null, zaloTitle: step.zaloTitle ?? null, zaloText: step.zaloText ?? null };
   }
 
   private absenceInput(step: StepOf<'record_absence'>) {

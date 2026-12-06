@@ -77,7 +77,7 @@ export class AgentBlockedException extends HttpException {
 export const isProactive = (source: AgentRunSource) => PROACTIVE_RUN_SOURCES.includes(source);
 // Bản tin sáng và trực hệ thống không trừ lượt của từng người; tác vụ định kỳ do chủ đặt nên tính vào lượt của chủ.
 // Bước 41: nháp câu hỏi trắc nghiệm do giáo viên bấm nên tính vào lượt của giáo viên.
-const countsForUser = (source: AgentRunSource) => source === 'chat' || source === 'routine' || source === 'quiz_draft';
+const countsForUser = (source: AgentRunSource) => source === 'chat' || source === 'routine' || source === 'quiz_draft' || source === 'social_draft';
 
 // Bộ đếm chi phí theo nhóm: học sinh và khách có trần riêng, tách khỏi ngân sách của nhân sự (`agent.daily_cost_usd`).
 const COST_COUNTER: Record<AgentUserGroup, string> = {

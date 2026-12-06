@@ -12,6 +12,8 @@ export const PLAN_STEP_KINDS = [
   // Bước 40: giáo viên nghỉ và dạy thay theo ngày.
   'record_absence',
   'create_substitution',
+  // Bước 54: chia sẻ bài web lên Facebook/Zalo (sau bước hẹn đăng bài web trong cùng kế hoạch).
+  'share_to_social',
 ] as const;
 export type PlanStepKind = (typeof PLAN_STEP_KINDS)[number];
 
@@ -25,6 +27,7 @@ export const PLAN_STEP_KIND_NAMES: Record<PlanStepKind, string> = {
   remind_task: 'Nhắc người chưa xong việc',
   record_absence: 'Ghi giáo viên nghỉ',
   create_substitution: 'Sắp người dạy thay',
+  share_to_social: 'Chia sẻ lên mạng xã hội',
 };
 
 export const PLAN_STEP_STATUSES = ['PENDING', 'SKIPPED', 'DONE', 'FAILED', 'NOT_RUN'] as const;

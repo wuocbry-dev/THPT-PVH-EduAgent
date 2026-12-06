@@ -23,6 +23,9 @@ export const SENSITIVE_TOOLS = [
   'create_routine',
   // Bước 39: kế hoạch nhiều bước (sự kiện, thông báo, giao việc, bài viết…) xác nhận một lần.
   'propose_plan',
+  // Bước 54: hẹn đăng / huỷ bài mạng xã hội (Facebook, Zalo bán tự động).
+  'schedule_social_post',
+  'cancel_social_post',
 ] as const;
 export type SensitiveTool = (typeof SENSITIVE_TOOLS)[number];
 

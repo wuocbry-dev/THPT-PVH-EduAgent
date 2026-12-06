@@ -49,10 +49,12 @@ const DRAFTING: AgentToolName[] = [
 ];
 const PUBLISHING: AgentToolName[] = ['approve_post', 'schedule_post', 'reschedule_post', 'unpublish_post', 'create_and_publish_post'];
 const EVERY_STAFF: AgentToolName[] = ['create_routine', 'get_timetable', 'search_library', 'get_current_page'];
+// Bước 54: social:publish (BGH, Biên tập).
+const SOCIAL: AgentToolName[] = ['draft_social_post', 'schedule_social_post', 'cancel_social_post', 'list_social_posts'];
 const EXPECTED: Record<Role, AgentToolName[]> = {
   ADMIN: [...EVERY_STAFF, 'get_system_status'],
   PRINCIPAL: [...AGENT_TOOL_NAMES],
-  EDITOR: [...DRAFTING, ...PUBLISHING, ...EVERY_STAFF, 'propose_plan', 'check_deadlines', 'list_assignees', 'update_task_status', 'task_progress'],
+  EDITOR: [...DRAFTING, ...PUBLISHING, ...EVERY_STAFF, ...SOCIAL, 'propose_plan', 'check_deadlines', 'list_assignees', 'update_task_status', 'task_progress'],
   LIBRARIAN: [...EVERY_STAFF],
   TEACHER: [...DRAFTING, ...EVERY_STAFF, 'propose_plan', 'check_deadlines', 'update_task_status', 'find_audience'],
   STUDENT: [],
@@ -80,7 +82,7 @@ describe('bảng quy tắc tool (bước 47)', () => {
       if (rule.confirm) expect(rule.mode, name).toBe('write');
     }
     expect(AGENT_TOOL_NAMES.filter((n) => AGENT_TOOL_RULES[n].confirm).sort()).toEqual(
-      ['approve_post', 'schedule_post', 'reschedule_post', 'unpublish_post', 'create_and_publish_post', 'create_routine', 'propose_plan'].sort(),
+      ['approve_post', 'schedule_post', 'reschedule_post', 'unpublish_post', 'create_and_publish_post', 'create_routine', 'propose_plan', 'schedule_social_post', 'cancel_social_post'].sort(),
     );
   });
 
@@ -134,7 +136,7 @@ describe('propose_plan theo quyền (bước 47)', () => {
   it('loại bước theo vai trò; không còn loại nào thì không có propose_plan', () => {
     expect(planStepKindsFor(asRole('PRINCIPAL'))).toEqual([...PLAN_STEP_KINDS]);
     expect(planStepKindsFor(asRole('TEACHER'))).toEqual(['send_announcement', 'create_post_draft', 'submit_post']);
-    expect(planStepKindsFor(asRole('EDITOR'))).toEqual(['create_event', 'create_post_draft', 'submit_post', 'schedule_post']);
+    expect(planStepKindsFor(asRole('EDITOR'))).toEqual(['create_event', 'create_post_draft', 'submit_post', 'schedule_post', 'share_to_social']);
     expect(planStepKindsFor(asRole('ADMIN'))).toEqual([]);
     expect(planStepKindsFor(asRole('LIBRARIAN'))).toEqual([]);
     expect(new AgentPlansAgentTools({} as never).buildTools({ user: asRole('LIBRARIAN'), channel: 'web' })).toEqual([]);

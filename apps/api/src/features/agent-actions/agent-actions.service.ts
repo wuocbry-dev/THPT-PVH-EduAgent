@@ -46,7 +46,7 @@ interface ActionArgs {
   payload?: Record<string, unknown>;
 }
 
-type PostTool = Exclude<SensitiveTool, 'create_routine' | 'propose_plan'>;
+type PostTool = Exclude<SensitiveTool, 'create_routine' | 'propose_plan' | 'schedule_social_post' | 'cancel_social_post'>;
 
 export const PLAN_TOOL = 'propose_plan';
 

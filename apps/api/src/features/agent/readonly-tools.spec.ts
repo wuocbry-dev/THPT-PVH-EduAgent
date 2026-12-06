@@ -22,6 +22,7 @@ const EXPECTED_READONLY = [
   'list_assignees',
   'list_categories',
   'list_posts',
+  'list_social_posts',
   'read_document',
   'search_library',
   'summarize_day',

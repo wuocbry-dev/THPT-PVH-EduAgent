@@ -1,4 +1,4 @@
-import { ABSENCE_SESSIONS, AUDIENCES, EVENT_REMIND_MAX, EVENT_REMIND_OPTIONS, PLAN_MAX_STEPS_LIMIT, TASK_GROUPS, TASK_PRIORITIES, TASK_REMIND_MESSAGE_MAX, type PlanStepKind } from '@pvh/shared';
+import { ABSENCE_SESSIONS, AUDIENCES, SOCIAL_CARD_FIELD_LIMITS, SOCIAL_CARD_TEMPLATES, SOCIAL_TEXT_MAX, SOCIAL_ZALO_TITLE_MAX, EVENT_REMIND_MAX, EVENT_REMIND_OPTIONS, PLAN_MAX_STEPS_LIMIT, TASK_GROUPS, TASK_PRIORITIES, TASK_REMIND_MESSAGE_MAX, type PlanStepKind } from '@pvh/shared';
 import { z } from 'zod';
 import { newPostToolSchema } from '../posts/dto/create-post.dto.js';
 import type { PermissionRequirement } from '../agent/agent-tool-rules.js';
@@ -87,6 +87,21 @@ export const PLAN_STEP_SCHEMAS = {
     substituteTeacherId: id.nullable().describe('teacherId người dạy thay (find_substitutes); null = để tiết trống, lớp tự học'),
     reason: z.string().trim().max(200).optional(),
   }),
+  // Bước 54: soạn bài mạng xã hội (ảnh thẻ theo mẫu) từ bài web rồi hẹn đăng; bài web phải đã đăng/đã hẹn trước giờ này.
+  share_to_social: z.object({
+    kind: z.literal('share_to_social'),
+    postId,
+    channels: z.array(z.enum(['FACEBOOK', 'ZALO'])).min(1).max(2),
+    publishAt: iso('Giờ đăng mạng xã hội').describe('≥ 5 phút sau hiện tại, không sớm hơn giờ đăng bài web'),
+    facebookText: z.string().trim().max(SOCIAL_TEXT_MAX).optional().describe('Chữ bài Facebook (theo quy tắc giọng văn của draft_social_post)'),
+    zaloTitle: z.string().trim().max(SOCIAL_ZALO_TITLE_MAX).optional(),
+    zaloText: z.string().trim().max(SOCIAL_TEXT_MAX).optional(),
+    template: z.enum(SOCIAL_CARD_TEMPLATES).default('news'),
+    headline: z.string().trim().min(1).max(SOCIAL_CARD_FIELD_LIMITS.headline),
+    badge: z.string().trim().max(SOCIAL_CARD_FIELD_LIMITS.badge).optional(),
+    subline: z.string().trim().max(SOCIAL_CARD_FIELD_LIMITS.subline).optional(),
+    photoMediaIds: z.array(id).max(3).optional().describe('Ảnh thật (ảnh của bài); mẫu news cần ít nhất 1'),
+  }),
 } satisfies Record<PlanStepKind, z.ZodObject>;
 
 // Bước 47: quyền để được ĐỀ XUẤT từng loại bước – đúng quyền mà hàm xem trước của service kiểm (`check` ở
@@ -104,6 +119,7 @@ export const PLAN_STEP_REQUIRES = {
   remind_task: { anyOf: ['task:assign'] },
   record_absence: { anyOf: ['timetable:manage'] },
   create_substitution: { anyOf: ['timetable:manage'] },
+  share_to_social: { anyOf: ['social:publish'] },
 } as const satisfies Record<PlanStepKind, PermissionRequirement>;
 
 // Schema của tool propose_plan cho một người: chỉ các loại bước họ làm được (thứ tự cố định theo PLAN_STEP_KINDS).
@@ -126,6 +142,7 @@ export const planStepSchema = z.discriminatedUnion('kind', [
   PLAN_STEP_SCHEMAS.remind_task,
   PLAN_STEP_SCHEMAS.record_absence,
   PLAN_STEP_SCHEMAS.create_substitution,
+  PLAN_STEP_SCHEMAS.share_to_social,
 ]);
 export type PlanStep = z.infer<typeof planStepSchema>;
 export type StepOf<K extends PlanStepKind> = Extract<PlanStep, { kind: K }>;

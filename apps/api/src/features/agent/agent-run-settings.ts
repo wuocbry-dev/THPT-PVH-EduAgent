@@ -7,7 +7,7 @@ export type AgentEffort = 'low' | 'medium' | 'high';
 
 // Nguồn có người đang chờ trả lời (nhân sự, học sinh, khách, giáo viên bấm nháp trắc nghiệm): luôn dùng AGENT_MODEL,
 // AGENT_MAX_BUDGET_USD, effort mặc định – tham số ghi đè (dù có truyền) bị bỏ qua.
-export const INTERACTIVE_SOURCES: readonly AgentRunSource[] = ['chat', 'study', 'public', 'quiz_draft'];
+export const INTERACTIVE_SOURCES: readonly AgentRunSource[] = ['chat', 'study', 'public', 'quiz_draft', 'social_draft'];
 
 export interface RunOverrides {
   model?: string;
