@@ -69,6 +69,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'khoa-so-diem', label: 'Hạn nhập và khoá sổ', permissions: ['assessment:manage'] },
       { slug: 'dieu-chinh-diem', label: 'Duyệt điều chỉnh điểm', permissions: ['assessment:manage'] },
       { slug: 'tong-ket', label: 'Tổng kết và xếp loại', permissions: ['score:read:all'] },
+      { slug: 'phieu-lien-lac', label: 'Phiếu liên lạc', permissions: ['score:read:all'] },
       { slug: 'chuyen-nam-hoc', label: 'Kết thúc năm học', permissions: ['academic:manage'] },
       { slug: 'thong-bao', label: 'Thông báo' },
       { slug: 'bai-viet', label: 'Bài viết và duyệt bài', permissions: ['post:create'] },
@@ -125,6 +126,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: 'nhap-diem', label: 'Nhập điểm', permissions: ['score:enter'], group: 'Giảng dạy' },
       { slug: 'so-diem', label: 'Sổ điểm', permissions: ['score:enter'], group: 'Giảng dạy' },
       { slug: 'lop-chu-nhiem', label: 'Lớp chủ nhiệm', group: 'Chủ nhiệm', homeroomOnly: true },
+      { slug: 'phieu-lien-lac', label: 'Phiếu liên lạc', permissions: ['score:enter'], group: 'Chủ nhiệm', homeroomOnly: true },
       { slug: 'thong-bao', label: 'Thông báo', group: 'Trao đổi' },
       { slug: 'bai-viet', label: 'Bài viết của tôi', permissions: ['post:create'], group: 'Trao đổi' },
       { slug: 'cong-viec', label: 'Việc của tôi', permissions: ['task:read:own', 'task:read:all'], group: 'Trao đổi' },
@@ -143,6 +145,7 @@ export const PORTAL_INFO: Record<Portal, PortalInfo> = {
       { slug: '', label: 'Trang của em' },
       { slug: 'thoi-khoa-bieu', label: 'Thời khoá biểu' },
       { slug: 'diem', label: 'Điểm của em' },
+      { slug: 'phieu-lien-lac', label: 'Phiếu liên lạc' },
       { slug: 'thong-bao', label: 'Thông báo' },
       { slug: 'lich', label: 'Lịch' },
       { slug: 'tu-sach', label: 'Tủ sách của em' },
@@ -158,7 +161,7 @@ export const PORTAL_COMMON_SLUGS = ['tai-khoan', 'doi-mat-khau'] as const;
 
 // Học sinh đã nghỉ học/chuyển trường mà tài khoản chưa khoá (bước 33): cổng học sinh chỉ còn trang chủ (thông báo trạng
 // thái), Điểm, Hồ sơ (chỉ đọc) và đổi mật khẩu. Chỉ là ẩn giao diện; API tự không trả dữ liệu lớp cho em (activeEnrollmentWhere).
-export const STUDENT_LEFT_SLUGS = ['', 'diem', 'ho-so', 'doi-mat-khau'] as const;
+export const STUDENT_LEFT_SLUGS = ['', 'diem', 'phieu-lien-lac', 'ho-so', 'doi-mat-khau'] as const;
 
 export function studentLeftAllows(pathname: string): boolean {
   const section = sectionOfPath(pathname);

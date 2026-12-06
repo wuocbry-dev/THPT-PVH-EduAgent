@@ -321,6 +321,53 @@ body {
   body:has(> [data-print-slips]) > :not([data-print-slips]) {
     display: none !important;
   }
+  /* Phiếu liên lạc (bước 53): như trên; A4 dọc, mỗi em một trang. Ngoại lệ màu có lý do: bản in luôn đen trên trắng,
+     kể cả khi đang ở chế độ tối (token tối sẽ cho chữ sáng trên giấy trắng). */
+  body:has(> [data-print-report-cards]) > :not([data-print-report-cards]) {
+    display: none !important;
+  }
+  [data-print-report-cards] {
+    --foreground: #000;
+    --muted: #333;
+    --surface: #fff;
+    --surface-muted: #fff;
+    --border: #000;
+    --border-strong: #000;
+    color: #000;
+    background: #fff;
+  }
+  [data-print-report-cards] .report-card-page {
+    page: report-card;
+    break-after: page;
+    min-height: 270mm;
+  }
+  [data-print-report-cards] .report-card-page:last-child {
+    break-after: auto;
+  }
+  [data-print-report-cards] .report-print-footer {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+  }
+}
+@page report-card {
+  size: A4 portrait;
+  margin: 12mm 14mm;
+}
+/* Chữ chìm tên trường, mờ, chéo trang (chỉ trên bản in phiếu liên lạc). */
+.report-watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: 40pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  text-align: center;
+  opacity: 0.07;
+  transform: rotate(-30deg);
 }
 
 /* Bảng dài: tiêu đề dính trong khung cuộn của bảng, cột đầu dính khi khung bật stickyFirstColumn. */

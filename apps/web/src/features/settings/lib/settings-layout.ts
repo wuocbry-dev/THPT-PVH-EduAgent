@@ -187,7 +187,14 @@ export const SETTINGS_TABS: SettingTab[] = [
     id: "hoc-vu",
     label: "Học vụ",
     main: ["teaching.default_quota", "academic.graduate_lock_days", "academic.elective_review_below"],
-    groups: [],
+    groups: [
+      {
+        id: "phieu-lien-lac",
+        title: "Phiếu liên lạc",
+        keys: ["report.authority_line", "report.show_national_motto"],
+        summary: (v) => `${v("report.authority_line") || "Không in dòng cơ quan chủ quản"} · ${v("report.show_national_motto") === "true" ? "có" : "không"} quốc hiệu`,
+      },
+    ],
   },
   {
     id: "he-thong",
