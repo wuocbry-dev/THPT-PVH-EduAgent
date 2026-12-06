@@ -23,7 +23,8 @@ import { StorageService } from '../../infrastructure/storage/storage.service.js'
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { MediaService } from '../media/media.service.js';
 import type { ImagePresignInput, ManageQuery, QuestionsInput, QuizInput, StatusInput } from './dto/quizzes.dto.js';
-import { distribution, quizWindow, teacherScope, teacherTargetProblem } from './quiz-rules.js';
+import { distribution, quizWindow, teacherScope, teacherTargetProblem, type TeacherScope } from './quiz-rules.js';
+import { assignmentContext, handoverProblem } from '../teaching/assignment-scope.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { describeError } from '../../common/logging/log-format.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -411,6 +412,17 @@ export class QuizzesService {
     return quiz;
   }
 
+  // Bước 52: lớp–môn đã chuyển cho giáo viên khác từ học kỳ hiện tại → nêu học kỳ, lớp, môn, người dạy mới.
+  private async handover(user: AuthUser, subjectId: bigint, classIds: bigint[], scope: TeacherScope): Promise<string | null> {
+    const taught = scope.get(subjectId.toString())?.classes ?? [];
+    const ctx = await assignmentContext(this.prisma);
+    for (const classId of classIds.filter((c) => !taught.some((t) => t.id === c))) {
+      const message = await handoverProblem(this.prisma, ctx, BigInt(user.id), classId, subjectId);
+      if (message) return `${message}; bạn không giao bài mới cho lớp này được nữa`;
+    }
+    return null;
+  }
+
   private assertQuestionsEditable(quiz: QuizRow) {
     if (quiz._count.attempts > 0) {
       throw new ConflictException('Đã có học sinh làm bài nên không sửa câu hỏi được nữa (kết quả và thống kê sẽ sai). Hãy ẩn và soạn bộ mới.');
@@ -433,7 +445,7 @@ export class QuizzesService {
     if (!can(user, 'quiz:manage')) {
       const scope = await teacherScope(this.prisma, BigInt(user.id));
       const problem = teacherTargetProblem(scope.get(input.subjectId), { audience: input.audience, gradeLevel: input.gradeLevel, gradeLevels, classIds });
-      if (problem) throw new ForbiddenException(problem);
+      if (problem) throw new ForbiddenException((await this.handover(user, subjectId, classIds, scope)) ?? problem);
     }
     const libraryItemId = input.libraryItemId ? BigInt(input.libraryItemId) : null;
     if (libraryItemId && !(await this.prisma.libraryItem.count({ where: { id: libraryItemId } }))) {

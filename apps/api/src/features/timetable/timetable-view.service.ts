@@ -11,6 +11,8 @@ import { pickEffective, vnToday, weekDates, weekStart, type VersionLike } from '
 import { TimetableSubstitutionsService } from './timetable-substitutions.service.js';
 import { TimetableService } from './timetable.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { currentSemester } from '../academic/semester.js';
+import { activeAssignmentWhere, assignmentContext } from '../teaching/assignment-scope.js';
 
 const dayText = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -59,13 +61,13 @@ export class TimetableViewService {
     return this.build({ kind: 'teacher', teacherId: id, title: `Lịch dạy của ${teacher.fullName}` }, date);
   }
 
-  // BGH (timetable:read) xem mọi lớp; học sinh lớp mình học; giáo viên lớp mình dạy hoặc chủ nhiệm.
+  // BGH (timetable:read) xem mọi lớp; học sinh lớp mình học; giáo viên lớp mình ĐANG dạy (phân công còn hiệu lực, bước 52) hoặc chủ nhiệm.
   async canViewClass(actor: AuthUser, classId: bigint): Promise<boolean> {
     if (can(actor, 'timetable:read')) return true;
     const userId = BigInt(actor.id);
     const [enrolled, teaches, homeroom] = await Promise.all([
       this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ studentId: userId, classId }) }),
-      this.prisma.teachingAssignment.count({ where: { teacherId: userId, classId } }),
+      this.prisma.teachingAssignment.count({ where: activeAssignmentWhere(await assignmentContext(this.prisma), { teacherId: userId, classId }) }),
       this.prisma.schoolClass.count({ where: { id: classId, homeroomTeacherId: userId } }),
     ]);
     return enrolled + teaches + homeroom > 0;
@@ -315,7 +317,7 @@ export class TimetableViewService {
     const today = vnToday();
     const versions = await this.prisma.timetable.findMany({ where: { status: { in: ['PUBLISHED', 'ARCHIVED'] } }, include: { semester: { include: { schoolYear: true } }, publisher: { select: { fullName: true } }, _count: { select: { slots: true } } } });
     const likes = versions.map((v) => ({ id: v.id.toString(), semesterId: v.semesterId.toString(), status: v.status, effectiveDate: dayText(v.effectiveDate) }));
-    const semester = await this.prisma.semester.findFirst({ where: { startDate: { lte: new Date(`${today}T00:00:00Z`) }, endDate: { gte: new Date(`${today}T00:00:00Z`) } } });
+    const semester = await currentSemester(this.prisma, today);
     const effective = semester ? pickEffective(likes.filter((l) => l.semesterId === semester.id.toString()), today) : null;
     const chosen = effective ? versions.find((v) => v.id.toString() === effective.id) : versions.sort((a, b) => Number(b.id - a.id))[0];
     return chosen ?? null;

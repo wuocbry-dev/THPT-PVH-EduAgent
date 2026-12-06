@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { isAnswerCorrect, QUIZ_SUBMIT_GRACE_SEC, type QuizAudience } from '@pvh/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { activeAssignmentWhere, assignmentContext } from '../teaching/assignment-scope.js';
 
 // Hàm thuần của trắc nghiệm ôn tập (bước 22): đối tượng làm bài, phạm vi soạn của giáo viên, xáo trộn, chấm, hạn nộp.
 
@@ -55,13 +56,13 @@ export function canTake(
 
 export type TeacherScope = Map<string, { name: string; grades: Set<number>; classes: { id: bigint; name: string; gradeLevel: number }[] }>;
 
-// Môn giáo viên dạy ở năm học hiện hành (theo phân công bước 16), kèm khối và lớp của từng môn.
-export async function teacherScope(prisma: Pick<PrismaService, 'schoolYear' | 'teachingAssignment'>, teacherId: bigint): Promise<TeacherScope> {
+// Môn giáo viên ĐANG dạy (phân công còn hiệu lực, bước 52: năm hiện hành, cả năm hoặc đúng học kỳ hiện tại), kèm khối và lớp
+// của từng môn. Đổi giáo viên giữa năm thì từ học kỳ mới giáo viên cũ không giao bài mới cho lớp–môn đó nữa.
+export async function teacherScope(prisma: Pick<PrismaService, 'schoolYear' | 'semester' | 'teachingAssignment'>, teacherId: bigint): Promise<TeacherScope> {
   const scope: TeacherScope = new Map();
-  const year = await prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
-  if (!year) return scope;
+  const ctx = await assignmentContext(prisma);
   const rows = await prisma.teachingAssignment.findMany({
-    where: { teacherId, schoolYearId: year.id },
+    where: activeAssignmentWhere(ctx, { teacherId }),
     include: { subject: { select: { name: true } }, class: { include: { grade: true } } },
   });
   for (const r of rows) {

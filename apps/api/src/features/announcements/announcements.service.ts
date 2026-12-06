@@ -30,7 +30,7 @@ import { StorageService } from '../../infrastructure/storage/storage.service.js'
 import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
 import { PrivateFilesService, toPrivateFileDto } from '../private-files/private-files.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
-import { audienceTargets, resolveTarget, viewerScope, visibleWhere, type TargetInput } from './audience.js';
+import { audienceTargets, resolveTargetFor, viewerScope, visibleWhere, type TargetInput } from './audience.js';
 import { matchAudience, type AudienceMatch } from './audience-match.js';
 import type { CreateAnnouncementInput, MarkReadInput, UpdateAnnouncementInput } from './dto/announcements.dto.js';
 
@@ -177,7 +177,7 @@ export class AnnouncementsService {
   // `channel` (bước 39): kế hoạch của Trợ lý AI xác nhận trên Telegram ghi audit kênh telegram.
   async create(user: AuthUser, input: CreateAnnouncementInput, ip?: string, channel: AuditChannel = 'web'): Promise<AnnouncementDto> {
     assertPermission(user, 'announcement:send');
-    const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
+    const target = await resolveTargetFor(this.prisma, user, input, can(user, 'announcement:manage'));
     const { title, content } = this.cleanText(input.title, input.content);
     // Bước 43: giới hạn "quan trọng" kiểm trước khi lưu, chỉ trừ lượt khi lưu thành công.
     if (input.important) await this.importantQuota.assertCanMark(user);
@@ -235,7 +235,7 @@ export class AnnouncementsService {
     now = new Date(),
   ): Promise<{ title: string; targetLabel: string; recipients: number; publishAt: string | null; important: boolean; emailRecipients: number }> {
     assertPermission(user, 'announcement:send');
-    const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
+    const target = await resolveTargetFor(this.prisma, user, input, can(user, 'announcement:manage'));
     const { title } = this.cleanText(input.title, input.content);
     if (input.important) await this.importantQuota.assertCanMark(user);
     const publishAt = input.publishAt ? this.futurePublishAt(input.publishAt, now) : null;
@@ -257,7 +257,7 @@ export class AnnouncementsService {
   // đối tượng đang chọn trong form gửi.
   async importantPreview(user: AuthUser, input: TargetInput): Promise<ImportantQuotaDto & { recipients: number; emailRecipients: number }> {
     assertPermission(user, 'announcement:send');
-    const target = resolveTarget(input, await audienceTargets(this.prisma, user, can(user, 'announcement:manage')));
+    const target = await resolveTargetFor(this.prisma, user, input, can(user, 'announcement:manage'));
     return {
       ...(await this.importantQuota.quota(user)),
       recipients: await this.countRecipients(target),
@@ -345,13 +345,15 @@ export class AnnouncementsService {
       (input.classId !== undefined && (input.classId ?? null) !== (row.classId?.toString() ?? null));
     if (audienceTouched) {
       if (state === 'SENT') throw new BadRequestException('Thông báo đã gửi nên không đổi được đối tượng; hãy gửi thông báo mới');
-      const target = resolveTarget(
+      const target = await resolveTargetFor(
+        this.prisma,
+        user,
         {
           audience: input.audience ?? row.audience,
           gradeLevel: input.gradeLevel === undefined ? row.gradeLevel : input.gradeLevel,
           classId: input.classId === undefined ? row.classId?.toString() : input.classId,
         },
-        await audienceTargets(this.prisma, user, can(user, 'announcement:manage')),
+        can(user, 'announcement:manage'),
       );
       Object.assign(data, { audience: target.audience, gradeLevel: target.gradeLevel, classId: target.classId });
       changed.push('audience');

@@ -3,6 +3,7 @@ import type { Audience, AudienceTargetsDto } from '@pvh/shared';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { activeAssignmentWhere, assignmentContext, handoverProblem } from '../teaching/assignment-scope.js';
 
 // Ai thấy gì (bước 20), dùng chung cho thông báo và sự kiện có đối tượng.
 //   all     – người quản lý (BGH với thông báo, biên tập/BGH với sự kiện): thấy mọi mục
@@ -17,12 +18,15 @@ export interface ViewerScope {
   gradeLevels: number[];
 }
 
-type Db = Pick<PrismaService, 'schoolYear' | 'classEnrollment' | 'teachingAssignment' | 'schoolClass'>;
+type Db = Pick<PrismaService, 'schoolYear' | 'semester' | 'classEnrollment' | 'teachingAssignment' | 'schoolClass'>;
 
-// Các lớp (năm học hiện hành) mà giáo viên dạy hoặc chủ nhiệm.
+// Các lớp (năm học hiện hành) mà giáo viên ĐANG dạy (phân công còn hiệu lực, bước 52) hoặc chủ nhiệm. Dùng cho cả hộp thông báo
+// (viewerScope) lẫn đối tượng được gửi (audienceTargets, find_audience) nên hai bên luôn khớp với người nhận (audienceRecipients):
+// đổi giáo viên giữa năm thì từ học kỳ mới giáo viên cũ không gửi, không nhận, không thấy thông báo lớp do người khác gửi.
 async function teacherClasses(prisma: Db, userId: bigint, schoolYearId: bigint) {
+  const ctx = await assignmentContext(prisma);
   const [taught, homeroom] = await Promise.all([
-    prisma.teachingAssignment.findMany({ where: { teacherId: userId, schoolYearId }, include: { class: { include: { grade: true } } } }),
+    prisma.teachingAssignment.findMany({ where: activeAssignmentWhere(ctx, { teacherId: userId, schoolYearId }), include: { class: { include: { grade: true } } } }),
     prisma.schoolClass.findMany({ where: { homeroomTeacherId: userId, schoolYearId }, include: { grade: true } }),
   ]);
   const map = new Map<string, { id: bigint; name: string; gradeLevel: number; homeroom: boolean }>();
@@ -86,6 +90,17 @@ export async function audienceTargets(prisma: Db, user: AuthUser, manageAll: boo
     grades: manageAll ? [10, 11, 12] : [],
     classes: classes.map((c) => ({ id: c.id.toString(), name: c.name, gradeLevel: c.gradeLevel, homeroom: c.homeroom })),
   };
+}
+
+// Bước 52: như resolveTarget, nhưng giáo viên gửi cho lớp đã chuyển sang người khác từ học kỳ hiện tại thì câu lỗi nêu rõ học kỳ,
+// lớp, môn và người dạy mới. (find_audience của AI không dùng câu này: chỉ trả not_found, không nêu tên người khác.)
+export async function resolveTargetFor(prisma: Db, user: AuthUser, input: TargetInput, manageAll: boolean) {
+  const targets = await audienceTargets(prisma, user, manageAll);
+  if (!manageAll && input.audience === 'CLASS' && input.classId && !targets.classes.some((c) => c.id === input.classId) && /^\d+$/.test(input.classId)) {
+    const message = await handoverProblem(prisma, await assignmentContext(prisma), BigInt(user.id), BigInt(input.classId));
+    if (message) throw new ForbiddenException(`${message}; bạn chỉ gửi được cho lớp mình đang dạy hoặc chủ nhiệm`);
+  }
+  return resolveTarget(input, targets);
 }
 
 export interface TargetInput {

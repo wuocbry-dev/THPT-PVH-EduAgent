@@ -452,6 +452,24 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
     });
   });
 
+  // Bước 52: giáo viên xem lớp qua quyền "dạy lớp" chỉ với phân công CÒN HIỆU LỰC (năm hiện hành, cả năm hoặc học kỳ hiện tại).
+  // Năm tạm của test không hiện hành nên đặt tạm nó là năm hiện hành quanh phần kiểm này rồi trả lại (kể cả khi lỗi).
+  async function asCurrentYear(fn: () => Promise<void>) {
+    const current = await prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
+    await prisma.$transaction([
+      prisma.schoolYear.updateMany({ where: { isCurrent: true }, data: { isCurrent: false } }),
+      prisma.schoolYear.update({ where: { id: BigInt(yearId) }, data: { isCurrent: true } }),
+    ]);
+    try {
+      await fn();
+    } finally {
+      await prisma.$transaction([
+        prisma.schoolYear.update({ where: { id: BigInt(yearId) }, data: { isCurrent: false } }),
+        ...(current ? [prisma.schoolYear.update({ where: { id: current.id }, data: { isCurrent: true } })] : []),
+      ]);
+    }
+  }
+
   describe('xem lịch trong phạm vi quyền', () => {
     it('giáo viên xem lịch của mình và các lớp mình dạy; học sinh chỉ lớp mình; BGH xem hết, ADMIN không (bước 28)', async () => {
       const teacher1 = await loginAs(t1.email);
@@ -464,9 +482,12 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
 
       expect((await teacher1.get(`/timetable/view/teacher/${t1.id}`).query({ date: TODAY }).expect(200)).body.title).toContain(t1.name);
       await teacher1.get(`/timetable/view/teacher/${t2.id}`).expect(403); // lịch của giáo viên khác
-      await teacher1.get(`/timetable/view/class/${clsA.id}`).expect(200); // lớp mình dạy
       const teacher3 = await loginAs(t3.email);
-      await teacher3.get(`/timetable/view/class/${clsA.id}`).expect(403); // không dạy lớp này
+      await asCurrentYear(async () => {
+        await teacher1.get(`/timetable/view/class/${clsA.id}`).expect(200); // lớp mình dạy
+        await teacher3.get(`/timetable/view/class/${clsA.id}`).expect(403); // không dạy lớp này
+      });
+      await teacher1.get(`/timetable/view/class/${clsA.id}`).expect(403); // phân công ở năm không hiện hành không còn là "đang dạy"
       expect((await teacher3.get('/timetable/view/mine').expect(200)).body.days.flatMap((d: { slots: { subjectName: string | null }[] }) => d.slots).filter((s: { subjectName: string | null }) => s.subjectName)).toHaveLength(0);
 
       const student = await loginAs(studentA.email);
@@ -583,9 +604,11 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
       expect(JSON.parse((await run(PRINCIPAL, { className: clsA.name, date: monday })).content[0]!.text!).periods.length).toBeGreaterThan(0);
       // Giáo viên tra lịch của chính mình (không truyền gì) và lớp mình dạy; không tra được giáo viên khác.
       expect(JSON.parse((await run(t1.email, { date: monday })).content[0]!.text!).title).toContain(t1.name);
-      expect(JSON.parse((await run(t1.email, { className: clsA.name, date: monday })).content[0]!.text!).periods.length).toBeGreaterThan(0);
+      await asCurrentYear(async () => {
+        expect(JSON.parse((await run(t1.email, { className: clsA.name, date: monday })).content[0]!.text!).periods.length).toBeGreaterThan(0);
+        await expect(run(t3.email, { className: clsA.name, date: monday })).rejects.toThrow(/lớp mình/);
+      });
       await expect(run(t1.email, { teacherName: t2.name, date: monday })).rejects.toThrow(/chỉ xem được lịch dạy của chính mình/);
-      await expect(run(t3.email, { className: clsA.name, date: monday })).rejects.toThrow(/lớp mình/);
       // Học sinh chỉ lớp mình.
       await expect(run(studentA.email, { className: clsB.name, date: monday })).rejects.toThrow();
       expect(JSON.parse((await run(studentA.email, { className: clsA.name, date: monday })).content[0]!.text!).periods.length).toBeGreaterThan(0);

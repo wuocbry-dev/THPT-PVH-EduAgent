@@ -1,16 +1,17 @@
 import type { Audience } from '@pvh/shared';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { activeAssignmentWhere, assignmentContext } from '../teaching/assignment-scope.js';
 
-type Db = Pick<PrismaService, 'user' | 'classEnrollment' | 'teachingAssignment' | 'schoolClass'>;
+type Db = Pick<PrismaService, 'user' | 'classEnrollment' | 'teachingAssignment' | 'schoolClass' | 'schoolYear' | 'semester'>;
 
 const STAFF = { status: 'ACTIVE' as const, roles: { some: { role: { code: { not: 'STUDENT' } } } } };
 
 // Bước 43 – người nhận thật của một thông báo/sự kiện theo đối tượng (để gửi email, tin Telegram, nhắc sự kiện):
 //   SCHOOL   – học sinh ĐANG HỌC (năm hiện hành) + mọi nhân sự ACTIVE;
 //   TEACHERS – mọi nhân sự ACTIVE (không bao giờ có học sinh);
-//   GRADE    – học sinh đang học của khối + giáo viên dạy/chủ nhiệm lớp trong khối;
-//   CLASS    – học sinh đang học của lớp + giáo viên dạy/chủ nhiệm lớp.
+//   GRADE    – học sinh đang học của khối + giáo viên ĐANG dạy (phân công còn hiệu lực, bước 52)/chủ nhiệm lớp trong khối;
+//   CLASS    – học sinh đang học của lớp + giáo viên ĐANG dạy/chủ nhiệm lớp.
 // Chỉ tài khoản ACTIVE (học sinh đã nghỉ, tài khoản chờ kích hoạt hay bị khoá không nhận). Bỏ người tạo (`except`).
 export async function audienceRecipients(
   prisma: Db,
@@ -36,7 +37,10 @@ export async function audienceRecipients(
     const classWhere =
       target.audience === 'CLASS' ? { id: target.classId! } : { schoolYear: { isCurrent: true }, grade: { level: target.gradeLevel! } };
     const [assigned, homeroom] = await Promise.all([
-      prisma.teachingAssignment.findMany({ where: { class: classWhere, teacher: { status: 'ACTIVE' } }, select: { teacherId: true } }),
+      prisma.teachingAssignment.findMany({
+        where: activeAssignmentWhere(await assignmentContext(prisma), { class: classWhere, teacher: { status: 'ACTIVE' } }),
+        select: { teacherId: true },
+      }),
       prisma.schoolClass.findMany({ where: { ...classWhere, homeroomTeacher: { status: 'ACTIVE' } }, select: { homeroomTeacherId: true } }),
     ]);
     for (const a of assigned) ids.add(a.teacherId);
