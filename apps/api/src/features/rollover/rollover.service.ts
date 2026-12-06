@@ -759,7 +759,7 @@ export class RolloverService {
     const created = r.created as unknown as RolloverCreated;
     const sem = { semester: { schoolYearId: toYearId } };
     const cls = { class: { schoolYearId: toYearId } };
-    const [toYear, later, current, assessments, timetables, conduct, terms, deadlines, locks, transfers, conductReopens, adjustReopens, adjustments, announcements, events, quizzes, library] =
+    const [toYear, later, current, assessments, timetables, conduct, terms, deadlines, locks, transfers, conductReopens, adjustReopens, adjustments, announcements, events, quizzes, library, reportPeriods, reportCards] =
       await Promise.all([
         this.prisma.schoolYear.findUnique({ where: { id: toYearId }, select: { isCurrent: true } }),
         this.prisma.yearRollover.count({ where: { fromYearId: toYearId, undoneAt: null } }),
@@ -778,6 +778,9 @@ export class RolloverService {
         this.prisma.event.count({ where: cls }),
         this.prisma.quizClass.count({ where: cls }),
         this.prisma.libraryItemClass.count({ where: cls }),
+        // Bước 53: đợt báo điểm và phiếu liên lạc đã gửi của năm mới.
+        this.prisma.reportPeriod.count({ where: { schoolYearId: toYearId } }),
+        this.prisma.reportCard.count({ where: { period: { schoolYearId: toYearId } } }),
       ]);
     return undoBlockers({
       performedAt: r.performedAt,
@@ -798,6 +801,8 @@ export class RolloverService {
         'lần mở lại rèn luyện hoặc điều chỉnh điểm': conductReopens + adjustReopens,
         'thông báo hoặc sự kiện gắn lớp năm mới': announcements + events,
         'trắc nghiệm hoặc tài liệu gắn lớp năm mới': quizzes + library,
+        'đợt báo điểm': reportPeriods,
+        'phiếu liên lạc đã gửi': reportCards,
       },
     });
   }

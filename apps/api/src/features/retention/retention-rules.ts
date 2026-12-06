@@ -73,6 +73,11 @@ export const PROTECTED_TABLES = [
   'announcement_revisions',
   'year_rollovers',
   'backups',
+  // Bước 53: phiếu liên lạc (đợt, dữ liệu GVCN nhập, bản chụp, xác nhận của cha mẹ) – không bao giờ dọn.
+  'report_periods',
+  'report_entries',
+  'report_cards',
+  'report_acks',
 ] as const;
 
 // Bảng con bị xoá dây chuyền theo bảng được xoá (khoá ngoại ON DELETE CASCADE): quiz_attempts → quiz_answers.

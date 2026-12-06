@@ -162,6 +162,15 @@ model User {
 
   conductRatings ConductRating[]  @relation("ConductStudent")
   conductRated   ConductRating[]  @relation("ConductRater")
+
+  // Bước 53: phiếu liên lạc
+  reportPeriodsCreated ReportPeriod[] @relation("ReportPeriodCreator")
+  reportEntries        ReportEntry[]  @relation("ReportEntryStudent")
+  reportEntriesUpdated ReportEntry[]  @relation("ReportEntryUpdater")
+  reportCards          ReportCard[]   @relation("ReportCardStudent")
+  reportCardsSent      ReportCard[]   @relation("ReportCardSender")
+  reportAcks           ReportAck[]    @relation("ReportAckStudent")
+  reportAcksMade       ReportAck[]    @relation("ReportAckActor")
   conductHistory ConductHistory[] @relation("ConductHistoryStudent")
   conductChanges ConductHistory[] @relation("ConductHistoryChanger")
   conductReopens ConductReopen[]  @relation("ConductReopener")
@@ -889,6 +898,7 @@ model SchoolYear {
   termResults         TermResult[]
   rolloversFrom       YearRollover[]       @relation("RolloverFrom")
   rolloversTo         YearRollover[]       @relation("RolloverTo")
+  reportPeriods       ReportPeriod[]
 
   @@map("school_years")
 }
@@ -914,6 +924,7 @@ model Semester {
   conductRatings ConductRating[]
   conductReopens ConductReopen[]
   termResults    TermResult[]
+  reportPeriods  ReportPeriod[]
 
   @@unique([schoolYearId, number])
   @@map("semesters")
@@ -1013,6 +1024,8 @@ model SchoolClass {
   conductRatings ConductRating[]
   conductReopens ConductReopen[]
   termResults    TermResult[]
+  reportEntries  ReportEntry[]
+  reportCards    ReportCard[]
 
   adjustmentReopens AdjustmentReopen[]
 
@@ -2518,4 +2531,105 @@ model NotificationPreference {
 
   @@id([userId, category])
   @@map("notification_preferences")
+}
+
+// ───────────── Phiếu liên lạc (bước 53) ─────────────
+// Đợt báo điểm do BGH tạo (MID: giữa kỳ, GVCN nhập nghỉ/rèn luyện tạm/nhận xét; TERM: cuối kỳ, lấy tổng kết đã công bố).
+// Phiếu là BẢN CHỤP chỉ thêm (report_cards, report_acks: trigger chặn sửa/xoá); không bao giờ bị job dọn dữ liệu xoá.
+
+enum ReportPeriodKind {
+  MID
+  TERM
+}
+
+enum ReportRelation {
+  FATHER
+  MOTHER
+  GUARDIAN
+  STUDENT
+}
+
+model ReportPeriod {
+  id           BigInt           @id @default(autoincrement())
+  schoolYearId BigInt           @map("school_year_id")
+  semesterId   BigInt           @map("semester_id")
+  name         String           @db.VarChar(60)
+  kind         ReportPeriodKind
+  fromDate     DateTime         @map("from_date") @db.Date
+  toDate       DateTime         @map("to_date") @db.Date
+  sendDeadline DateTime?        @map("send_deadline") @db.Timestamptz
+  note         String?          @db.VarChar(500)
+  createdBy    BigInt           @map("created_by")
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  schoolYear SchoolYear    @relation(fields: [schoolYearId], references: [id])
+  semester   Semester      @relation(fields: [semesterId], references: [id])
+  creator    User          @relation("ReportPeriodCreator", fields: [createdBy], references: [id])
+  entries    ReportEntry[]
+  cards      ReportCard[]
+
+  @@unique([semesterId, name])
+  @@index([schoolYearId])
+  @@map("report_periods")
+}
+
+model ReportEntry {
+  id                BigInt       @id @default(autoincrement())
+  periodId          BigInt       @map("period_id")
+  studentId         BigInt       @map("student_id")
+  classId           BigInt       @map("class_id")
+  absencesExcused   Int          @default(0) @map("absences_excused")
+  absencesUnexcused Int          @default(0) @map("absences_unexcused")
+  conductLevel      ResultLevel? @map("conduct_level")
+  comment           String?      @db.VarChar(500)
+  updatedBy         BigInt       @map("updated_by")
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  period  ReportPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  student User         @relation("ReportEntryStudent", fields: [studentId], references: [id])
+  class   SchoolClass  @relation(fields: [classId], references: [id])
+  updater User         @relation("ReportEntryUpdater", fields: [updatedBy], references: [id])
+
+  @@unique([periodId, studentId])
+  @@index([classId])
+  @@map("report_entries")
+}
+
+model ReportCard {
+  id        BigInt   @id @default(autoincrement())
+  periodId  BigInt   @map("period_id")
+  studentId BigInt   @map("student_id")
+  classId   BigInt   @map("class_id")
+  version   Int
+  data      Json
+  dataHash  String   @map("data_hash") @db.VarChar(64)
+  sentBy    BigInt   @map("sent_by")
+  sentAt    DateTime @default(now()) @map("sent_at") @db.Timestamptz
+
+  period  ReportPeriod @relation(fields: [periodId], references: [id])
+  student User         @relation("ReportCardStudent", fields: [studentId], references: [id])
+  class   SchoolClass  @relation(fields: [classId], references: [id])
+  sender  User         @relation("ReportCardSender", fields: [sentBy], references: [id])
+  ack     ReportAck?
+
+  @@unique([periodId, studentId, version])
+  @@index([classId, periodId])
+  @@map("report_cards")
+}
+
+model ReportAck {
+  id        BigInt         @id @default(autoincrement())
+  cardId    BigInt         @unique @map("card_id")
+  studentId BigInt         @map("student_id")
+  relation  ReportRelation
+  comment   String?        @db.VarChar(300)
+  ackedAt   DateTime       @default(now()) @map("acked_at") @db.Timestamptz
+  ackedBy   BigInt         @map("acked_by")
+
+  card    ReportCard @relation(fields: [cardId], references: [id])
+  student User       @relation("ReportAckStudent", fields: [studentId], references: [id])
+  actor   User       @relation("ReportAckActor", fields: [ackedBy], references: [id])
+
+  @@index([studentId])
+  @@map("report_acks")
 }
