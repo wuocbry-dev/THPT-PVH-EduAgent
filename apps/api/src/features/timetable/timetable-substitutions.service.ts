@@ -29,6 +29,7 @@ import { absentAt, applySubstitutions, busyAt, freePeriodsText, rankCandidates, 
 import { addDays, isoDay, vnToday } from './timetable-dates.js';
 import { TimetableService, type SlotRow } from './timetable.service.js';
 import type { ViewSlotDto } from '@pvh/shared';
+import { semesterContaining } from '../academic/semester.js';
 
 const MAX_RANGE_DAYS = 31;
 const CANDIDATES_SHOWN = 8;
@@ -543,7 +544,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
   private async assertDatesOpen(from: string, to: string): Promise<void> {
     if (rangeDays(from, to).length > MAX_RANGE_DAYS) throw new BadRequestException(`Mỗi lần ghi tối đa ${MAX_RANGE_DAYS} ngày`);
     for (const d of [from, to]) {
-      const semester = await this.prisma.semester.findFirst({ where: { startDate: { lte: toDate(d) }, endDate: { gte: toDate(d) } }, orderBy: { schoolYearId: 'desc' } });
+      const semester = await semesterContaining(this.prisma, d);
       if (!semester) throw new BadRequestException(`Ngày ${vnDate(d)} không thuộc học kỳ nào`);
       await assertYearOpen(this.prisma, semester.schoolYearId);
     }

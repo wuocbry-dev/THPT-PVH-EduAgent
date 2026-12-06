@@ -42,6 +42,7 @@ import { assertYearOpen } from '../academic/school-year-guard.js';
 import { vnToday } from '../timetable/timetable-dates.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { activeTeacherProfileWhere, activeTeacherWhere } from '../academic/teacher.js';
+import { currentSemester } from '../academic/semester.js';
 
 const ASSIGNMENT_INCLUDE = {
   semester: true,
@@ -581,11 +582,8 @@ export class TeachingService {
       include: { class: { include: { _count: { select: { enrollments: { where: activeEnrollmentWhere() } } } } }, subject: true, semester: true },
       orderBy: [{ class: { name: 'asc' } }, { subject: { name: 'asc' } }],
     });
-    // Tổng tiết = phân công cả năm + phân công của học kỳ đang diễn ra (nếu có).
-    const today = new Date();
-    const current = await this.prisma.semester.findFirst({
-      where: { schoolYearId: year.id, startDate: { lte: today }, endDate: { gte: today } },
-    });
+    // Tổng tiết = phân công cả năm + phân công của học kỳ hiện tại (bước 52: currentSemester). Danh sách vẫn đủ cả năm.
+    const current = await currentSemester(this.prisma);
     const total = rows
       .filter((r) => r.semesterId === null || r.semesterId === current?.id)
       .reduce((sum, r) => sum + r.periodsPerWeek, 0);

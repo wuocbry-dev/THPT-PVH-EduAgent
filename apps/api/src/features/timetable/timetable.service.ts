@@ -35,6 +35,7 @@ import type {
 import { frameSchema, parseFrame, type FrameInput } from './frame.js';
 import { isoDay, pickEffective, supersededIds, vnToday } from './timetable-dates.js';
 import { countGaps, evaluatePlacement, type PlacementContext, type PlacementResult } from './timetable-rules.js';
+import { semesterContaining } from '../academic/semester.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -423,10 +424,7 @@ export class TimetableService {
 
   // Bước 40: bản đang hiệu lực của ngày `date` (YYYY-MM-DD); null nếu ngày không thuộc học kỳ nào hoặc chưa có bản công bố.
   async effectiveOn(date: string): Promise<EffectiveVersion | null> {
-    const semester = await this.prisma.semester.findFirst({
-      where: { startDate: { lte: new Date(`${date}T00:00:00Z`) }, endDate: { gte: new Date(`${date}T00:00:00Z`) } },
-      orderBy: { schoolYearId: 'desc' },
-    });
+    const semester = await semesterContaining(this.prisma, date);
     if (!semester) return null;
     const versions = await this.prisma.timetable.findMany({
       where: { semesterId: semester.id, status: { in: ['PUBLISHED', 'ARCHIVED'] } },
