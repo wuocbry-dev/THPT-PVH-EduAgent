@@ -16,7 +16,8 @@ export type PurgeKind =
   | 'email_tokens'
   | 'library_candidates'
   | 'library_reports'
-  | 'library_scout_runs';
+  | 'library_scout_runs'
+  | 'social_posts';
 
 export interface PurgeSpec {
   kind: PurgeKind;
@@ -35,6 +36,8 @@ export const LIBRARY_CANDIDATE_KEEP_DAYS = 180;
 export const LIBRARY_ORPHAN_REPORT_KEEP_DAYS = 30;
 // Bước 45: lượt tìm của trợ lý thư viện (đã kết thúc) giữ 180 ngày; đề xuất còn lại thì run_id về rỗng.
 export const LIBRARY_SCOUT_RUN_KEEP_DAYS = 180;
+// Bước 54: bài mạng xã hội nháp/đã huỷ/bỏ qua/lỗi; bài đã đăng (kể cả đã gỡ, chờ đăng tay) giữ làm lịch sử.
+export const SOCIAL_POST_KEEP_DAYS = 180;
 
 export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'audit_logs', table: 'audit_logs', setting: 'retention.audit_days', label: 'Nhật ký hoạt động thường' },
@@ -56,6 +59,7 @@ export const PURGE_SPECS: readonly PurgeSpec[] = [
   },
   { kind: 'library_reports', table: 'library_reports', setting: null, fixedDays: LIBRARY_ORPHAN_REPORT_KEEP_DAYS, label: 'Báo cáo của tài liệu đã xoá' },
   { kind: 'library_scout_runs', table: 'library_scout_runs', setting: null, fixedDays: LIBRARY_SCOUT_RUN_KEEP_DAYS, label: 'Lượt tìm của trợ lý thư viện đã xong' },
+  { kind: 'social_posts', table: 'social_posts', setting: null, fixedDays: SOCIAL_POST_KEEP_DAYS, label: 'Bài mạng xã hội nháp, đã huỷ, bỏ qua hoặc lỗi' },
 ];
 
 // Bảng KHÔNG BAO GIỜ bị job lưu giữ xoá: điểm và lịch sử điểm, tổng kết, rèn luyện, xếp lớp, chuyển lớp, lịch sử sửa bài

@@ -125,6 +125,11 @@ export class RetentionService {
         return this.prisma.$executeRaw(Prisma.sql`
           DELETE FROM "library_scout_runs" WHERE "id" IN (
             SELECT "id" FROM "library_scout_runs" WHERE "status" IN ('DONE', 'FAILED', 'SKIPPED') AND "created_at" < ${cutoff} LIMIT ${limit})`);
+      case 'social_posts':
+        // Kênh và ảnh thật xoá theo (ON DELETE CASCADE); ảnh thẻ hết được tham chiếu → job dọn media giải phóng.
+        return this.prisma.$executeRaw(Prisma.sql`
+          DELETE FROM "social_posts" WHERE "id" IN (
+            SELECT "id" FROM "social_posts" WHERE "status" IN ('DRAFT', 'CANCELLED', 'SKIPPED', 'FAILED') AND "updated_at" < ${cutoff} LIMIT ${limit})`);
     }
   }
 }
