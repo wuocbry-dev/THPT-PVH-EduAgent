@@ -1,7 +1,7 @@
 "use client";
 
 import { SOCIAL_TAB_NAMES, SOCIAL_TABS, type SocialTab } from "@pvh/shared";
-import { Megaphone, Plus } from "lucide-react";
+import { CalendarDays, Megaphone, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { formatDateTime } from "@/shared/lib/format";
@@ -30,6 +30,9 @@ export function SocialPosts() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap justify-end gap-2">
+        <Link href={`${base}/lich-noi-dung`} className={buttonStyles({ variant: "secondary" })}>
+          <CalendarDays aria-hidden className="size-4" /> Lịch nội dung
+        </Link>
         <Link href={`${base}/mang-xa-hoi/moi`} className={buttonStyles({ variant: "primary" })}>
           <Plus aria-hidden className="size-4" /> Soạn bài tự do
         </Link>

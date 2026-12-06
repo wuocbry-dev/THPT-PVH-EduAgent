@@ -4,12 +4,22 @@ import {
   SOCIAL_CARD_FIELD_LIMITS,
   SOCIAL_CARD_TEMPLATE_INFO,
   SOCIAL_CARD_TEMPLATES,
+  SOCIAL_LUNAR_LABEL_MAX,
   SOCIAL_CHANNEL_NAMES,
+  SOCIAL_MOTIF_INFO,
+  SOCIAL_MOTIFS,
   SOCIAL_PHOTO_MAX,
   SOCIAL_RESHARE_CONFIRM,
   SOCIAL_STUDENT_PHOTO_NOTE,
   SOCIAL_ZALO_TITLE_MAX,
+  type OccasionOccurrence,
+  type OccasionTone,
   type SocialAccountsDto,
+  type SocialAiMode,
+  type SocialCardSpec,
+  type SocialMotif,
+  type SocialOccasionRef,
+  type SocialTextVariant,
   type SocialCardField,
   type SocialCardFields,
   type SocialCardTemplate,
@@ -26,16 +36,19 @@ import { formatDate, formatDateTime, fromDateTimeLocal, toDateTimeLocal, vnToday
 import { mediaSrc } from "@/shared/lib/media-url";
 import { errorText } from "@/shared/lib/use-data";
 import { usePortalBase } from "@/shared/lib/use-portal-base";
-import { Alert, Button, Checkbox, cn, DateTimeInput, Field, FileInput, FormActions, Input, Section, Textarea, useConfirm, useToast } from "@/shared/ui";
+import { Alert, Button, Checkbox, cn, DateTimeInput, Field, FileInput, FormActions, Input, Section, Select, Textarea, useConfirm, useToast } from "@/shared/ui";
 import {
   createSocialPost,
+  previewSocialCards,
   renderSocialCard,
   scheduleSocialPost,
   updateSocialPost,
   writeSocialText,
+  type SocialCardBody,
   type SocialPostInput,
   type SocialSourceInput,
 } from "../api/social-api";
+import { CardVariants, OccasionPicker, QuickEdits, TextVariants, type CardPreview } from "./social-ai-tools";
 import { FacebookPreview, ZaloPreview } from "./social-preview";
 import { SocialStatusBadge } from "./social-status";
 
@@ -50,6 +63,8 @@ const FIELD_LABELS: Record<SocialCardField, string> = {
   bigNumber: "Con số lớn",
   bigLabel: "Nhãn của con số",
   source: "Nguồn câu trích",
+  occasion: "Tên dịp",
+  lunarLabel: "Ngày âm lịch trên ảnh",
 };
 
 // 07:00 sáng hôm sau (giờ Việt Nam), dạng giá trị của DateTimeInput.
@@ -75,6 +90,10 @@ function fieldErrors(err: unknown): Errors {
   }
   return out;
 }
+
+type Texts = { facebookText: string; zaloTitle: string; zaloText: string };
+type ChosenOccasion = { ref: SocialOccasionRef; key: string; name: string; tone: OccasionTone; motif: SocialMotif };
+const MOTIF_TEMPLATES = new Set(["occasion", "notice"]);
 
 const counter = (value: string, max: number) => (
   <span className={cn("tabular-nums", value.length > max ? "text-danger" : "text-muted")}>
@@ -123,7 +142,20 @@ export function SocialComposer({
   const [mode, setMode] = useState<"now" | "schedule">("schedule");
   const [publishAt, setPublishAt] = useState(() => (post?.publishAt ? toDateTimeLocal(post.publishAt) : tomorrowSeven()));
   const [hint, setHint] = useState("");
-  const [busy, setBusy] = useState<null | "ai" | "card" | "upload" | "save" | "schedule">(null);
+  const [busy, setBusy] = useState<null | "ai" | "card" | "cards" | "upload" | "save" | "schedule">(null);
+  // Bước 55: dịp gắn với bài, hoạ tiết, 3 phương án chữ/ảnh, sửa nhanh + hoàn tác.
+  const [occasion, setOccasion] = useState<ChosenOccasion | null>(() =>
+    post?.occasion
+      ? { ref: { occasionKey: post.occasion.occasionKey, customId: post.occasion.customId, occursOn: post.occasion.date }, key: `${post.occasion.key}|${post.occasion.date}`, name: post.occasion.name, tone: post.occasion.tone, motif: (post.cardMotif as SocialMotif) ?? "generic" }
+      : null,
+  );
+  const [motif, setMotif] = useState<SocialMotif | null>((post?.cardMotif as SocialMotif | null) ?? null);
+  const [variants, setVariants] = useState<SocialTextVariant[] | null>(null);
+  const [aiCards, setAiCards] = useState<SocialCardSpec[]>([]);
+  const [history, setHistory] = useState<Texts[]>([]);
+  const [quickBusy, setQuickBusy] = useState<SocialAiMode | null>(null);
+  const [cardPreviews, setCardPreviews] = useState<CardPreview[] | null>(null);
+  const solemn = occasion?.tone === "solemn";
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -161,20 +193,162 @@ export function SocialComposer({
     }
   }
 
+  const currentTexts = (): Texts => ({ facebookText, zaloTitle, zaloText });
+  const applyTexts = (t: Partial<Texts>) => {
+    setHistory((h) => [...h.slice(-9), currentTexts()]);
+    if (t.facebookText !== undefined) setFacebookText(t.facebookText);
+    if (t.zaloTitle !== undefined) setZaloTitle(t.zaloTitle);
+    if (t.zaloText !== undefined) setZaloText(t.zaloText);
+  };
+  const pickVariant = (v: SocialTextVariant) =>
+    applyTexts({
+      ...(v.facebookText !== null ? { facebookText: v.facebookText } : {}),
+      ...(v.zaloTitle !== null ? { zaloTitle: v.zaloTitle } : {}),
+      ...(v.zaloText !== null ? { zaloText: v.zaloText } : {}),
+    });
+  const undo = () =>
+    setHistory((h) => {
+      const last = h.at(-1);
+      if (last) {
+        setFacebookText(last.facebookText);
+        setZaloTitle(last.zaloTitle);
+        setZaloText(last.zaloText);
+      }
+      return h.slice(0, -1);
+    });
+
+  function pickOccasion(o: OccasionOccurrence | null) {
+    if (!o) {
+      setOccasion(null);
+      return;
+    }
+    setOccasion({ ref: { occasionKey: o.custom ? null : o.key, customId: o.customId, occursOn: o.date }, key: `${o.key}|${o.date}`, name: o.name, tone: o.tone, motif: o.motif });
+    setMotif(o.motif);
+    setTemplate("occasion");
+    setFields((f) => ({
+      ...f,
+      headline: f.headline || o.name.slice(0, SOCIAL_CARD_FIELD_LIMITS.headline),
+      occasion: o.name.slice(0, SOCIAL_CARD_FIELD_LIMITS.occasion),
+      dateLabel: formatDate(o.date),
+      ...(o.lunarLabel ? { lunarLabel: o.lunarLabel } : {}),
+    }));
+    touchCard();
+  }
+
   async function onWrite() {
     if (channels.length === 0) return setErrors({ channels: "Chọn ít nhất một kênh" });
-    if (isFree && !hint.trim()) return setFormError("Bài tự do cần vài dòng gợi ý để AI viết.");
+    if (isFree && !hint.trim() && !occasion) return setFormError("Bài tự do cần vài dòng gợi ý (hoặc chọn dịp) để AI viết.");
     setBusy("ai");
     setFormError(null);
     try {
-      const draft = await writeSocialText({ source: sourceInput(preview), channels, hint: hint.trim() || null });
-      if (draft.facebookText !== null) setFacebookText(draft.facebookText);
-      if (draft.zaloTitle !== null) setZaloTitle(draft.zaloTitle);
-      if (draft.zaloText !== null) setZaloText(draft.zaloText);
-      setTemplate(draft.template);
-      setFields((f) => ({ ...draft.cardFields, dateLabel: draft.cardFields.dateLabel ?? f.dateLabel }));
-      touchCard();
-      toast.info("AI đã điền nháp vào các ô. Đọc lại và sửa trước khi lưu.");
+      const r = await writeSocialText({
+        source: sourceInput(preview),
+        channels,
+        hint: hint.trim() || null,
+        mode: "variants",
+        occasion: occasion?.ref ?? null,
+        photoMediaIds: uploaded.map((p) => p.mediaId),
+      });
+      setVariants(r.variants);
+      setAiCards(r.cards);
+      // Chưa có ảnh thẻ: điền sẵn ô ảnh theo phương án ảnh đầu tiên.
+      if (!card && r.cards[0]) {
+        setTemplate(r.cards[0].template);
+        setFields((f) => ({ ...r.cards[0]!.fields, dateLabel: r.cards[0]!.fields.dateLabel ?? f.dateLabel }));
+        setMotif(r.cards[0].motif);
+      }
+      toast.info(`AI đề xuất ${r.variants.length} phương án chữ${r.cards.length ? ` và ${r.cards.length} phương án ảnh` : ""}${r.droppedCards ? ` (bỏ ${r.droppedCards} phương án ảnh không hợp lệ)` : ""}.`);
+    } catch (err) {
+      setFormError(errorText(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onQuickEdit(mode: Exclude<SocialAiMode, "variants">) {
+    if (!facebookText.trim() && !zaloText.trim()) return setFormError("Chưa có chữ để sửa nhanh.");
+    setQuickBusy(mode);
+    setFormError(null);
+    try {
+      const r = await writeSocialText({
+        source: sourceInput(preview),
+        channels,
+        hint: null,
+        mode,
+        currentText: { facebookText: channels.includes("FACEBOOK") ? facebookText : null, zaloTitle: channels.includes("ZALO") ? zaloTitle : null, zaloText: channels.includes("ZALO") ? zaloText : null },
+        occasion: occasion?.ref ?? null,
+      });
+      if (r.variants[0]) pickVariant(r.variants[0]);
+    } catch (err) {
+      setFormError(errorText(err));
+    } finally {
+      setQuickBusy(null);
+    }
+  }
+
+  const cardBody = (spec: SocialCardSpec): SocialCardBody => {
+    const specInfo = SOCIAL_CARD_TEMPLATE_INFO[spec.template];
+    const only = Object.fromEntries(Object.entries(spec.fields).filter(([k, v]) => (specInfo.fields as readonly string[]).includes(k) && v?.trim())) as SocialCardFields;
+    return {
+      template: spec.template,
+      fields: { ...only, headline: spec.fields.headline },
+      photoMediaId: specInfo.photo === "none" ? null : spec.photoMediaId,
+      sourcePostId: preview.source.kind === "POST" ? preview.source.id : null,
+      motif: MOTIF_TEMPLATES.has(spec.template) ? spec.motif : null,
+      tone: occasion?.tone ?? null,
+    };
+  };
+
+  // Phương án ảnh khi AI chưa đề xuất: từ chữ hiện tại, đổi mẫu/hoạ tiết (dịp trang trọng không dùng mẫu "chúc mừng").
+  function derivedSpecs(): SocialCardSpec[] {
+    const photo = photos[0]?.mediaId ?? null;
+    const candidates: SocialCardSpec[] = [
+      { template, motif: MOTIF_TEMPLATES.has(template) ? motif : null, fields, photoMediaId: photo },
+      ...(occasion ? [{ template: "occasion" as const, motif: motif ?? occasion.motif, fields: { ...fields, occasion: occasion.name.slice(0, SOCIAL_CARD_FIELD_LIMITS.occasion) }, photoMediaId: photo }] : []),
+      ...(occasion ? [{ template: "occasion" as const, motif: motif ?? occasion.motif, fields: { ...fields, occasion: occasion.name.slice(0, SOCIAL_CARD_FIELD_LIMITS.occasion) }, photoMediaId: null }] : []),
+      { template: "notice", motif: motif ?? occasion?.motif ?? null, fields, photoMediaId: null },
+      ...(photo ? [{ template: "news" as const, motif: null, fields, photoMediaId: photo }] : []),
+      ...(!solemn ? [{ template: "celebrate" as const, motif: null, fields, photoMediaId: photo }] : []),
+    ];
+    const seen = new Set<string>();
+    return candidates.filter((c) => {
+      const k = `${c.template}|${c.motif}|${c.photoMediaId}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, 3);
+  }
+
+  async function onCardVariants() {
+    if (!fields.headline?.trim() && !aiCards.length) return setErrors((e) => ({ ...e, cardFields: "Nhập tiêu đề trên ảnh trước" }));
+    setBusy("cards");
+    setFormError(null);
+    try {
+      const specs = aiCards.length ? aiCards : derivedSpecs();
+      const r = await previewSocialCards(specs.map(cardBody));
+      setCardPreviews(specs.map((spec, i) => ({ spec, image: r.previews[i]?.image ?? null, error: r.previews[i]?.error ?? null })));
+    } catch (err) {
+      setFormError(errorText(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function pickCard(p: CardPreview) {
+    setTemplate(p.spec.template);
+    setFields(p.spec.fields);
+    setMotif(p.spec.motif);
+    if (p.spec.photoMediaId) {
+      const chosen = choosable.find((x) => x.mediaId === p.spec.photoMediaId);
+      if (chosen) setPhotos((list) => [chosen, ...list.filter((x) => x.mediaId !== chosen.mediaId)].slice(0, SOCIAL_PHOTO_MAX));
+    }
+    setBusy("card");
+    try {
+      const result = await renderSocialCard(cardBody(p.spec));
+      setCard({ mediaId: result.mediaId, url: result.url });
+      setCardStale(false);
+      setCardPreviews(null);
+      toast.success("Đã tạo ảnh thẻ theo phương án đã chọn.");
     } catch (err) {
       setFormError(errorText(err));
     } finally {
@@ -187,13 +361,7 @@ export function SocialComposer({
     setFormError(null);
     setErrors((e) => ({ ...e, cardFields: undefined }));
     try {
-      const only = Object.fromEntries(Object.entries(fields).filter(([k, v]) => (info.fields as readonly string[]).includes(k) && v?.trim())) as SocialCardFields;
-      const result = await renderSocialCard({
-        template,
-        fields: { ...only, headline: fields.headline },
-        photoMediaId: info.photo === "none" ? null : (photos[0]?.mediaId ?? null),
-        sourcePostId: preview.source.kind === "POST" ? preview.source.id : null,
-      });
+      const result = await renderSocialCard(cardBody({ template, motif, fields, photoMediaId: photos[0]?.mediaId ?? null }));
       setCard({ mediaId: result.mediaId, url: result.url });
       setCardStale(false);
     } catch (err) {
@@ -215,6 +383,8 @@ export function SocialComposer({
       cardFields: fields,
       cardMediaId: card?.mediaId ?? null,
       photoMediaIds: photos.map((p) => p.mediaId),
+      cardMotif: MOTIF_TEMPLATES.has(template) ? motif : null,
+      occasion: occasion?.ref ?? null,
     };
   }
 
@@ -368,9 +538,12 @@ export function SocialComposer({
         }
       >
         <div className="space-y-4">
+          <OccasionPicker value={occasion?.key ?? null} onChange={pickOccasion} />
+          {solemn && <Alert tone="info">Dịp trang trọng: không emoji, không dùng chữ “chúc mừng”; ảnh chỉ dùng hoạ tiết trang nhã.</Alert>}
           <Field label="Gợi ý cho AI (tuỳ chọn)" hint={isFree ? "Bài tự do: ghi nội dung chính để AI viết thành bài." : "Vd. nhấn mạnh giờ tập trung, mời phụ huynh."}>
             {(p) => <Input {...p} value={hint} maxLength={500} onChange={(e) => setHint(e.target.value)} />}
           </Field>
+          {variants && <TextVariants variants={variants} onPick={pickVariant} onClose={() => setVariants(null)} />}
           {channels.includes("FACEBOOK") && (
             <Field label="Chữ đăng Facebook" error={errors.facebookText} hint={counter(facebookText, textMax)}>
               {(p) => <Textarea {...p} rows={7} value={facebookText} onChange={(e) => setFacebookText(e.target.value)} />}
@@ -386,6 +559,9 @@ export function SocialComposer({
               </Field>
             </>
           )}
+          {(facebookText.trim() || zaloText.trim() || history.length > 0) && (
+            <QuickEdits solemn={solemn} busy={quickBusy} canUndo={history.length > 0} onEdit={onQuickEdit} onUndo={undo} />
+          )}
         </div>
       </Section>
 
@@ -393,7 +569,7 @@ export function SocialComposer({
         <div className="space-y-5">
           <fieldset>
             <legend className="mb-2 text-sm font-medium">Mẫu ảnh</legend>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {SOCIAL_CARD_TEMPLATES.map((t) => (
                 <label
                   key={t}
@@ -420,9 +596,31 @@ export function SocialComposer({
             </div>
           </fieldset>
 
+          {MOTIF_TEMPLATES.has(template) && (
+            <Field label="Hoạ tiết" hint={template === "notice" ? "Mẫu Thông báo: hoạ tiết nhỏ ở góc (bỏ trống = không hoạ tiết)." : "Mẫu Mừng dịp lễ: hoạ tiết lớn theo dịp."}>
+              {(p) => (
+                <Select
+                  {...p}
+                  value={motif ?? ""}
+                  onChange={(e) => {
+                    setMotif((e.target.value || null) as SocialMotif | null);
+                    touchCard();
+                  }}
+                >
+                  {template === "notice" && <option value="">Không hoạ tiết</option>}
+                  {SOCIAL_MOTIFS.filter((m) => !solemn || SOCIAL_MOTIF_INFO[m].solemn).map((m) => (
+                    <option key={m} value={m}>
+                      {SOCIAL_MOTIF_INFO[m].name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             {info.fields.map((key) => {
-              const max = key === "dateLabel" ? 10 : SOCIAL_CARD_FIELD_LIMITS[key];
+              const max = key === "dateLabel" ? 10 : key === "lunarLabel" ? SOCIAL_LUNAR_LABEL_MAX : SOCIAL_CARD_FIELD_LIMITS[key];
               const value = fields[key] ?? "";
               return (
                 <Field key={key} label={FIELD_LABELS[key]} required={key === "headline"} hint={counter(value, max)}>
@@ -479,8 +677,12 @@ export function SocialComposer({
             <Button onClick={onRenderCard} disabled={busy !== null || !fields.headline?.trim()}>
               <ImagePlus aria-hidden className="size-4" /> {busy === "card" ? "Đang tạo ảnh…" : card ? "Tạo lại ảnh" : "Tạo ảnh"}
             </Button>
+            <Button variant="secondary" onClick={onCardVariants} disabled={busy !== null}>
+              {busy === "cards" ? "Đang vẽ 3 phương án…" : "Tạo 3 phương án"}
+            </Button>
             {cardStale && <span className="text-sm text-warning">Chữ hoặc ảnh đã đổi, bấm “Tạo lại ảnh” để ảnh thẻ khớp.</span>}
           </div>
+          {cardPreviews && <CardVariants previews={cardPreviews} busy={busy !== null} onPick={pickCard} onClose={() => setCardPreviews(null)} />}
         </div>
       </Section>
 
