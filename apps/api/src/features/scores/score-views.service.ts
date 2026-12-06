@@ -60,7 +60,7 @@ const num = (v: { toString(): string } | null) => (v === null ? null : Number(v)
 const pairKey = (a: bigint | string, b: bigint | string) => `${a}:${b}`;
 
 // Một điểm đã lưu cùng thông tin đợt, dùng để tính ĐTB.
-interface ScoreFact {
+export interface ScoreFact {
   assessmentId: bigint;
   code: string;
   type: AssessmentType;
@@ -837,6 +837,12 @@ export class ScoreViewsService {
   // published = lớp lúc nhập của điểm đã được công bố trong đợt đó.
   // Nguồn điểm DÙNG CHUNG cho ĐTB, xếp loại, tổng kết, thống kê, trang điểm học sinh. Bước 36: đợt đã huỷ bị loại ở đây
   // (một chỗ, không rải điều kiện); chỉ sổ điểm xin cả đợt đã huỷ (`includeCancelled`) để hiện gạch ngang.
+  // Bước 53 (phiếu liên lạc): điểm ĐÃ CÔNG BỐ của các học sinh trong một học kỳ (bỏ đợt huỷ, điểm đi theo học sinh).
+  // Người gọi đã kiểm quyền bằng scoreAccess (chủ nhiệm/BGH với cả lớp, học sinh với chính mình).
+  async publishedFacts(studentIds: bigint[], semesterId: bigint): Promise<ScoreFact[]> {
+    return this.studentSubjectFacts({ studentIds, semesterIds: [semesterId], publishedOnly: true });
+  }
+
   private async studentSubjectFacts(filter: {
     studentIds: bigint[];
     semesterIds: bigint[];
