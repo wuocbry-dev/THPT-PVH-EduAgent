@@ -61,6 +61,10 @@ const allowedDevOrigins = [
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  // Rewrite /api/* ở trên mặc định cắt kết nối sau 30 giây không có dữ liệu (proxyTimeout của Next). Các lệnh AI không chạy
+  // luồng (viết chữ mạng xã hội, nháp trắc nghiệm) có thể lâu hơn, nhất là khi SDK thử lại → trình duyệt chỉ thấy lỗi mạng
+  // thay vì câu lỗi tiếng Việt của API. Luồng SSE đã có ": ping" mỗi 15 giây nên không bị ảnh hưởng.
+  experimental: { proxyTimeout: 120_000 },
   allowedDevOrigins,
   logging,
   partialPrefetching: true,
