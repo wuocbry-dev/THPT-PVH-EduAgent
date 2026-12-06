@@ -286,6 +286,8 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
           'get_current_page',
           // Bước 54: mạng xã hội (soạn nháp, xem; hẹn/huỷ chỉ đề xuất, xác nhận 2 bước).
           'draft_social_post', 'list_social_posts', 'schedule_social_post', 'cancel_social_post',
+          // Bước 55: lịch dịp lễ (ngày do code tính, chỉ đọc), hồ sơ trường (chỉ đọc).
+          'list_occasions', 'get_school_profile',
         ].sort(),
       );
     });

@@ -104,8 +104,8 @@ describe('Quy tắc tool của Trợ lý AI (bước 47, e2e)', () => {
     expect(editor).toContain('approve_post');
     expect(editor).not.toContain('create_task');
     const admin = await namesOf('admin');
-    expect(admin).toEqual(['create_routine', 'get_system_status', 'get_timetable', 'search_library', 'get_current_page']);
-    expect(await namesOf('librarian')).toEqual(['create_routine', 'get_timetable', 'search_library', 'get_current_page']);
+    expect(admin).toEqual(['create_routine', 'list_occasions', 'get_system_status', 'get_timetable', 'search_library', 'get_current_page']);
+    expect(await namesOf('librarian')).toEqual(['create_routine', 'list_occasions', 'get_timetable', 'search_library', 'get_current_page']);
   });
 
   it('lọc tool không gọi toolDenied (không tính lạm dụng); tắt agent.sensitive_tools thì bỏ nhóm xác nhận 2 bước', async () => {
