@@ -318,6 +318,12 @@ export const ROUTES: Record<string, Access> = {
   'GET /report-cards/me': 'student', // phiếu của chính em (cha mẹ xem bằng tài khoản của em)
   'GET /report-cards/me/:periodId': 'student',
   'POST /report-cards/me/:periodId/ack': 'student', // xác nhận đã xem (phiên bản hiện hành)
+  // Bước 54: mạng xã hội. Quản trị kết nối Fanpage (setting:manage, nhập lại mật khẩu); BGH/biên tập soạn và đăng (social:publish).
+  'GET /social/accounts': ['system:read|social:publish'],
+  'PUT /social/accounts/facebook': ['setting:manage'], // + nhập lại mật khẩu; quyền kiểm trước khi đọc body
+  'POST /social/accounts/facebook/check': ['setting:manage'],
+  'DELETE /social/accounts/facebook': ['setting:manage'], // + nhập lại mật khẩu
+  'POST /social/cards': ['social:publish'], // vẽ ảnh thẻ theo mẫu của trường
 
   // Bước 35: kết thúc năm học. Trình hướng dẫn cần cả score:read:all (dùng kết quả cuối năm) nên ADMIN chỉ xem trạng thái.
   'GET /rollover/status': ['academic:manage'],

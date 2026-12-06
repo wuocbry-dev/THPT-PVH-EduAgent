@@ -343,6 +343,26 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
       }
     });
 
+    // Bước 54: chỉ driver kênh (features/social/channels/) gọi Graph API; mạng xã hội không đụng điểm/tổng kết; agent không
+    // import driver kênh (agent chỉ đi qua service của social, nơi kiểm quyền và hàng đợi quyết định đăng).
+    it('mạng xã hội: graph.facebook.com chỉ trong features/social/channels; không import điểm; agent không import driver kênh', () => {
+      const root = fileURLToPath(new URL('../src', import.meta.url));
+      const all = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts') && !f.startsWith('generated'));
+      const norm = (f: string) => f.replaceAll('\\', '/');
+      for (const f of all) {
+        const code = readFileSync(join(root, f), 'utf8');
+        if (code.includes('graph.facebook.com')) expect(norm(f), f).toMatch(/^features\/social\/channels\//);
+      }
+      const social = all.filter((f) => norm(f).startsWith('features/social/'));
+      expect(social.length).toBeGreaterThan(5);
+      for (const f of social) {
+        expect(readFileSync(join(root, f), 'utf8'), f).not.toMatch(/features\/scores|\.\.\/scores\/|term-results\/|report-cards\/|ScoresService|TermResultsService/);
+      }
+      for (const f of all.filter((x) => /^features\/(agent|agent-actions|agent-plans)\//.test(norm(x)) || x.endsWith('.agent-tools.ts'))) {
+        expect(readFileSync(join(root, f), 'utf8'), f).not.toMatch(/social\/channels\//);
+      }
+    });
+
     // Bước 44: chỉ trợ lý tìm tài liệu (features/library-scout) ra Internet; mọi AI khác vẫn chỉ dùng tool của dự án.
     it('chỉ trợ lý tìm tài liệu có tool web và hàm tải ngoài; agent.service.ts vẫn tắt tool có sẵn', () => {
       const root = fileURLToPath(new URL('../src', import.meta.url));
