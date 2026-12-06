@@ -5,7 +5,8 @@
 // Bước 41: quiz_draft (giáo viên nhờ tạo nháp câu hỏi), study (học sinh hỏi bài), public (khách hỏi trên website).
 // Bước 44: library_scout (trợ lý tìm tài liệu cho Thư viện số, chạy nền, không chat).
 // Bước 54: social_draft (nút "Viết giúp bằng AI" ở trang soạn bài mạng xã hội; nhóm nhân sự, tính vào hạn mức của người bấm).
-export const AGENT_RUN_SOURCES = ['chat', 'brief', 'ops', 'routine', 'followup', 'quiz_draft', 'study', 'public', 'library_scout', 'social_draft'] as const;
+// Bước 55: social_occasion (nháp bài mạng xã hội soạn sẵn trước dịp 7 ngày và 1 ngày; chạy nền, trần chi phí chạy tự động).
+export const AGENT_RUN_SOURCES = ['chat', 'brief', 'ops', 'routine', 'followup', 'quiz_draft', 'study', 'public', 'library_scout', 'social_draft', 'social_occasion'] as const;
 export type AgentRunSource = (typeof AGENT_RUN_SOURCES)[number];
 export const AGENT_RUN_SOURCE_NAMES: Record<AgentRunSource, string> = {
   chat: 'Trò chuyện',
@@ -18,9 +19,10 @@ export const AGENT_RUN_SOURCE_NAMES: Record<AgentRunSource, string> = {
   public: 'Hỏi đáp trên website',
   library_scout: 'Trợ lý tìm tài liệu',
   social_draft: 'Viết bài mạng xã hội',
+  social_occasion: 'Nháp bài theo dịp',
 };
 // Lượt chạy tự động (không do người dùng gõ): tính vào trần chi phí riêng `agent.proactive_daily_cost_usd`.
-export const PROACTIVE_RUN_SOURCES: readonly AgentRunSource[] = ['brief', 'ops', 'routine', 'followup'];
+export const PROACTIVE_RUN_SOURCES: readonly AgentRunSource[] = ['brief', 'ops', 'routine', 'followup', 'social_occasion'];
 
 // Bước 41: nhóm người dùng của Trợ lý AI. Học sinh và khách có công tắc, hạn mức và trần chi phí riêng, tách khỏi nhân sự.
 // Bước 44: library = trợ lý tìm tài liệu (tác nhân hệ thống, không vai trò), trần chi phí riêng.

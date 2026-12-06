@@ -9,6 +9,7 @@ import { MemorySocialChannel } from './channels/memory.channel.js';
 import { SOCIAL_CHANNEL } from './channels/social-channel.js';
 import { SocialAccountsService } from './social-accounts.service.js';
 import { SocialCardsService } from './social-cards.service.js';
+import { SocialOccasionsService } from './social-occasions.service.js';
 import { SocialPostsService } from './social-posts.service.js';
 import { SocialAgentTools, SocialConfirmAgentTools } from './social.agent-tools.js';
 import { SocialController } from './social.controller.js';
@@ -27,10 +28,11 @@ import { SocialController } from './social.controller.js';
     },
     SocialAccountsService,
     SocialCardsService,
+    SocialOccasionsService,
     SocialPostsService,
     SocialAgentTools,
     SocialConfirmAgentTools,
   ],
-  exports: [SocialAccountsService, SocialCardsService, SocialPostsService, SocialAgentTools, SocialConfirmAgentTools, SOCIAL_CHANNEL],
+  exports: [SocialAccountsService, SocialCardsService, SocialOccasionsService, SocialPostsService, SocialAgentTools, SocialConfirmAgentTools, SOCIAL_CHANNEL],
 })
 export class SocialModule {}

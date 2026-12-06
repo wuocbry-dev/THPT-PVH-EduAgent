@@ -1,14 +1,9 @@
 import {
-  SOCIAL_CARD_FIELD_LIMITS,
-  SOCIAL_CARD_TEMPLATES,
   SOCIAL_HASHTAG_MAX,
   SOCIAL_MAX_AHEAD_DAYS,
   SOCIAL_MIN_LEAD_MINUTES,
   SOCIAL_TEXT_MAX,
   SOCIAL_ZALO_TITLE_MAX,
-  type SocialAiDraftDto,
-  type SocialCardFields,
-  type SocialCardTemplate,
   type SocialStatus,
 } from '@pvh/shared';
 
@@ -130,35 +125,4 @@ export function isZaloUrl(url: string): boolean {
   } catch {
     return false;
   }
-}
-
-// Kết quả JSON của "Viết giúp bằng AI" → dữ liệu điền ô (sai cấu trúc → lỗi tiếng Việt). Không tin chữ AI: cắt độ dài, chỉ
-// nhận mẫu trong danh sách đóng, ô chữ đúng giới hạn.
-export function parseSocialDraft(reply: string, fallbackTemplate: SocialCardTemplate): SocialAiDraftDto {
-  const start = reply.indexOf('{');
-  const end = reply.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('Trợ lý AI không trả về bản nháp đúng định dạng, hãy thử lại');
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(reply.slice(start, end + 1)) as Record<string, unknown>;
-  } catch {
-    throw new Error('Trợ lý AI không trả về bản nháp đúng định dạng, hãy thử lại');
-  }
-  const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? Array.from(v.trim()).slice(0, max).join('') : null);
-  const template = (SOCIAL_CARD_TEMPLATES as readonly string[]).includes(String(raw.template)) ? (raw.template as SocialCardTemplate) : fallbackTemplate;
-  const card = (raw.card && typeof raw.card === 'object' ? raw.card : {}) as Record<string, unknown>;
-  const fields: SocialCardFields = { headline: str(card.headline, SOCIAL_CARD_FIELD_LIMITS.headline) ?? '' };
-  for (const key of ['badge', 'subline', 'bigNumber', 'bigLabel', 'source'] as const) {
-    const v = str(card[key], SOCIAL_CARD_FIELD_LIMITS[key]);
-    if (v) fields[key] = v;
-  }
-  const draft: SocialAiDraftDto = {
-    facebookText: str(raw.facebookText, SOCIAL_TEXT_MAX),
-    zaloTitle: str(raw.zaloTitle, SOCIAL_ZALO_TITLE_MAX),
-    zaloText: str(raw.zaloText, SOCIAL_TEXT_MAX),
-    template,
-    cardFields: fields,
-  };
-  if (!draft.facebookText && !draft.zaloText) throw new Error('Trợ lý AI chưa viết được nội dung, hãy thử lại');
-  return draft;
 }

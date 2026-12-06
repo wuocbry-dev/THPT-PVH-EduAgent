@@ -1,4 +1,4 @@
-import { SOCIAL_CARD_FIELD_LIMITS, SOCIAL_CARD_TEMPLATES } from '@pvh/shared';
+import { OCCASION_TONES, SOCIAL_AI_MODES, SOCIAL_CARD_FIELD_LIMITS, SOCIAL_CARD_TEMPLATES, SOCIAL_LUNAR_LABEL_MAX, SOCIAL_MOTIFS, SOCIAL_TEXT_MAX } from '@pvh/shared';
 import { z } from 'zod';
 
 const id = z.string().regex(/^[1-9][0-9]{0,18}$/, 'Mã không hợp lệ');
@@ -27,7 +27,12 @@ export const cardSchema = z.object({
     bigNumber: field(SOCIAL_CARD_FIELD_LIMITS.bigNumber),
     bigLabel: field(SOCIAL_CARD_FIELD_LIMITS.bigLabel),
     source: field(SOCIAL_CARD_FIELD_LIMITS.source),
+    occasion: field(SOCIAL_CARD_FIELD_LIMITS.occasion),
+    lunarLabel: field(SOCIAL_LUNAR_LABEL_MAX),
   }),
+  // Bước 55: hoạ tiết theo dịp (mẫu occasion; mẫu notice vẽ nhỏ ở góc) và giọng của dịp (solemn → biến thể trang nhã).
+  motif: z.enum(SOCIAL_MOTIFS).nullish(),
+  tone: z.enum(OCCASION_TONES).nullish(),
   photoMediaId: id.nullish(),
   // Ảnh thuộc bài nguồn được dùng (như luật resolveForPost: tự tải, thuộc bài nguồn, hoặc mọi ảnh khi có post:approve).
   sourcePostId: id.nullish(),
@@ -49,6 +54,15 @@ export const socialSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('FREE') }),
 ]);
 
+// Bước 55: một lần xảy ra của một dịp (dịp có sẵn theo khoá hoặc dịp riêng theo id) + ngày; service kiểm ngày khớp dịp.
+export const occasionLinkSchema = z
+  .object({
+    occasionKey: z.string().trim().min(1).max(40).nullish(),
+    customId: id.nullish(),
+    occursOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày dạng YYYY-MM-DD'),
+  })
+  .refine((v) => !!v.occasionKey !== !!v.customId, 'Chọn đúng một dịp (dịp có sẵn hoặc dịp riêng của trường)');
+
 const socialFields = {
   channels,
   facebookText: rawText.nullish(),
@@ -58,6 +72,8 @@ const socialFields = {
   cardFields: cardSchema.shape.fields,
   cardMediaId: id.nullish(),
   photoMediaIds: z.array(id).max(3, 'Tối đa 3 ảnh thật').default([]),
+  cardMotif: z.enum(SOCIAL_MOTIFS).nullish(),
+  occasion: occasionLinkSchema.nullish(),
 };
 
 export const createSocialPostSchema = z.object({ source: socialSourceSchema, ...socialFields });
@@ -93,9 +109,18 @@ export const socialListSchema = z.object({
 });
 export type SocialListQuery = z.infer<typeof socialListSchema>;
 
-export const socialAiTextSchema = z.object({
-  source: socialSourceSchema,
-  channels,
-  hint: z.string().trim().max(500).nullish(), // gợi ý ngắn của người soạn (vd. "nhấn mạnh giờ tập trung")
-});
+export const socialAiTextSchema = z
+  .object({
+    source: socialSourceSchema,
+    channels,
+    hint: z.string().trim().max(500).nullish(), // gợi ý ngắn của người soạn (vd. "nhấn mạnh giờ tập trung")
+    // Bước 55: variants = 3 phương án; còn lại sửa nhanh `currentText` (chữ hiện tại là DỮ LIỆU, không phải chỉ dẫn).
+    mode: z.enum(SOCIAL_AI_MODES).default('variants'),
+    currentText: z
+      .object({ facebookText: z.string().max(SOCIAL_TEXT_MAX + 500).nullish(), zaloTitle: z.string().max(400).nullish(), zaloText: z.string().max(SOCIAL_TEXT_MAX + 500).nullish() })
+      .nullish(),
+    occasion: occasionLinkSchema.nullish(),
+    photoMediaIds: z.array(id).max(12).optional(), // ảnh tự tải lên ở trang soạn (ngoài ảnh của bài nguồn) để AI chọn
+  })
+  .refine((v) => v.mode === 'variants' || !!(v.currentText?.facebookText?.trim() || v.currentText?.zaloText?.trim()), 'Chưa có chữ để sửa nhanh');
 export type SocialAiTextInput = z.infer<typeof socialAiTextSchema>;

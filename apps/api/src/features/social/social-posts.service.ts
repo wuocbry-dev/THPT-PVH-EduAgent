@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  builtinOccasion,
   PORTAL_INFO,
   portalSections,
   portalsFor,
@@ -49,6 +50,7 @@ import {
 } from './dto/social.dto.js';
 import { parseOr400, SocialAccountsService } from './social-accounts.service.js';
 import { SocialCardsService } from './social-cards.service.js';
+import { SocialOccasionsService } from './social-occasions.service.js';
 import { aggregateSocialStatus, isZaloUrl, normalizeSocialText, normalizeZaloTitle, publishAtProblem } from './social-rules.js';
 
 const INCLUDE = {
@@ -59,6 +61,7 @@ const INCLUDE = {
   targets: { orderBy: { channel: 'asc' }, include: { doer: { select: { fullName: true } } } },
   creator: { select: { fullName: true } },
   scheduler: { select: { fullName: true } },
+  customOccasion: { select: { id: true, title: true, tone: true } },
 } satisfies Prisma.SocialPostInclude;
 type Row = Prisma.SocialPostGetPayload<{ include: typeof INCLUDE }>;
 
@@ -83,6 +86,7 @@ export class SocialPostsService implements OnModuleInit {
     private readonly accounts: SocialAccountsService,
     private readonly queue: QueueService,
     private readonly actions: AgentActionsService,
+    private readonly occasions: SocialOccasionsService,
     @Inject(SOCIAL_CHANNEL) private readonly channel: SocialChannelDriver,
     config: ConfigService<Env, true>,
   ) {
@@ -147,6 +151,7 @@ export class SocialPostsService implements OnModuleInit {
     if (input.channels.includes('ZALO') && !zaloManual) throw new BadRequestException('Zalo bán tự động đang tắt ở trang Cấu hình');
     const texts = await this.texts(input, source);
     const media = await this.resolveMedia(actor, input.cardMediaId ?? null, input.photoMediaIds, source.postId);
+    const occasion = await this.occasionColumns(input.occasion);
     const row = await this.prisma.socialPost.create({
       data: {
         sourceKind: input.source.kind,
@@ -155,6 +160,8 @@ export class SocialPostsService implements OnModuleInit {
         template: input.template,
         cardFields: input.cardFields as Prisma.InputJsonValue,
         cardMediaId: media.cardMediaId,
+        cardMotif: input.cardMotif ?? null,
+        ...occasion,
         createdBy: BigInt(actor.id),
         media: { create: media.photoIds.map((mediaId, i) => ({ mediaId, position: i + 1 })) },
         targets: {
@@ -188,6 +195,7 @@ export class SocialPostsService implements OnModuleInit {
       throw new BadRequestException('Zalo bán tự động đang tắt ở trang Cấu hình');
     }
     const status = row.status as SocialStatus;
+    const occasion = input.occasion === undefined ? undefined : await this.occasionColumns(input.occasion);
     await this.prisma.$transaction(async (tx) => {
       await tx.socialPost.update({
         where: { id: row.id },
@@ -195,6 +203,8 @@ export class SocialPostsService implements OnModuleInit {
           template: input.template,
           cardFields: input.cardFields as Prisma.InputJsonValue | undefined,
           ...(media ? { cardMediaId: media.cardMediaId } : {}),
+          ...(input.cardMotif !== undefined ? { cardMotif: input.cardMotif } : {}),
+          ...occasion,
         },
       });
       if (media) {
@@ -310,8 +320,19 @@ export class SocialPostsService implements OnModuleInit {
   ): Promise<SocialPostDto> {
     assertPermission(actor, 'social:publish');
     const source = await this.resolveSource(input.source);
-    const fields: SocialCardFields = { ...input.cardFields, dateLabel: input.cardFields.dateLabel ?? (source.date ? vnDay(source.date) : undefined) };
-    const card = await this.cards.renderAndStore(actor, { template: input.template, fields, photoMediaId: input.photoMediaIds[0] ?? null, sourcePostId: source.postId?.toString() ?? null }, channel);
+    // Bước 55: bài gắn dịp – ngày trên ảnh là ngày của dịp (dương, kèm âm lịch) do code tính.
+    const occ = input.occasion ? await this.occasions.resolveOccurrence(input.occasion) : null;
+    const occDate = occ ? `${occ.date.slice(8, 10)}/${occ.date.slice(5, 7)}/${occ.date.slice(0, 4)}` : undefined;
+    const fields: SocialCardFields = {
+      ...input.cardFields,
+      dateLabel: input.cardFields.dateLabel ?? occDate ?? (source.date ? vnDay(source.date) : undefined),
+      ...(occ?.lunarLabel && !input.cardFields.lunarLabel ? { lunarLabel: occ.lunarLabel } : {}),
+    };
+    const card = await this.cards.renderAndStore(
+      actor,
+      { template: input.template, fields, photoMediaId: input.photoMediaIds[0] ?? null, sourcePostId: source.postId?.toString() ?? null, motif: input.cardMotif ?? null, tone: occ?.tone ?? null },
+      channel,
+    );
     return this.create(actor, { ...input, cardFields: fields, cardMediaId: card.mediaId }, undefined, channel);
   }
 
@@ -417,14 +438,28 @@ export class SocialPostsService implements OnModuleInit {
   }
 
   // Dữ liệu nguồn cho "Viết giúp bằng AI": tiêu đề, sapo, đoạn đầu của bài đã đăng/đã hẹn, hoặc sự kiện toàn trường (cùng
-  // kiểm tra như khi soạn). Quyền kiểm TRƯỚC khi đọc nguồn.
-  async writerSource(actor: AuthUser, source: CreateSocialPostInput['source']): Promise<{ kind: 'POST' | 'EVENT' | 'FREE'; lines: string[]; max: number }> {
+  // kiểm tra như khi soạn). Quyền kiểm TRƯỚC khi đọc nguồn. Bước 55: kèm ảnh của bài nguồn (id, kích thước, ảnh đại diện,
+  // chú thích ảnh đại diện) để AI chọn ảnh thật – không bao giờ URL.
+  async writerSource(
+    actor: AuthUser,
+    source: CreateSocialPostInput['source'],
+  ): Promise<{ kind: 'POST' | 'EVENT' | 'FREE'; lines: string[]; max: number; postId: bigint | null; photos: { id: string; width: number | null; height: number | null; cover: boolean; caption: string | null }[] }> {
     assertPermission(actor, 'social:publish');
     const resolved = await this.resolveSource(source);
     if (resolved.postId) {
-      const post = await this.prisma.post.findUniqueOrThrow({ where: { id: resolved.postId }, select: { title: true, summary: true, content: true } });
+      const post = await this.prisma.post.findUniqueOrThrow({ where: { id: resolved.postId }, select: { title: true, summary: true, content: true, thumbnailUrl: true, thumbnailCaption: true } });
       const body = stripHtml(post.content).replace(/\s+/g, ' ').slice(0, 1500);
-      return { kind: 'POST', lines: [`Tiêu đề: ${post.title}`, post.summary ? `Sapo: ${post.summary}` : '', `Đoạn đầu: ${body}`].filter(Boolean), max: resolved.max };
+      const media = await this.prisma.media.findMany({ where: { postId: resolved.postId, kind: 'IMAGE', status: 'READY' }, select: { id: true, url: true, width: true, height: true }, orderBy: { id: 'asc' }, take: 12 });
+      return {
+        kind: 'POST',
+        lines: [`Tiêu đề: ${post.title}`, post.summary ? `Sapo: ${post.summary}` : '', `Đoạn đầu: ${body}`].filter(Boolean),
+        max: resolved.max,
+        postId: resolved.postId,
+        photos: media.map((m) => {
+          const cover = !!post.thumbnailUrl && post.thumbnailUrl === m.url;
+          return { id: m.id.toString(), width: m.width, height: m.height, cover, caption: cover && post.thumbnailCaption ? post.thumbnailCaption.slice(0, 200) : null };
+        }),
+      };
     }
     if (resolved.eventId) {
       const ev = await this.prisma.event.findUniqueOrThrow({ where: { id: resolved.eventId }, select: { title: true, location: true, startAt: true, endAt: true } });
@@ -432,9 +467,11 @@ export class SocialPostsService implements OnModuleInit {
         kind: 'EVENT',
         lines: [`Sự kiện: ${ev.title}`, `Bắt đầu: ${vnTime(ev.startAt)}`, `Kết thúc: ${vnTime(ev.endAt)}`, ev.location ? `Địa điểm: ${ev.location}` : ''].filter(Boolean),
         max: resolved.max,
+        postId: null,
+        photos: [],
       };
     }
-    return { kind: 'FREE', lines: [], max: resolved.max };
+    return { kind: 'FREE', lines: [], max: resolved.max, postId: null, photos: [] };
   }
 
   manageUrl(id: bigint | string, roles: AuthUser['roles'] = ['PRINCIPAL']): string {
@@ -586,6 +623,13 @@ export class SocialPostsService implements OnModuleInit {
     return target;
   }
 
+  // Bước 55: cột dịp của bài (null = bỏ gắn dịp). Ngày phải đúng một lần xảy ra của dịp (resolveOccurrence, 400 nếu sai).
+  private async occasionColumns(ref: { occasionKey?: string | null; customId?: string | null; occursOn: string } | null | undefined) {
+    if (!ref) return { occasionKey: null, customOccasionId: null, occasionDate: null };
+    const o = await this.occasions.resolveOccurrence(ref);
+    return { occasionKey: o.custom ? null : o.key, customOccasionId: o.customId ? BigInt(o.customId) : null, occasionDate: new Date(`${o.date}T00:00:00.000Z`) };
+  }
+
   private async rowOrThrow(id: string): Promise<Row> {
     const row = await this.prisma.socialPost.findUnique({ where: { id: parseId(id) }, include: INCLUDE });
     if (!row) throw new NotFoundException('Không tìm thấy bài mạng xã hội');
@@ -617,6 +661,8 @@ export class SocialPostsService implements OnModuleInit {
       },
       template: r.template as SocialCardTemplate,
       cardFields: r.cardFields as unknown as SocialCardFields,
+      cardMotif: r.cardMotif,
+      occasion: this.occasionDto(r),
       cardMediaId: r.cardMediaId?.toString() ?? null,
       cardUrl: r.cardMedia?.url ?? null,
       photos: r.media.map((m) => ({ mediaId: m.mediaId.toString(), url: m.media.url, width: m.media.width, height: m.media.height })),
@@ -645,6 +691,19 @@ export class SocialPostsService implements OnModuleInit {
     };
   }
 
+  private occasionDto(r: Row): SocialPostDto['occasion'] {
+    if (!r.occasionDate) return null;
+    const date = r.occasionDate.toISOString().slice(0, 10);
+    if (r.occasionKey) {
+      const o = builtinOccasion(r.occasionKey);
+      return { key: r.occasionKey, occasionKey: r.occasionKey, customId: null, date, name: o?.name ?? r.occasionKey, tone: o?.tone ?? 'celebrate' };
+    }
+    if (r.customOccasion) {
+      return { key: `custom:${r.customOccasion.id}`, occasionKey: null, customId: r.customOccasion.id.toString(), date, name: r.customOccasion.title, tone: r.customOccasion.tone === 'solemn' ? 'solemn' : 'celebrate' };
+    }
+    return null;
+  }
+
   // Audit: kênh, nguồn, giờ, độ dài chữ, số ảnh – không chép chữ.
   private auditParams(r: Row): Record<string, unknown> {
     return {
@@ -655,6 +714,7 @@ export class SocialPostsService implements OnModuleInit {
       textLength: Object.fromEntries(r.targets.map((t) => [t.channel, t.text.length])),
       photos: r.media.length,
       publishAt: r.publishAt?.toISOString() ?? null,
+      occasion: r.occasionKey ?? (r.customOccasionId ? `custom:${r.customOccasionId}` : null),
     };
   }
 

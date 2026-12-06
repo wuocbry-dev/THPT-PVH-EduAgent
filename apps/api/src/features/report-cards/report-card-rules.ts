@@ -187,15 +187,5 @@ export function cardHash(data: ReportCardDataDto): string {
   return createHash('sha256').update(JSON.stringify(stable(content))).digest('hex');
 }
 
-// Nhận xét của GVCN, ý kiến của cha mẹ: chữ thường, bỏ thẻ HTML và ký tự điều khiển, gộp khoảng trắng; rỗng → null.
-export function cleanPlainText(text: string | null | undefined, max: number): string | null {
-  if (!text) return null;
-  const cleaned = text
-    .normalize('NFC')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max);
-  return cleaned || null;
-}
+// Nhận xét của GVCN, ý kiến của cha mẹ: chữ thường (hàm chung ở common/utils/plain-text.ts).
+export { cleanPlainText } from '../../common/utils/plain-text.js';

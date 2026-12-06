@@ -4,6 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { SocialAccountsService } from './social-accounts.service.js';
 import { SocialCardsService } from './social-cards.service.js';
+import { SocialOccasionsService } from './social-occasions.service.js';
 import { SocialPostsService } from './social-posts.service.js';
 
 // Mạng xã hội (bước 54). Quyền kiểm trong service TRƯỚC khi đọc body/query (body nhận thô, service tự kiểm bằng zod sau quyền).
@@ -13,6 +14,7 @@ export class SocialController {
     private readonly accounts: SocialAccountsService,
     private readonly cards: SocialCardsService,
     private readonly posts: SocialPostsService,
+    private readonly occasions: SocialOccasionsService,
   ) {}
 
   // ── Tài khoản (Quản trị kết nối) ──
@@ -44,6 +46,57 @@ export class SocialController {
   @Post('cards')
   createCard(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
     return this.cards.create(user, body, req.ip);
+  }
+
+  // Bước 55: xem trước tối đa 3 phương án ảnh (không lưu kho).
+  @Post('cards/variants')
+  @HttpCode(200)
+  previewCards(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    return this.cards.preview(user, body);
+  }
+
+  // ── Lịch nội dung, dịp lễ, hồ sơ trường (bước 55) ──
+
+  @Get('occasions')
+  calendar(@CurrentUser() user: AuthUser, @Query() query: unknown) {
+    return this.occasions.calendar(user, query);
+  }
+
+  @Post('occasions/custom')
+  createOccasion(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
+    return this.occasions.createCustom(user, body, req.ip);
+  }
+
+  @Patch('occasions/custom/:id')
+  updateOccasion(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
+    return this.occasions.updateCustom(user, id, body, req.ip);
+  }
+
+  @Delete('occasions/custom/:id')
+  @HttpCode(204)
+  async deleteOccasion(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    await this.occasions.deleteCustom(user, id, req.ip);
+  }
+
+  @Put('occasions/builtin/:key')
+  toggleOccasion(@CurrentUser() user: AuthUser, @Param('key') key: string, @Body() body: unknown, @Req() req: Request) {
+    return this.occasions.setBuiltin(user, key, body, req.ip);
+  }
+
+  @Post('occasions/dismiss')
+  @HttpCode(200)
+  dismissOccasion(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
+    return this.occasions.dismiss(user, body, req.ip);
+  }
+
+  @Get('school-profile')
+  profile(@CurrentUser() user: AuthUser) {
+    return this.occasions.profile(user);
+  }
+
+  @Put('school-profile')
+  updateProfile(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
+    return this.occasions.updateProfile(user, body, req.ip);
   }
 
   // ── Bài mạng xã hội ──
