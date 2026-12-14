@@ -15,7 +15,7 @@ const securityHeaders = [
     : []),
 ];
 
-// Log khi chạy `next dev` (chỉ ảnh hưởng dev, theo docs/01-app/03-api-reference/05-config/01-next-config-js/logging.md):
+// Log khi chạy `next dev` (chỉ ảnh hưởng dev, theo docs/app/api-reference/config/next-config-js/logging.md):
 // Next chỉ cho bỏ qua request theo đường dẫn hoặc tắt hẳn (không lọc theo mã/độ chậm). Bỏ tài nguyên tĩnh và đường nội bộ;
 // WEB_LOG_REQUESTS=false tắt hẳn dòng request của trang. Lỗi biên dịch/render phía máy chủ luôn hiện.
 // Log console của trình duyệt mặc định KHÔNG chuyển về terminal (tiện ích trình duyệt chèn thuộc tính làm mỗi lần tải trang
@@ -43,7 +43,7 @@ const logging: NextConfig["logging"] = {
 // Chạy qua một cổng duy nhất (dev tunnel, máy khác trong mạng): NEXT_PUBLIC_API_URL là đường dẫn tương đối (vd. "/api")
 // thì Next chuyển tiếp mọi request "/api/*" của trình duyệt sang API trong máy (API_INTERNAL_URL). Web và API cùng một
 // nguồn nên cookie đăng nhập là cookie của chính trang. Rewrite kiểu afterFiles: route của chính web (/api/revalidate)
-// vẫn được ưu tiên (docs/01-app/03-api-reference/05-config/01-next-config-js/rewrites.md).
+// vẫn được ưu tiên (docs/app/api-reference/config/next-config-js/rewrites.md).
 const publicApi = process.env.NEXT_PUBLIC_API_URL ?? "";
 const internalApi = (process.env.API_INTERNAL_URL ?? "http://localhost:4000/api").replace(/\/+$/, "");
 const apiPrefix = publicApi.startsWith("/") ? publicApi.replace(/\/+$/, "") : null;
