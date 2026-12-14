@@ -16,7 +16,14 @@ minimumReleaseAgeExclude:
   - "@nestjs/common@12.3.2"
   - "@nestjs/core@12.3.2"
   - "@nestjs/platform-express@12.3.2"
+  - "@hono/node-server@2.1.12"
 
 overrides:
   body-parser@>=2.0.0 <2.4.0: ^2.4.0
   fast-uri@>=3.0.0 <3.1.9: ^3.1.9
+  # Bước 58 (pnpm audit): bản vá trong khoảng gói cha cho phép (claude-agent-sdk → @modelcontextprotocol/sdk, prisma).
+  cross-spawn@<7.1.1: ^7.1.2
+  hono@<4.13.16: ^4.13.19
+  "@hono/node-server@>=2.0.0 <2.1.6": ^2.1.12
+  # Bước 58: exceljs 4.4.0 khai ^0.10.11; unzipper chỉ dùng ở WorkbookReader (dự án đọc bằng xlsx.load → JSZip).
+  unzipper@<0.12.5: ^0.12.5
