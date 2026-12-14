@@ -20,6 +20,26 @@ export const SCHOOL_FACTS: { label: string; value: string }[] = [
   { label: "Điểm chuẩn lớp 10 (2026)", value: "16 điểm" },
 ];
 
+// Lối vào tính năng của học sinh (trang chủ, menu Thư viện số, trang khối): đăng nhập rồi về đúng trang trong cổng.
+export const STUDENT_LOGIN = {
+  portal: "/dang-nhap?next=%2Fhoc-sinh",
+  quiz: "/dang-nhap?next=%2Fhoc-sinh%2Ftrac-nghiem",
+  study: "/dang-nhap?next=%2Fhoc-sinh%2Fhoi-bai",
+} as const;
+export const STUDENT_LOGIN_NOTE = "Dành cho học sinh – đăng nhập để dùng";
+
+// Các phần của trang Giới thiệu có id để menu công khai nhảy tới (/gioi-thieu#id), bước 57.
+export const ABOUT_SECTIONS = {
+  general: { id: "thong-tin-chung", label: "Thông tin chung" },
+  history: { id: "lich-su", label: "Lịch sử thành lập" },
+  name: { id: "y-nghia-ten-truong", label: "Ý nghĩa tên trường" },
+  board: { id: "ban-giam-hieu", label: "Ban giám hiệu" },
+  facilities: { id: "co-so-vat-chat", label: "Cơ sở vật chất" },
+} as const;
+
+// Phần hồ sơ ở trang Tuyển sinh (/tuyen-sinh#ho-so).
+export const ADMISSION_PROFILE_ID = "ho-so";
+
 export const NAME_MEANING = {
   title: "Ý nghĩa tên trường",
   paragraphs: [

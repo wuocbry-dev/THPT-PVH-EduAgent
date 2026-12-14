@@ -10,17 +10,20 @@ export interface LibraryQuery {
   category?: string;
   kind?: string;
   sort?: "new" | "popular";
+  // Khối của nội dung (10–12, bước 57): trên trang là ?khoi=, gửi API là gradeLevel (cùng điều kiện với số ở menu Khối lớp).
+  gradeLevel?: number;
   page?: number;
 }
 
 export const PAGE_SIZE = 24;
 
-const toQuery = ({ q, category, kind, sort, page = 1 }: LibraryQuery) => {
+const toQuery = ({ q, category, kind, sort, gradeLevel, page = 1 }: LibraryQuery) => {
   const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
   if (q) params.set("q", q);
   if (category) params.set("category", category);
   if (kind) params.set("kind", kind);
   if (sort) params.set("sort", sort);
+  if (gradeLevel) params.set("gradeLevel", String(gradeLevel));
   return params.toString();
 };
 

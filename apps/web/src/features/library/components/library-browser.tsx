@@ -1,4 +1,4 @@
-import { LIBRARY_KIND_NAMES, LIBRARY_KINDS, type LibraryKind } from "@pvh/shared";
+import { LIBRARY_KIND_NAMES, LIBRARY_KINDS, parseGradeLevel, PUBLIC_GRADE_LEVELS, type LibraryKind } from "@pvh/shared";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
 import { Alert, Button, buttonStyles, chipStyles, EmptyState, Input, Section } from "@/shared/ui";
@@ -8,9 +8,12 @@ import { CardGrid } from "./library-card";
 const BASE = "/thu-vien";
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
+// Tham số trên địa chỉ trang: khối là ?khoi= (gradeLevel chỉ là tên gửi API).
 function href(params: LibraryQuery) {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) if (value && !(key === "page" && value === 1)) search.set(key, String(value));
+  for (const [key, value] of Object.entries(params)) {
+    if (value && !(key === "page" && value === 1)) search.set(key === "gradeLevel" ? "khoi" : key, String(value));
+  }
   const query = search.toString();
   return query ? `${BASE}?${query}` : BASE;
 }
@@ -28,9 +31,11 @@ export async function LibraryBrowser({ searchParams }: { searchParams: Promise<R
   const kindParam = first(raw.kind);
   const kind = (LIBRARY_KINDS as readonly string[]).includes(kindParam ?? "") ? (kindParam as LibraryKind) : undefined;
   const sort = first(raw.sort) === "popular" ? "popular" : undefined;
+  // ?khoi=10|11|12 (bước 57); giá trị khác thì bỏ qua.
+  const gradeLevel = parseGradeLevel(raw.khoi) ?? undefined;
   const page = Math.max(1, Math.min(500, Number.parseInt(first(raw.page) ?? "1", 10) || 1));
-  const filtered = !!(q || category || kind || sort || page > 1);
-  const query: LibraryQuery = { q, category, kind, sort, page };
+  const filtered = !!(q || category || kind || sort || gradeLevel || page > 1);
+  const query: LibraryQuery = { q, category, kind, sort, gradeLevel, page };
 
   const [home, list] = await Promise.all([getLibraryHome(), getLibraryList(query)]);
   const totalPages = list ? Math.max(1, Math.ceil(list.total / PAGE_SIZE)) : 1;
@@ -40,6 +45,7 @@ export async function LibraryBrowser({ searchParams }: { searchParams: Promise<R
       <form action={BASE} method="get" role="search" className="flex gap-2">
         {category && <input type="hidden" name="category" value={category} />}
         {kind && <input type="hidden" name="kind" value={kind} />}
+        {gradeLevel && <input type="hidden" name="khoi" value={gradeLevel} />}
         <Input
           type="search"
           name="q"
@@ -57,7 +63,7 @@ export async function LibraryBrowser({ searchParams }: { searchParams: Promise<R
 
       <nav aria-label="Danh mục thư viện" className="space-y-3">
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin] sm:flex-wrap sm:overflow-visible">
-          <Link href={href({ q, kind })} aria-current={!category ? "page" : undefined} className={chip(!category)}>
+          <Link href={href({ q, kind, gradeLevel })} aria-current={!category ? "page" : undefined} className={chip(!category)}>
             Tất cả danh mục
           </Link>
           {home?.categories
@@ -65,7 +71,7 @@ export async function LibraryBrowser({ searchParams }: { searchParams: Promise<R
             .map((c) => (
               <Link
                 key={c.id}
-                href={href({ q, kind, category: c.slug })}
+                href={href({ q, kind, gradeLevel, category: c.slug })}
                 aria-current={category === c.slug ? "page" : undefined}
                 className={chip(category === c.slug)}
               >
@@ -76,8 +82,19 @@ export async function LibraryBrowser({ searchParams }: { searchParams: Promise<R
         </div>
         <div className="flex flex-wrap gap-2">
           {LIBRARY_KINDS.map((k) => (
-            <Link key={k} href={href({ q, category, kind: kind === k ? undefined : k })} aria-current={kind === k ? "page" : undefined} className={chip(kind === k)}>
+            <Link key={k} href={href({ q, category, gradeLevel, kind: kind === k ? undefined : k })} aria-current={kind === k ? "page" : undefined} className={chip(kind === k)}>
               {LIBRARY_KIND_NAMES[k]}
+            </Link>
+          ))}
+          <span aria-hidden className="mx-1 hidden w-px self-stretch bg-border sm:block" />
+          {PUBLIC_GRADE_LEVELS.map((level) => (
+            <Link
+              key={level}
+              href={href({ q, category, kind, sort, gradeLevel: gradeLevel === level ? undefined : level })}
+              aria-current={gradeLevel === level ? "page" : undefined}
+              className={chip(gradeLevel === level)}
+            >
+              Khối {level}
             </Link>
           ))}
         </div>
