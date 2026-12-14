@@ -27,6 +27,7 @@ export * from './ranking.js';
 export * from './rollover.js';
 export * from './announcements.js';
 export * from './library.js';
+export * from './public-grades.js';
 export * from './library-scout.js';
 export * from './library-scout-request.js';
 export * from './quiz.js';

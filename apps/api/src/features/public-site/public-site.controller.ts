@@ -96,6 +96,12 @@ export class PublicSiteController {
     return this.site.stats();
   }
 
+  // Bước 57: mục "Khối lớp" – năm hiện hành, 3 khối, chỉ tổng số (không chủ nhiệm, sĩ số lớp, dữ liệu cá nhân).
+  @Get('grades')
+  grades() {
+    return this.site.grades();
+  }
+
   // Bước 49: video trong bài đã đăng (kho của trường + id YouTube), tối đa 8.
   @Get('videos')
   videos() {

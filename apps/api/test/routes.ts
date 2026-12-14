@@ -145,6 +145,7 @@ export const ROUTES: Record<string, Access> = {
   'GET /public/settings': 'public',
   'GET /public/gallery': 'public',
   'GET /public/stats': 'public', // bước 49: chỉ tổng số (học sinh đang học, lớp, tài liệu khách xem được, sự kiện sắp tới)
+  'GET /public/grades': 'public', // bước 57: mục Khối lớp – 3 khối năm hiện hành, chỉ tổng số, không chủ nhiệm/sĩ số lớp/dữ liệu cá nhân
   'GET /public/videos': 'public', // bước 49: video trong kho + id YouTube của bài đã đăng, tối đa 8
   'POST /public/ask/stream': 'public', // bước 42: theo luồng SSE; tối đa 3 luồng đang chạy mỗi IP
   'POST /public/ask': 'public', // bước 41: "Hỏi nhà trường" – chỉ tool đọc dữ liệu công khai; công tắc agent.public_enabled, câu/giờ/IP, trần chi phí riêng

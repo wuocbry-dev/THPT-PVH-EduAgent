@@ -7,6 +7,11 @@ import {
   PUBLIC_VIDEOS_LIMIT,
   SETTING_META,
   YOUTUBE_ID,
+  compareClassNames,
+  PUBLIC_GRADE_LEVELS,
+  type PublicGradeDto,
+  type PublicGradeLevel,
+  type PublicGradesDto,
   type PublicStatsDto,
   type PublicVideoDto,
   type AdmissionStatDto,
@@ -266,6 +271,61 @@ export class PublicSiteService {
       this.prisma.event.count({ where: { audience: 'SCHOOL', endAt: { gte: new Date() } } }),
     ]);
     return { students, classes, libraryItems, upcomingEvents };
+  }
+
+  // Bước 57 – mục "Khối lớp": năm hiện hành, luôn đủ 3 khối. Chỉ tổng số học sinh theo khối (cùng điều kiện với stats()),
+  // tên lớp + buổi + tổ hợp, định mức môn theo khối, số tài liệu khách xem được theo khối nội dung (cùng điều kiện với
+  // GET /public/library/items?gradeLevel=N nên khớp /thu-vien?khoi=N). Không chủ nhiệm, sĩ số lớp, id, dữ liệu cá nhân.
+  async grades(): Promise<PublicGradesDto> {
+    const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true, name: true } });
+    const libraryCounts = await Promise.all(
+      PUBLIC_GRADE_LEVELS.map((level) => this.prisma.libraryItem.count({ where: { AND: [publishedWhere(GUEST), { gradeLevel: level }] } })),
+    );
+    const empty = (level: PublicGradeLevel, i: number): PublicGradeDto => ({
+      level,
+      classCount: 0,
+      studentCount: 0,
+      classes: [],
+      subjects: [],
+      libraryCount: libraryCounts[i],
+    });
+    if (!year) return { schoolYear: null, grades: PUBLIC_GRADE_LEVELS.map(empty) };
+
+    const levels = { in: [...PUBLIC_GRADE_LEVELS] };
+    const [classes, enrolled, quotas] = await Promise.all([
+      this.prisma.schoolClass.findMany({
+        where: { schoolYearId: year.id, grade: { level: levels } },
+        select: { id: true, name: true, sessions: true, subjectCombo: true, grade: { select: { level: true } } },
+      }),
+      this.prisma.classEnrollment.groupBy({
+        by: ['classId'],
+        where: activeEnrollmentWhere({ schoolYearId: year.id, student: { status: { not: 'LOCKED' } } }),
+        _count: { _all: true },
+      }),
+      this.prisma.subjectPeriodQuota.findMany({
+        where: { schoolYearId: year.id, grade: { level: levels } },
+        select: { periodsPerWeek: true, grade: { select: { level: true } }, subject: { select: { name: true, isElective: true } } },
+      }),
+    ]);
+    // Đếm theo lớp chỉ để cộng lên khối: sĩ số từng lớp không bao giờ ra khỏi hàm này.
+    const perClass = new Map(enrolled.map((e) => [e.classId, e._count._all]));
+    return {
+      schoolYear: year.name,
+      grades: PUBLIC_GRADE_LEVELS.map((level, i) => {
+        const own = classes.filter((c) => c.grade.level === level).sort((a, b) => compareClassNames(a.name, b.name));
+        const subjects = quotas
+          .filter((q) => q.grade.level === level)
+          .map((q) => ({ name: q.subject.name, periodsPerWeek: q.periodsPerWeek, elective: q.subject.isElective }))
+          .sort((a, b) => Number(a.elective) - Number(b.elective) || a.name.localeCompare(b.name, 'vi'));
+        return {
+          ...empty(level, i),
+          classCount: own.length,
+          studentCount: own.reduce((sum, c) => sum + (perClass.get(c.id) ?? 0), 0),
+          classes: own.map((c) => ({ name: c.name, sessions: c.sessions, subjectCombo: c.subjectCombo?.trim() || null })),
+          subjects,
+        };
+      }),
+    };
   }
 
   // Bước 49 – video hoạt động: video trong kho nằm trong bài đã đăng và id YouTube nhúng trong bài đã đăng (mới nhất trước).
