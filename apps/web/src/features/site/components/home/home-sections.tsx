@@ -17,11 +17,12 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { PhotoGallery } from "@/features/gallery";
 import { getPublicPosts, LatestPosts } from "@/features/posts";
-import { formatDate, formatTime } from "@/shared/lib/format";
+import { formatTime } from "@/shared/lib/format";
 import { mediaSrc } from "@/shared/lib/media-url";
 import { cn, CoverImage, Skeleton } from "@/shared/ui";
 import { getHomeEvents, getHomeGallery, getHomeLibrary, getHomeStats, getHomeVideos } from "../../api/home-data";
-import { CATEGORY_ANNOUNCEMENTS, CATEGORY_NEWS } from "../../lib/school-info";
+import { CATEGORY_ANNOUNCEMENTS, CATEGORY_NEWS, STUDENT_LOGIN, STUDENT_LOGIN_NOTE } from "../../lib/school-info";
+import { EventDateTile } from "../event-date";
 import { Reveal } from "./reveal";
 import { VideoCards } from "./video-cards";
 
@@ -117,17 +118,17 @@ async function NewsBlock() {
 const LEARNING: { href: string; title: string; text: string; note?: string; Icon: LucideIcon }[] = [
   { href: "/thu-vien", title: "Thư viện số", text: "Sách, tài liệu, bài giảng đọc ngay trên web.", Icon: BookOpenText },
   {
-    href: "/dang-nhap?next=%2Fhoc-sinh%2Ftrac-nghiem",
+    href: STUDENT_LOGIN.quiz,
     title: "Trắc nghiệm ôn tập",
     text: "Bài ôn tập theo môn, chấm điểm ngay.",
-    note: "Dành cho học sinh – đăng nhập để dùng",
+    note: STUDENT_LOGIN_NOTE,
     Icon: ListChecks,
   },
   {
-    href: "/dang-nhap?next=%2Fhoc-sinh%2Fhoi-bai",
+    href: STUDENT_LOGIN.study,
     title: "Hỏi bài",
     text: "Trợ lý gợi ý cách làm theo tài liệu của trường.",
-    note: "Dành cho học sinh – đăng nhập để dùng",
+    note: STUDENT_LOGIN_NOTE,
     Icon: MessageCircleQuestion,
   },
   { href: "/thu-vien?kind=AUDIO", title: "Sách nói", text: "Nghe sách mọi lúc, mọi nơi.", Icon: Headphones },
@@ -236,13 +237,9 @@ async function NoticesBlock() {
             <BlockHeading title="Sự kiện sắp tới" href="/lich-su-kien" linkLabel="Xem lịch" />
             <ul className="space-y-4">
               {upcoming.map((e) => {
-                const [day, month] = formatDate(e.startAt).split("/");
                 return (
                   <li key={e.id} className="flex gap-4 rounded-2xl border border-border bg-surface p-3 shadow-(--shadow-card)">
-                    <span className="grid w-16 shrink-0 place-items-center rounded-xl bg-primary-soft py-2 text-primary">
-                      <span className="text-2xl leading-none font-bold tabular-nums">{day}</span>
-                      <span className="text-xs font-medium">Tháng {Number(month)}</span>
-                    </span>
+                    <EventDateTile iso={e.startAt} />
                     <span className="min-w-0 space-y-1 py-1">
                       <span className="block font-semibold text-navy">{e.title}</span>
                       <span className="flex flex-wrap gap-x-3 text-sm text-muted">

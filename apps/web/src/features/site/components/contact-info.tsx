@@ -1,13 +1,9 @@
 import { getSiteSettings } from "../api/get-site-settings";
-import { DEFAULT_ADDRESS, PENDING, SCHOOL_NAME } from "../lib/school-info";
+import { contactOf } from "../lib/contact";
 
 // Thông tin liên lạc và bản đồ (F07). Đọc cấu hình công khai (có cache) nên đặt trong <Suspense>.
 export async function ContactInfo() {
-  const settings = await getSiteSettings();
-  const address = settings["school.address"] ?? DEFAULT_ADDRESS;
-  const query = encodeURIComponent(`${settings["school.name"] ?? SCHOOL_NAME}, ${address}`);
-  // Có thể đặt school.map_url trong system_settings để trỏ đúng vị trí; mặc định tìm theo địa chỉ.
-  const mapLink = settings["school.map_url"] ?? `https://www.google.com/maps/search/?api=1&query=${query}`;
+  const { address, phone, email, mapLink, mapQuery: query } = contactOf(await getSiteSettings());
 
   return (
     <div className="space-y-4">
@@ -18,11 +14,11 @@ export async function ContactInfo() {
         </div>
         <div>
           <dt className="font-medium">Điện thoại</dt>
-          <dd className="opacity-90">{settings["school.phone"] ?? PENDING}</dd>
+          <dd className="opacity-90">{phone}</dd>
         </div>
         <div>
           <dt className="font-medium">Email</dt>
-          <dd className="opacity-90">{settings["school.email"] ?? PENDING}</dd>
+          <dd className="opacity-90">{email}</dd>
         </div>
       </dl>
       <iframe

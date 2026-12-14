@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AdmissionTable } from "@/features/admission";
 import { LatestPosts } from "@/features/posts";
-import { CATEGORY_ADMISSION, Loading, PageShell, SCHOOL_FACTS } from "@/features/site";
+import { ADMISSION_PROFILE_ID, CATEGORY_ADMISSION, Loading, PageShell, SCHOOL_FACTS } from "@/features/site";
 
 export const metadata: Metadata = {
   title: "Tuyển sinh lớp 10",
@@ -31,7 +31,8 @@ export default function AdmissionPage() {
         </Suspense>
       </section>
 
-      <section className="space-y-3">
+      {/* id cho liên kết "Hồ sơ tuyển sinh" ở menu công khai; scroll-mt để header dính không che. */}
+      <section id={ADMISSION_PROFILE_ID} className="scroll-mt-24 space-y-3">
         <h2 className="text-xl font-semibold text-navy">Hồ sơ tuyển sinh</h2>
         <p className="opacity-90">
           Thí sinh đăng ký và nộp hồ sơ theo hướng dẫn chung của Sở Giáo dục và Đào tạo TP.HCM. Danh mục hồ sơ và lịch nhập học

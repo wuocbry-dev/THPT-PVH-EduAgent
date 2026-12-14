@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { cn, ThemeToggle } from "@/shared/ui";
-import { isActiveHref, navLinkClass, PUBLIC_NAV } from "./public-nav";
+import { isActiveItem, navLinkClass, PUBLIC_NAV, type PublicNavItem } from "./public-nav";
 
 // Bấm một liên kết trong menu thì đóng menu (khối tài khoản là Server Component nên không nhận onClick riêng).
 const isLinkClick = (e: MouseEvent<HTMLElement>): boolean => !!(e.target as Element).closest("a");
@@ -94,17 +94,26 @@ export function HeaderShadow({ children }: { children: ReactNode }) {
   );
 }
 
-// Menu có tô mục đang mở (đọc usePathname: đặt trong <Suspense>).
-export function NavLinks({ onNavigate, vertical = false }: { onNavigate?: () => void; vertical?: boolean }) {
+// Một mục của ngăn kéo điện thoại: tên + một dòng mô tả (vùng bấm ≥ 44px). Không có hộp dữ liệu (bước 57).
+function DrawerLink({ item, active, onNavigate }: { item: PublicNavItem; active: boolean; onNavigate?: () => void }) {
+  return (
+    <Link
+      href={item.href}
+      aria-current={active ? "page" : undefined}
+      className={cn(navLinkClass(active, true), "flex-col items-start justify-center gap-0.5 py-2")}
+      onClick={onNavigate}
+    >
+      <span>{item.label}</span>
+      {/* navLinkClass có whitespace-nowrap: mô tả tự xuống dòng khi ngăn kéo hẹp. */}
+      <span className="text-xs font-normal whitespace-normal text-muted">{item.description}</span>
+    </Link>
+  );
+}
+
+// Menu dọc có tô mục đang mở (đọc usePathname: đặt trong <Suspense>). Gồm cả Trang chủ (không có trên menu ngang).
+function DrawerLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  return PUBLIC_NAV.map((item) => {
-    const active = isActiveHref(item.href, pathname);
-    return (
-      <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={navLinkClass(active, vertical)} onClick={onNavigate}>
-        {item.label}
-      </Link>
-    );
-  });
+  return PUBLIC_NAV.map((item) => <DrawerLink key={item.id} item={item} active={isActiveItem(item, pathname)} onNavigate={onNavigate} />);
 }
 
 // Ngăn kéo menu cho màn hình nhỏ (< xl) bằng <dialog> gốc mở với showModal(): phần còn lại của trang thành inert,
@@ -146,7 +155,7 @@ export function MobileNav({ account }: { account: ReactNode }) {
         }}
         className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-72 max-w-[85vw] border-l border-border bg-surface p-0 text-foreground shadow-(--shadow-overlay) backdrop:bg-overlay"
       >
-        <div className="flex h-full flex-col gap-4 p-4">
+        <div className="flex h-full flex-col gap-4 overflow-y-auto p-4">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-navy">Menu</span>
             <button
@@ -159,14 +168,8 @@ export function MobileNav({ account }: { account: ReactNode }) {
             </button>
           </div>
           <nav aria-label="Menu chính (điện thoại)" className="flex flex-col gap-0.5">
-            <Suspense
-              fallback={PUBLIC_NAV.map((item) => (
-                <Link key={item.href} href={item.href} className={navLinkClass(false, true)} onClick={close}>
-                  {item.label}
-                </Link>
-              ))}
-            >
-              <NavLinks onNavigate={close} vertical />
+            <Suspense fallback={PUBLIC_NAV.map((item) => <DrawerLink key={item.id} item={item} active={false} onNavigate={close} />)}>
+              <DrawerLinks onNavigate={close} />
             </Suspense>
           </nav>
           <div className="mt-auto space-y-3 border-t border-border pt-4" onClick={(e) => {
