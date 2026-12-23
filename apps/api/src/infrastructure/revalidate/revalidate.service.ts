@@ -21,7 +21,7 @@ export class RevalidateService {
   constructor(config: ConfigService<Env, true>) {
     this.url = new URL(
       '/api/revalidate',
-      config.get('WEB_ORIGIN', { infer: true }),
+      config.get('WEB_INTERNAL_URL', { infer: true }) ?? config.get('WEB_ORIGIN', { infer: true }),
     ).toString();
     this.secret = config.get('REVALIDATE_SECRET', { infer: true });
   }

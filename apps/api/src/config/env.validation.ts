@@ -80,6 +80,8 @@ const envSchema = z
   // F01–F07 – bí mật dùng chung với web để API báo web làm mới cache khi đăng/gỡ bài
   // (phải trùng REVALIDATE_SECRET của apps/web). Bỏ trống = không gọi web.
   REVALIDATE_SECRET: optional(z.string().min(16)),
+  // Địa chỉ API dùng để gọi web khi khác WEB_ORIGIN (vd. http://web:3000 trong Docker). Bỏ trống = WEB_ORIGIN.
+  WEB_INTERNAL_URL: optional(z.url()),
 
   // F13 – nơi lưu ảnh/video tải lên. local: thư mục UPLOAD_DIR (dev, e2e); r2: Cloudflare R2 (API tương thích S3).
   STORAGE_DRIVER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['local', 'r2']).default('local')),
