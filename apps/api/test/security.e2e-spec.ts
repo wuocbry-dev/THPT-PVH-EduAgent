@@ -333,7 +333,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
           /conductRatings?\b|conductHistory|editReopens?\b|termResults?\b|termResult(Version|Subject)s?\b|gradingPolic|ConductService|TermResultsService|term-results\/|yearRollovers?\b|RolloverService/,
         );
         // Bước 53: phiếu liên lạc cũng là dữ liệu điểm (không AI, không Telegram, không email, không trung tâm giám sát).
-        expect(code, f).not.toMatch(/reportCards?\b|reportAcks?\b|reportEntr(y|ies)\b|reportPeriods?\b|ReportCardsService|report-cards\//);
+        expect(code, f).not.toMatch(/reportCards?\b|reportAcks?\b|reportCard(Version|Subject|RegularScore)s?\b|reportPeriods?\b|ReportCardsService|report-cards\//);
         // Bước 43: không tool AI hay mã của agent nào tự gửi email (email chỉ đi qua hàng đợi thông báo của service).
         if (f.endsWith('.agent-tools.ts') || /^(agent|agent-actions|agent-plans|documents|study|public-assistant|page-context|routines|library-scout)[\\/]/.test(f)) {
           expect(code, f).not.toMatch(/MailService|infrastructure\/mail|EmailSenderService/);

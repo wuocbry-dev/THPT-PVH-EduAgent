@@ -238,7 +238,10 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
     const classes = [BigInt(classA1), BigInt(classA2)];
     await prisma.$transaction([
       prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
-      prisma.reportAck.deleteMany({ where: { card: { periodId: BigInt(periodId) } } }),
+      prisma.reportAck.deleteMany({ where: { cardVersion: { card: { periodId: BigInt(periodId) } } } }),
+      prisma.reportCardRegularScore.deleteMany({ where: { subject: { cardVersion: { card: { periodId: BigInt(periodId) } } } } }),
+      prisma.reportCardSubject.deleteMany({ where: { cardVersion: { card: { periodId: BigInt(periodId) } } } }),
+      prisma.reportCardVersion.deleteMany({ where: { card: { periodId: BigInt(periodId) } } }),
       prisma.reportCard.deleteMany({ where: { periodId: BigInt(periodId) } }),
     ]);
     await prisma.reportPeriod.deleteMany({ where: { id: BigInt(periodId) } });

@@ -1,5 +1,5 @@
 import { ackLabel, ackSentence, classifyLearning, DEFAULT_RANKING_RULES, DEFAULT_SCORE_FORMULA, subjectAverage } from '@pvh/shared';
-import { buildReportCard, cardHash, cleanPlainText, type BuildCardInput, type CardFact } from './report-card-rules.js';
+import { buildReportCard, cardContent, cleanPlainText, type BuildCardInput, type CardFact } from './report-card-rules.js';
 
 const MATH = { id: 'm', name: 'Toán', gradingType: 'SCORE' as const, periodsPerWeek: 2 };
 const PE = { id: 'p', name: 'Giáo dục thể chất', gradingType: 'COMMENT' as const, periodsPerWeek: 2 };
@@ -124,16 +124,31 @@ describe('buildReportCard (bước 53)', () => {
   });
 });
 
-describe('cardHash, ackSentence, cleanPlainText', () => {
-  it('băm ổn định, không phụ thuộc thứ tự khoá; đổi đầu phiếu không đổi băm; đổi điểm thì đổi', () => {
-    const card = buildReportCard(base({ facts: [fact('m', 'GIUA_KY', '2026-11-01', 8)] }));
-    const reordered = Object.fromEntries(Object.entries(card).reverse()) as typeof card;
-    expect(Object.keys(reordered)[0]).not.toBe(Object.keys(card)[0]);
-    expect(cardHash(reordered)).toBe(cardHash(card));
-    expect(cardHash({ ...card, header: { schoolName: 'Khác', authorityLine: 'SỞ GD&ĐT', showMotto: false } })).toBe(cardHash(card));
-    const changed = buildReportCard(base({ facts: [fact('m', 'GIUA_KY', '2026-11-01', 8.5)] }));
-    expect(cardHash(changed)).not.toBe(cardHash(card));
-    expect(cardHash(card)).toMatch(/^[0-9a-f]{64}$/);
+describe('cardContent, ackSentence, cleanPlainText', () => {
+  it('nội dung phiếu: đổi đầu phiếu không tính là thay đổi; đổi điểm, thêm lần vắng thì có', () => {
+    const gk = fact('m', 'GIUA_KY', '2026-11-01', 8);
+    const card = buildReportCard(base({ facts: [gk] }));
+    expect(cardContent({ ...card, header: { schoolName: 'Khác', authorityLine: 'SỞ GD&ĐT', showMotto: false } })).toEqual(cardContent(card));
+    expect(cardContent(buildReportCard(base({ facts: [{ ...gk, value: 8.5 }] })))).not.toEqual(cardContent(card));
+    const absent = fact('m', 'THUONG_XUYEN', '2026-11-02', null, { status: 'ABSENT' });
+    expect(cardContent(buildReportCard(base({ facts: [gk, absent] })))).not.toEqual(cardContent(card));
+  });
+
+  it('nội dung phiếu theo đúng cột của một phiên bản: điểm thường xuyên theo thứ tự ngày, môn nhận xét ghi 1/0 ở cột giữa kỳ', () => {
+    const card = buildReportCard(
+      base({
+        facts: [
+          fact('m', 'THUONG_XUYEN', '2026-11-10', 7.25),
+          fact('m', 'THUONG_XUYEN', '2026-10-20', 10),
+          fact('m', 'THUONG_XUYEN', '2026-10-25', null, { status: 'ABSENT' }),
+          fact('p', 'THUONG_XUYEN', '2026-10-20', null, { verdict: 'PASS' }),
+          fact('p', 'GIUA_KY', '2026-11-01', null, { verdict: 'FAIL' }),
+        ],
+      }),
+    );
+    const [math, pe] = cardContent(card).subjects;
+    expect(math).toMatchObject({ subjectId: 'm', regular: [{ value: 10, verdict: null }, { value: 7.25, verdict: null }], mid: null, final: null });
+    expect(pe).toMatchObject({ subjectId: 'p', regular: [{ value: null, verdict: 'PASS' }], mid: 0, final: null, average: null, verdict: 'FAIL' });
   });
 
   it('câu xác nhận theo giờ Việt Nam; dòng GVCN thấy ghi rõ là xác nhận từ tài khoản của em', () => {

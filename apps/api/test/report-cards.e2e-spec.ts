@@ -122,7 +122,10 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     const all = ids.map((p) => p.id);
     await prisma.$transaction([
       prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
-      prisma.reportAck.deleteMany({ where: { card: { periodId: { in: all } } } }),
+      prisma.reportAck.deleteMany({ where: { cardVersion: { card: { periodId: { in: all } } } } }),
+      prisma.reportCardRegularScore.deleteMany({ where: { subject: { cardVersion: { card: { periodId: { in: all } } } } } }),
+      prisma.reportCardSubject.deleteMany({ where: { cardVersion: { card: { periodId: { in: all } } } } }),
+      prisma.reportCardVersion.deleteMany({ where: { card: { periodId: { in: all } } } }),
       prisma.reportCard.deleteMany({ where: { periodId: { in: all } } }),
     ]);
     await prisma.reportPeriod.deleteMany({ where: { id: { in: all } } });
@@ -197,7 +200,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     await homeroom.post(`${classPath(term.id)}/send`).send({}).expect(409);
     const res = (await homeroom.post(`${classPath(mid.id)}/send`).send({}).expect(200)).body as ReportSendResultDto;
     expect(res).toEqual({ created: 2, updated: 0, unchanged: 0 });
-    expect(await prisma.reportCard.count({ where: { periodId: BigInt(mid.id), version: 1 } })).toBe(2);
+    expect(await prisma.reportCardVersion.count({ where: { card: { periodId: BigInt(mid.id) }, version: 1 } })).toBe(2);
     const notes = await prisma.notification.findMany({ where: { userId: { in: [BigInt(s1.id), BigInt(s2.id)] }, title: { contains: 'Phiếu liên lạc' } } });
     expect(notes).toHaveLength(2);
     for (const n of notes) {
@@ -262,10 +265,12 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     await principal.delete(`/report-periods/${mid.id}`).expect(409);
     await principal.patch(`/report-periods/${mid.id}`).send({ fromDate: sem1.end }).expect(409);
     await principal.patch(`/report-periods/${mid.id}`).send({ note: 'Nhớ in phiếu' }).expect(200);
-    const card = await prisma.reportCard.findFirstOrThrow({ where: { periodId: BigInt(mid.id) } });
-    await expect(prisma.reportCard.update({ where: { id: card.id }, data: { version: 9 } })).rejects.toThrow();
-    await expect(prisma.reportCard.delete({ where: { id: card.id } })).rejects.toThrow();
-    await expect(prisma.reportAck.deleteMany({ where: { card: { periodId: BigInt(mid.id) } } })).rejects.toThrow();
+    const sent = { card: { periodId: BigInt(mid.id) } };
+    await expect(prisma.reportCardVersion.updateMany({ where: sent, data: { comment: 'sửa' } })).rejects.toThrow();
+    await expect(prisma.reportCardVersion.deleteMany({ where: sent })).rejects.toThrow();
+    await expect(prisma.reportCardSubject.updateMany({ where: { cardVersion: sent }, data: { average: 10 } })).rejects.toThrow();
+    await expect(prisma.reportCardRegularScore.deleteMany({ where: { subject: { cardVersion: sent } } })).rejects.toThrow();
+    await expect(prisma.reportAck.deleteMany({ where: { cardVersion: sent } })).rejects.toThrow();
 
     const audits = await prisma.auditLog.findMany({ where: { action: { startsWith: 'report_' }, createdAt: { gte: startedAt } } });
     expect(audits.map((a) => a.action)).toEqual(
@@ -287,7 +292,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     const cls = await prisma.schoolClass.create({ data: { section: `Z${RUN}`, gradeId: grade.id, schoolYearId: y.id, homeroomTeacherId: BigInt(tH.id) } });
     await prisma.classEnrollment.create({ data: { studentId: BigInt(s1.id), classId: cls.id } });
     const p = await prisma.reportPeriod.create({
-      data: { schoolYearId: y.id, semesterId: sem.id, name: `Cũ ${RUN}`, kind: 'MID', fromDate: sem.startDate, toDate: sem.endDate, createdBy: BigInt(tH.id) },
+      data: { semesterId: sem.id, name: `Cũ ${RUN}`, kind: 'MID', fromDate: sem.startDate, toDate: sem.endDate, createdBy: BigInt(tH.id) },
     });
     periodIds.push(p.id);
     await principal.post('/report-periods').send({ semesterId: sem.id.toString(), name: `Mới ${RUN}`, kind: 'MID', fromDate: '2001-09-05', toDate: '2001-10-01' }).expect(409);
