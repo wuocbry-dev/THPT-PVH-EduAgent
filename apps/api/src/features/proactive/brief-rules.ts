@@ -4,6 +4,7 @@ import {
   type DeliveryChannel,
   type Role,
 } from '@pvh/shared';
+import { clockText } from '../../common/utils/clock.js';
 
 // Hàm thuần của bản tin sáng (bước 38), có unit test ở brief-rules.spec.ts.
 // Dữ liệu có cấu trúc (BriefFacts) do BriefService thu thập theo đúng quyền của người nhận; ở đây chỉ ghép thành các nhóm mục.
@@ -29,7 +30,7 @@ export const briefDefaultEnabled = (profile: BriefProfile) => profile !== 'teach
 
 export interface BriefPrefRow {
   enabled: boolean | null;
-  time: string;
+  sendTime: Date;
   channel: string;
   lastSentOn: Date | null;
 }
@@ -41,7 +42,7 @@ export function resolveBriefPref(profile: BriefProfile | null, row: BriefPrefRow
   return {
     enabled: isDefault ? briefDefaultEnabled(profile) : row!.enabled!,
     isDefault,
-    time: row?.time ?? BRIEF_DEFAULT_TIME,
+    time: (row && clockText(row.sendTime)) ?? BRIEF_DEFAULT_TIME,
     channel: (row?.channel ?? 'auto') as DeliveryChannel,
   };
 }

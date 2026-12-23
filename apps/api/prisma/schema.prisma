@@ -74,7 +74,6 @@ model User {
   authoredPosts        Post[]                   @relation("PostAuthor")
   reviewedPosts        Post[]                   @relation("PostReviewer")
   createdTasks         Task[]                   @relation("TaskCreator")
-  assignedTasks        Task[]                   @relation("TaskAssignee")
   // Bước 37: người nhận của việc giao nhiều người, bình luận, tệp trong kho riêng tư.
   taskAssignments      TaskAssignee[]           @relation("TaskAssigneeUser")
   removedTaskAssignees TaskAssignee[]           @relation("TaskAssigneeRemover")
@@ -378,24 +377,25 @@ model Media {
 }
 
 model Event {
-  id                 BigInt          @id @default(autoincrement())
-  createdBy          BigInt          @map("created_by")
-  title              String          @db.VarChar(255)
-  location           String?         @db.VarChar(255)
-  startAt            DateTime        @map("start_at") @db.Timestamptz
-  endAt              DateTime        @map("end_at") @db.Timestamptz
+  id                 BigInt              @id @default(autoincrement())
+  createdBy          BigInt              @map("created_by")
+  title              String              @db.VarChar(255)
+  location           String?             @db.VarChar(255)
+  startAt            DateTime            @map("start_at") @db.Timestamptz
+  endAt              DateTime            @map("end_at") @db.Timestamptz
   // Bước 20: sự kiện theo khối/lớp/chỉ nhân sự chỉ hiện trong cổng; trang công khai chỉ có SCHOOL.
-  audience           Audience        @default(SCHOOL)
-  gradeLevel         Int?            @map("grade_level")
-  classId            BigInt?         @map("class_id")
+  audience           Audience            @default(SCHOOL)
+  gradeId            BigInt?             @map("grade_id")
+  classId            BigInt?             @map("class_id")
   // Bước 43: nhắc trước giờ (phút, tối đa 2 mốc trong 60/180/1440/2880/10080 – CHECK) và đánh dấu quan trọng. Đổi giờ sau
   // khi đã nhắc: ghi giờ cũ + hạn gộp (10 phút) để gửi MỘT thư "Sự kiện đổi giờ" cho người đã được nhắc.
-  remindOffsets      Int[]           @default([]) @map("remind_offsets")
-  important          Boolean         @default(false)
-  rescheduledFrom    DateTime?       @map("rescheduled_from") @db.Timestamptz
-  rescheduleNoticeAt DateTime?       @map("reschedule_notice_at") @db.Timestamptz
-  creator            User            @relation(fields: [createdBy], references: [id])
-  class              SchoolClass?    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  important          Boolean             @default(false)
+  rescheduledFrom    DateTime?           @map("rescheduled_from") @db.Timestamptz
+  rescheduleNoticeAt DateTime?           @map("reschedule_notice_at") @db.Timestamptz
+  creator            User                @relation(fields: [createdBy], references: [id])
+  class              SchoolClass?        @relation(fields: [classId], references: [id], onDelete: Cascade)
+  grade              Grade?              @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  remindOffsets      EventRemindOffset[]
   reminders          EventReminder[]
   socialPosts        SocialPost[]
 
@@ -432,14 +432,14 @@ model Contact {
 // Bước 37: trả lời liên hệ. EMAIL = gửi qua MailService tới email người gửi (sent_ok: kết quả gửi); PHONE = ghi chú cuộc gọi
 // lại khi người gửi chỉ để số điện thoại.
 model ContactReply {
-  id        BigInt   @id @default(autoincrement())
-  contactId BigInt   @map("contact_id")
-  channel   String   @db.VarChar(10)
+  id        BigInt       @id @default(autoincrement())
+  contactId BigInt       @map("contact_id")
+  channel   ReplyChannel
   body      String
-  authorId  BigInt   @map("author_id")
-  sentOk    Boolean? @map("sent_ok")
-  error     String?  @db.VarChar(300)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  authorId  BigInt       @map("author_id")
+  sentOk    Boolean?     @map("sent_ok")
+  error     String?      @db.VarChar(300)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
   contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
   author  User    @relation(fields: [authorId], references: [id])
@@ -458,49 +458,32 @@ enum TaskPriority {
   @@map("task_priority")
 }
 
-enum TaskStatus {
-  TODO
-  IN_PROGRESS
-  DONE
-  OVERDUE
-}
-
 model Task {
   id          BigInt       @id @default(autoincrement())
   createdBy   BigInt       @map("created_by")
-  // Bước 37: người nhận đầu tiên (giữ để API cũ tương thích); danh sách đầy đủ ở task_assignees.
-  assigneeId  BigInt       @map("assignee_id")
   title       String       @db.VarChar(255)
   description String?
   priority    TaskPriority @default(MEDIUM)
-  // Trạng thái chung: DONE khi mọi người nhận còn tính (chưa gỡ, tài khoản chưa khoá) đã xong.
-  status      TaskStatus   @default(TODO)
   dueAt       DateTime     @map("due_at") @db.Timestamptz
-  completedAt DateTime?    @map("completed_at") @db.Timestamptz
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
-  creator     User             @relation("TaskCreator", fields: [createdBy], references: [id])
-  assignee    User             @relation("TaskAssignee", fields: [assigneeId], references: [id])
-  reminders   TaskReminder[]
-  assignees   TaskAssignee[]
-  submissions TaskSubmission[]
-  comments    TaskComment[]
+  creator   User           @relation("TaskCreator", fields: [createdBy], references: [id])
+  assignees TaskAssignee[]
+  comments  TaskComment[]
 
-  @@index([assigneeId, dueAt])
-  @@index([status, dueAt])
+  @@index([dueAt])
   @@map("tasks")
 }
 
 model TaskReminder {
-  id         BigInt   @id @default(autoincrement())
-  taskId     BigInt   @map("task_id")
-  // Bước 37: nhắc theo từng người nhận.
-  userId     BigInt   @map("user_id")
-  remindType String   @map("remind_type") @db.VarChar(20)
-  sentAt     DateTime @default(now()) @map("sent_at") @db.Timestamptz
-  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assigneeId BigInt     @map("assignee_id") // task_assignees.id
+  remindType RemindType @map("remind_type")
+  sentAt     DateTime   @default(now()) @map("sent_at") @db.Timestamptz
+
+  assignee TaskAssignee @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
 
   // Mỗi mốc nhắc (BEFORE_DUE, OVERDUE) chỉ gửi một lần cho mỗi người nhận của mỗi công việc (A06).
-  @@unique([taskId, userId, remindType])
+  @@id([assigneeId, remindType])
   @@map("task_reminders")
 }
 
@@ -531,6 +514,7 @@ model TaskAssignee {
   remover     User?            @relation("TaskAssigneeRemover", fields: [removedBy], references: [id], onDelete: SetNull)
   submissions TaskSubmission[]
   comments    TaskComment[]
+  reminders   TaskReminder[]
 
   @@unique([taskId, userId])
   @@index([userId, status])
@@ -540,16 +524,13 @@ model TaskAssignee {
 // Một lần nộp kết quả: nội dung ngắn + tối đa 5 tệp ở kho riêng tư.
 model TaskSubmission {
   id         BigInt   @id @default(autoincrement())
-  taskId     BigInt   @map("task_id")
   assigneeId BigInt   @map("assignee_id") // task_assignees.id
   content    String?  @db.VarChar(2000)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  task     Task                 @relation(fields: [taskId], references: [id], onDelete: Cascade)
   assignee TaskAssignee         @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
   files    TaskSubmissionFile[]
 
-  @@index([taskId])
   @@index([assigneeId, createdAt])
   @@map("task_submissions")
 }
@@ -570,17 +551,19 @@ model TaskSubmissionFile {
 // Bình luận: assignee_id = luồng riêng giữa người giao và một người nhận; rỗng = tin chung của người giao gửi mọi người nhận.
 model TaskComment {
   id         BigInt   @id @default(autoincrement())
-  taskId     BigInt   @map("task_id")
+  // Đúng một trong hai: tin chung của việc (taskId) hoặc luồng riêng của một người nhận (assigneeId) – CHECK ở CSDL.
+  taskId     BigInt?  @map("task_id")
   assigneeId BigInt?  @map("assignee_id")
   authorId   BigInt   @map("author_id")
   body       String   @db.VarChar(2000)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  task     Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task     Task?         @relation(fields: [taskId], references: [id], onDelete: Cascade)
   assignee TaskAssignee? @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
   author   User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
-  @@index([taskId, assigneeId, createdAt])
+  @@index([taskId])
+  @@index([assigneeId])
   @@map("task_comments")
 }
 
@@ -617,21 +600,22 @@ model SystemSetting {
 }
 
 model Notification {
-  id        BigInt    @id @default(autoincrement())
-  userId    BigInt    @map("user_id")
-  channel   String    @db.VarChar(20)
-  title     String    @db.VarChar(200)
-  body      String
-  sentAt    DateTime? @map("sent_at") @db.Timestamptz
-  readAt    DateTime? @map("read_at") @db.Timestamptz
+  id           BigInt                @id @default(autoincrement())
+  userId       BigInt                @map("user_id")
+  channel      NotifyChannel
+  title        String                @db.VarChar(200)
+  body         String
+  sentAt       DateTime?             @map("sent_at") @db.Timestamptz
+  readAt       DateTime?             @map("read_at") @db.Timestamptz
   // Thêm ở bước 20 để hộp thông báo trong cổng sắp xếp theo thời gian (bản ghi cũ nhận thời điểm chạy migration).
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz
   // Bước 43: loại tin (rỗng = không bao giờ gửi email; danh sách đóng EMAIL_CATEGORIES) và nguồn (vd. announcement #12 –
   // tin Telegram của thông báo quan trọng, hộp thông báo ẩn dòng này để không hiện trùng với chính thông báo).
-  category  String?   @db.VarChar(40)
-  refType   String?   @map("ref_type") @db.VarChar(30)
-  refId     BigInt?   @map("ref_id")
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category     String?               @map("category_code") @db.VarChar(40)
+  refType      String?               @map("ref_type") @db.VarChar(30)
+  refId        BigInt?               @map("ref_id")
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryInfo NotificationCategory? @relation(fields: [category], references: [code])
 
   @@index([userId, readAt])
   @@index([userId, createdAt])
@@ -656,7 +640,7 @@ model Announcement {
   title       String    @db.VarChar(200)
   content     String // HTML đã làm sạch bằng sanitizeContent (chỉ ảnh/video thuộc kho của hệ thống)
   audience    Audience
-  gradeLevel  Int?      @map("grade_level")
+  gradeId     BigInt?   @map("grade_id")
   classId     BigInt?   @map("class_id")
   pinned      Boolean   @default(false)
   expiresAt   DateTime? @map("expires_at") @db.Timestamptz
@@ -672,6 +656,7 @@ model Announcement {
   important   Boolean   @default(false)
 
   class       SchoolClass?             @relation(fields: [classId], references: [id], onDelete: Cascade)
+  grade       Grade?                   @relation(fields: [gradeId], references: [id], onDelete: Cascade)
   creator     User                     @relation("AnnouncementCreator", fields: [createdBy], references: [id])
   reads       AnnouncementRead[]
   revisions   AnnouncementRevision[]
@@ -799,8 +784,8 @@ model AgentPreference {
   userId     BigInt              @map("user_id")
   kind       AgentPreferenceKind
   enabled    Boolean?
-  time       String              @default("06:30") @db.VarChar(5)
-  channel    String              @default("auto") @db.VarChar(20)
+  sendTime   DateTime            @default(dbgenerated("'06:30:00'::time without time zone")) @map("send_time") @db.Time
+  channel    PrefChannel         @default(auto)
   lastSentOn DateTime?           @map("last_sent_on") @db.Date
   updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz
   user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -823,9 +808,8 @@ model AgentRoutine {
   title          String                @db.VarChar(120)
   prompt         String                @db.VarChar(500)
   frequency      AgentRoutineFrequency
-  weekdays       Int[]
-  time           String                @db.VarChar(5)
-  channel        String                @default("auto") @db.VarChar(20)
+  runTime        DateTime              @map("run_time") @db.Time
+  channel        PrefChannel           @default(auto)
   enabled        Boolean               @default(true)
   lastRunAt      DateTime?             @map("last_run_at") @db.Timestamptz
   lastOk         Boolean?              @map("last_ok")
@@ -834,6 +818,7 @@ model AgentRoutine {
   createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz
   owner          User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  weekdays       AgentRoutineWeekday[]
 
   @@index([ownerId])
   @@index([enabled])
@@ -843,7 +828,7 @@ model AgentRoutine {
 model AuditLog {
   id         BigInt          @id @default(autoincrement())
   userId     BigInt?         @map("user_id")
-  channel    String          @db.VarChar(20)
+  channel    AuditChannel
   action     String          @db.VarChar(80)
   targetType String?         @map("target_type") @db.VarChar(50)
   targetId   BigInt?         @map("target_id")
@@ -882,10 +867,8 @@ model AgentFeedback {
   id        BigInt               @id @default(autoincrement())
   runId     BigInt               @map("run_id")
   userId    BigInt               @map("user_id")
-  source    String               @db.VarChar(20)
   rating    AgentFeedbackRating
   reason    AgentFeedbackReason?
-  tools     String[]             @default([])
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime             @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -948,13 +931,15 @@ model Semester {
 }
 
 model Grade {
-  id           BigInt               @id @default(autoincrement())
-  level        Int                  @unique @db.SmallInt
-  name         String               @db.VarChar(20)
-  classes      SchoolClass[]
-  periodQuotas SubjectPeriodQuota[]
-  assessments  Assessment[]
-  fixedPeriods FixedPeriod[]
+  id            BigInt               @id @default(autoincrement())
+  level         Int                  @unique @db.SmallInt
+  name          String               @db.VarChar(20)
+  classes       SchoolClass[]
+  periodQuotas  SubjectPeriodQuota[]
+  assessments   Assessment[]
+  fixedPeriods  FixedPeriod[]
+  announcements Announcement[]
+  events        Event[]
 
   @@map("grades")
 }
@@ -2464,17 +2449,17 @@ enum BackupStatus {
 }
 
 model Backup {
-  id          BigInt       @id @default(autoincrement())
-  status      BackupStatus @default(RUNNING)
-  trigger     String       @db.VarChar(10) // schedule | manual
-  triggeredBy BigInt?      @map("triggered_by")
-  triggerer   User?        @relation(fields: [triggeredBy], references: [id], onDelete: SetNull)
-  startedAt   DateTime     @default(now()) @map("started_at") @db.Timestamptz
-  finishedAt  DateTime?    @map("finished_at") @db.Timestamptz
-  objectKey   String?      @unique @map("object_key") @db.VarChar(80)
-  sizeBytes   BigInt?      @map("size_bytes")
-  error       String?      @db.VarChar(500)
-  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz
+  id          BigInt        @id @default(autoincrement())
+  status      BackupStatus  @default(RUNNING)
+  trigger     BackupTrigger
+  triggeredBy BigInt?       @map("triggered_by")
+  triggerer   User?         @relation(fields: [triggeredBy], references: [id], onDelete: SetNull)
+  startedAt   DateTime      @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt  DateTime?     @map("finished_at") @db.Timestamptz
+  objectKey   String?       @unique @map("object_key") @db.VarChar(80)
+  sizeBytes   BigInt?       @map("size_bytes")
+  error       String?       @db.VarChar(500)
+  deletedAt   DateTime?     @map("deleted_at") @db.Timestamptz
 
   @@index([startedAt])
   @@map("backups")
@@ -2511,30 +2496,31 @@ model YearRollover {
 // Duy nhất theo (người nhận, loại tin, nguồn, mốc) để không gửi trùng. QUEUED → SENDING (cập nhật có điều kiện, chống hai tiến
 // trình cùng gửi) → SENT / FAILED; SKIPPED = không gửi (quá hạn, mất quyền, tắt nhận, chưa có địa chỉ đã xác minh…).
 model EmailDelivery {
-  id        BigInt    @id @default(autoincrement())
-  userId    BigInt    @map("user_id")
-  category  String    @db.VarChar(40)
-  refType   String    @map("ref_type") @db.VarChar(30)
-  refId     BigInt    @map("ref_id")
-  mark      String    @default("") @db.VarChar(40)
-  title     String    @db.VarChar(200)
-  excerpt   String    @default("") @db.VarChar(400)
-  linkPath  String?   @map("link_path") @db.VarChar(300)
-  important Boolean   @default(false)
-  status    String    @default("QUEUED") @db.VarChar(10)
-  attempts  Int       @default(0) @db.SmallInt
-  sendAfter DateTime  @default(now()) @map("send_after") @db.Timestamptz
+  id        BigInt         @id @default(autoincrement())
+  userId    BigInt         @map("user_id")
+  category  String         @map("category_code") @db.VarChar(40)
+  refType   String         @map("ref_type") @db.VarChar(30)
+  refId     BigInt         @map("ref_id")
+  mark      String         @default("") @db.VarChar(40)
+  title     String         @db.VarChar(200)
+  excerpt   String         @default("") @db.VarChar(400)
+  linkPath  String?        @map("link_path") @db.VarChar(300)
+  important Boolean        @default(false)
+  status    DeliveryStatus @default(QUEUED)
+  attempts  Int            @default(0) @db.SmallInt
+  sendAfter DateTime       @default(now()) @map("send_after") @db.Timestamptz
   // Nhắc sự kiện hết hạn lúc sự kiện bắt đầu; thông báo quan trọng sau 3 ngày. Quá hạn mà chưa gửi → SKIPPED.
-  expiresAt DateTime? @map("expires_at") @db.Timestamptz
+  expiresAt DateTime?      @map("expires_at") @db.Timestamptz
   // Bị dời vì giờ yên lặng (để trang Giám sát đếm).
-  deferred  Boolean   @default(false)
-  lockedAt  DateTime? @map("locked_at") @db.Timestamptz
-  sentAt    DateTime? @map("sent_at") @db.Timestamptz
-  error     String?   @db.VarChar(300)
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deferred  Boolean        @default(false)
+  lockedAt  DateTime?      @map("locked_at") @db.Timestamptz
+  sentAt    DateTime?      @map("sent_at") @db.Timestamptz
+  error     String?        @db.VarChar(300)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryInfo NotificationCategory @relation(fields: [category], references: [code])
 
   @@unique([userId, category, refType, refId, mark])
   @@index([status, sendAfter])
@@ -2562,11 +2548,12 @@ model EventReminder {
 // (cài đặt riêng ở agent_preferences).
 model NotificationPreference {
   userId       BigInt   @map("user_id")
-  category     String   @db.VarChar(40)
+  category     String   @map("category_code") @db.VarChar(40)
   emailEnabled Boolean  @default(true) @map("email_enabled")
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryInfo NotificationCategory @relation(fields: [category], references: [code])
 
   @@id([userId, category])
   @@map("notification_preferences")
@@ -3036,4 +3023,97 @@ model CombinationSubject {
   @@id([combinationId, subjectId])
   @@index([subjectId])
   @@map("combination_subjects")
+}
+
+// Thứ trong tuần của tác vụ hằng tuần (1 = Thứ Hai … 7 = Chủ nhật).
+model AgentRoutineWeekday {
+  routineId BigInt @map("routine_id")
+  weekday   Int    @db.SmallInt
+
+  routine AgentRoutine @relation(fields: [routineId], references: [id], onDelete: Cascade)
+
+  @@id([routineId, weekday])
+  @@map("agent_routine_weekdays")
+}
+
+// Mốc nhắc trước giờ của sự kiện (phút; tối đa 2 mốc mỗi sự kiện – trigger CSDL).
+model EventRemindOffset {
+  eventId       BigInt @map("event_id")
+  offsetMinutes Int    @map("offset_minutes")
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, offsetMinutes])
+  @@map("event_remind_offsets")
+}
+
+// Loại tin thông báo: danh sách đóng, khớp EMAIL_CATEGORIES ở @pvh/shared (không có loại nào về điểm).
+model NotificationCategory {
+  code           String  @id @db.VarChar(40)
+  name           String  @db.VarChar(120)
+  reason         String  @db.VarChar(200)
+  optOut         Boolean @default(true) @map("opt_out")
+  managedByAgent Boolean @default(false) @map("managed_by_agent")
+
+  notifications Notification[]
+  deliveries    EmailDelivery[]
+  preferences   NotificationPreference[]
+
+  @@map("notification_categories")
+}
+
+// Mã trong ứng dụng viết thường, giá trị lưu ở CSDL viết hoa.
+enum AuditChannel {
+  web       @map("WEB")
+  telegram  @map("TELEGRAM")
+  scheduler @map("SCHEDULER")
+
+  @@map("audit_channel")
+}
+
+enum NotifyChannel {
+  web      @map("WEB")
+  telegram @map("TELEGRAM")
+
+  @@map("notify_channel")
+}
+
+enum PrefChannel {
+  auto     @map("AUTO")
+  telegram @map("TELEGRAM")
+  web      @map("WEB")
+  email    @map("EMAIL")
+
+  @@map("pref_channel")
+}
+
+enum BackupTrigger {
+  schedule @map("SCHEDULE")
+  manual   @map("MANUAL")
+
+  @@map("backup_trigger")
+}
+
+enum ReplyChannel {
+  EMAIL
+  PHONE
+
+  @@map("reply_channel")
+}
+
+enum DeliveryStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+
+  @@map("delivery_status")
+}
+
+enum RemindType {
+  BEFORE_DUE
+  OVERDUE
+
+  @@map("remind_type")
 }

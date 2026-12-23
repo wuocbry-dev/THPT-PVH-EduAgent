@@ -9,6 +9,7 @@ import { TasksService } from '../tasks/tasks.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { missingHomeroomWhere } from '../academic/homeroom.js';
 import { activeTeacherProfileWhere } from '../academic/teacher.js';
+import { TASK_OPEN } from '../tasks/task-where.js';
 
 const TZ = 'Asia/Ho_Chi_Minh';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -111,7 +112,7 @@ export class SystemService {
       dashboard.tasksOverdue = await this.prisma.task.count({
         where:
           scope === 'all'
-            ? { status: { not: 'DONE' }, dueAt: { lt: new Date() } }
+            ? { ...TASK_OPEN, dueAt: { lt: new Date() } }
             : // Bước 37: phần việc chưa xong của chính mình (việc giao nhiều người).
               { dueAt: { lt: new Date() }, assignees: { some: { userId: BigInt(user.id), removedAt: null, status: { not: 'DONE' } } } },
       });

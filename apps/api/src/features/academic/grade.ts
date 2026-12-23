@@ -3,6 +3,9 @@ import type { Prisma } from '../../generated/prisma/client.js';
 // Khối lưu bằng khoá ngoại grade_id; API vẫn nhận/trả số khối (10, 11, 12).
 export const GRADE_LEVEL = { select: { level: true } } satisfies Prisma.GradeDefaultArgs;
 
+// Số khối của một dòng có quan hệ grade (null khi không gắn khối).
+export const levelOf = (row: { grade: { level: number } | null }): number | null => row.grade?.level ?? null;
+
 type GradeDb = Pick<Prisma.TransactionClient, 'grade'>;
 
 export async function gradeIdOf(db: GradeDb, level: number): Promise<bigint>;

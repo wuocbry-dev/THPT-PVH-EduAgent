@@ -4,6 +4,8 @@ import type { EmailCategory } from '@pvh/shared';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { EmailDispatchService } from './email-dispatch.service.js';
 
+export type NotifyChannel = 'web' | 'telegram';
+
 export interface NotificationInput {
   userId: string | bigint;
   title: string;
@@ -54,7 +56,7 @@ export class NotificationsService {
     this.listeners.push(listener);
   }
 
-  async notify(entries: NotificationInput[], channel = 'telegram', options?: NotifyOptions): Promise<void> {
+  async notify(entries: NotificationInput[], channel: NotifyChannel = 'telegram', options?: NotifyOptions): Promise<void> {
     if (entries.length === 0) return;
     await this.prisma.notification.createMany({
       data: entries.map((e) => ({
@@ -80,7 +82,7 @@ export class NotificationsService {
   }
 
   // Chỉ tạo nếu người dùng chưa có thông báo cùng tiêu đề (dùng cho báo cáo ngày: chạy lại không gửi trùng).
-  async notifyOnce(entry: NotificationInput, channel = 'telegram'): Promise<boolean> {
+  async notifyOnce(entry: NotificationInput, channel: NotifyChannel = 'telegram'): Promise<boolean> {
     const exists = await this.prisma.notification.findFirst({
       where: { userId: BigInt(entry.userId), channel, title: entry.title.slice(0, 200) },
       select: { id: true },

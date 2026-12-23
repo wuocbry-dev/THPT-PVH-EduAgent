@@ -34,6 +34,7 @@ import { audienceTargets, resolveTargetFor, viewerScope, visibleWhere, type Targ
 import { matchAudience, type AudienceMatch } from './audience-match.js';
 import type { CreateAnnouncementInput, MarkReadInput, UpdateAnnouncementInput } from './dto/announcements.dto.js';
 import { CLASS_NAME_SELECT, classNameOf } from '../academic/class-name.js';
+import { GRADE_LEVEL, gradeIdOf, levelOf } from '../academic/grade.js';
 
 const INBOX_LIMIT = 60;
 // Bước 43: dòng notifications là bản sao tin Telegram của thông báo quan trọng → không hiện/đếm trong hộp (null phải giữ lại).
@@ -42,6 +43,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FILE_READS_PER_MINUTE = 120;
 const INCLUDE = {
+  grade: GRADE_LEVEL,
   class: { select: { ...CLASS_NAME_SELECT } },
   creator: { select: { fullName: true } },
   attachments: { include: { file: true }, orderBy: { position: 'asc' } },
@@ -93,7 +95,7 @@ export class AnnouncementsService {
         createdAt: a.publishAt.toISOString(),
         read: a.reads.length > 0,
         pinned: a.pinned,
-        audienceLabel: audienceLabel(a.audience, a.gradeLevel, classNameOf(a.class) ?? null),
+        audienceLabel: audienceLabel(a.audience, levelOf(a), classNameOf(a.class) ?? null),
         senderName: a.creator.fullName,
         editedAt: a.editedAt?.toISOString() ?? null,
         attachments: a.attachments.map((x) => toPrivateFileDto(x.file)),
@@ -200,7 +202,7 @@ export class AnnouncementsService {
         title,
         content,
         audience: target.audience,
-        gradeLevel: target.gradeLevel,
+        gradeId: await gradeIdOf(this.prisma, target.gradeLevel),
         classId: target.classId,
         pinned: input.pinned ?? false,
         expiresAt,
@@ -289,8 +291,8 @@ export class AnnouncementsService {
   // Bước 43 – thông báo quan trọng đúng lúc hiện ra: người đã liên kết Telegram nhận một tin Telegram (tiêu đề + trích ≤ 200 ký
   // tự, văn bản thuần qua defang, nút xem trên cổng) và email; người chưa liên kết nhận email. Gọi lại không gửi trùng (tin
   // Telegram kiểm theo ref, email duy nhất theo người–loại–nguồn). Hộp thông báo ẩn bản sao Telegram (ref announcement).
-  private async dispatchImportant(row: { id: bigint; title: string; content: string; audience: Audience; gradeLevel: number | null; classId: bigint | null; createdBy: bigint }) {
-    const recipients = await audienceRecipients(this.prisma, row, row.createdBy);
+  private async dispatchImportant(row: { id: bigint; title: string; content: string; audience: Audience; grade: { level: number } | null; classId: bigint | null; createdBy: bigint }) {
+    const recipients = await audienceRecipients(this.prisma, { audience: row.audience, gradeLevel: levelOf(row), classId: row.classId }, row.createdBy);
     if (recipients.length === 0) return;
     const linked = new Set(
       (await this.prisma.user.findMany({ where: { id: { in: recipients }, telegramChatId: { not: null } }, select: { id: true } })).map((u) => u.id),
@@ -348,7 +350,7 @@ export class AnnouncementsService {
 
     const audienceTouched =
       (input.audience !== undefined && input.audience !== row.audience) ||
-      (input.gradeLevel !== undefined && (input.gradeLevel ?? null) !== row.gradeLevel) ||
+      (input.gradeLevel !== undefined && (input.gradeLevel ?? null) !== levelOf(row)) ||
       (input.classId !== undefined && (input.classId ?? null) !== (row.classId?.toString() ?? null));
     if (audienceTouched) {
       if (state === 'SENT') throw new BadRequestException('Thông báo đã gửi nên không đổi được đối tượng; hãy gửi thông báo mới');
@@ -357,12 +359,12 @@ export class AnnouncementsService {
         user,
         {
           audience: input.audience ?? row.audience,
-          gradeLevel: input.gradeLevel === undefined ? row.gradeLevel : input.gradeLevel,
+          gradeLevel: input.gradeLevel === undefined ? levelOf(row) : input.gradeLevel,
           classId: input.classId === undefined ? row.classId?.toString() : input.classId,
         },
         can(user, 'announcement:manage'),
       );
-      Object.assign(data, { audience: target.audience, gradeLevel: target.gradeLevel, classId: target.classId });
+      Object.assign(data, { audience: target.audience, gradeId: await gradeIdOf(this.prisma, target.gradeLevel), classId: target.classId });
       changed.push('audience');
     }
 
@@ -408,6 +410,9 @@ export class AnnouncementsService {
         data.expiresAt = expiresAt;
         changed.push('expiresAt');
       }
+    } else if (row.expiresAt && row.expiresAt.getTime() <= publishAt.getTime()) {
+      // Dời giờ gửi ra sau hạn hiển thị cũ mà không đặt hạn mới.
+      throw new BadRequestException('Hạn hiển thị phải sau giờ gửi');
     }
 
     // Tệp/ảnh: danh sách mới thay danh sách cũ; tệp đã gắn giữ nguyên, tệp mới phải của chính người sửa; tệp bỏ ra bị xoá.
@@ -519,7 +524,7 @@ export class AnnouncementsService {
         action: 'announcement.publish',
         targetType: 'announcement',
         targetId: row.id.toString(),
-        params: { audience: audienceLabel(row.audience, row.gradeLevel, classNameOf(row.class) ?? null) },
+        params: { audience: audienceLabel(row.audience, levelOf(row), classNameOf(row.class) ?? null) },
         ok: true,
       });
     }
@@ -581,10 +586,10 @@ export class AnnouncementsService {
       title: a.title,
       content: a.content,
       audience: a.audience,
-      gradeLevel: a.gradeLevel,
+      gradeLevel: levelOf(a),
       classId: a.classId?.toString() ?? null,
       className: classNameOf(a.class) ?? null,
-      audienceLabel: audienceLabel(a.audience, a.gradeLevel, classNameOf(a.class) ?? null),
+      audienceLabel: audienceLabel(a.audience, levelOf(a), classNameOf(a.class) ?? null),
       pinned: a.pinned,
       expiresAt: a.expiresAt?.toISOString() ?? null,
       createdAt: a.createdAt.toISOString(),
@@ -615,7 +620,7 @@ export class AnnouncementsService {
       action,
       targetType: 'announcement',
       targetId: row.id.toString(),
-      params: { title: row.title, audience: audienceLabel(row.audience, row.gradeLevel, classNameOf(row.class) ?? null), ...extra },
+      params: { title: row.title, audience: audienceLabel(row.audience, levelOf(row), classNameOf(row.class) ?? null), ...extra },
       ok: true,
       ip,
     });

@@ -9,7 +9,7 @@ const NOT_FOUND = 'Không tìm thấy lượt trả lời này';
 
 // Bước 42 – đánh giá 👍/👎 một lượt trả lời của chatbot (nhân sự, học sinh; khách chưa có). Chỉ người đã tạo lượt đó (userId
 // của dòng audit agent.chat) đánh giá được – lượt của người khác hay không phải lượt trò chuyện đều 404 như nhau. Không lưu
-// nội dung: chỉ nguồn, đánh giá, lý do và TÊN tool lấy từ audit của lượt.
+// nội dung: chỉ đánh giá và lý do; nguồn và TÊN tool đọc từ audit của lượt (run_id) khi thống kê.
 @Injectable()
 export class AgentFeedbackService {
   constructor(
@@ -24,16 +24,15 @@ export class AgentFeedbackService {
       where: { id: BigInt(input.runId) },
       select: { id: true, userId: true, action: true, payload: true },
     });
-    const params = (run?.payload as { params?: { source?: string; tools?: unknown } } | null)?.params;
+    const params = (run?.payload as { params?: { source?: string } } | null)?.params;
     const source = params?.source ?? 'chat';
     if (!run || run.action !== 'agent.chat' || run.userId?.toString() !== user.id || !FEEDBACK_SOURCES.includes(source)) {
       throw new NotFoundException(NOT_FOUND);
     }
-    const tools = Array.isArray(params?.tools) ? params.tools.filter((t): t is string => typeof t === 'string').slice(0, 30) : [];
     const reason = input.rating === 'DOWN' ? (input.reason ?? null) : null;
     await this.prisma.agentFeedback.upsert({
       where: { runId_userId: { runId: run.id, userId: BigInt(user.id) } },
-      create: { runId: run.id, userId: BigInt(user.id), source, rating: input.rating, reason, tools },
+      create: { runId: run.id, userId: BigInt(user.id), rating: input.rating, reason },
       update: { rating: input.rating, reason },
     });
     return { ok: true };

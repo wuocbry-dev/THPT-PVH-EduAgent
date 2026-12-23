@@ -5,6 +5,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audienceRecipients } from '../notifications/audience-recipients.js';
 import { NotificationsService, type NotificationInput } from '../notifications/notifications.service.js';
 import { CLASS_NAME_SELECT, classNameOf, type ClassNameParts } from '../academic/class-name.js';
+import { GRADE_LEVEL, levelOf } from '../academic/grade.js';
 
 const MAX_OFFSET_MIN = Math.max(...EVENT_REMIND_OPTIONS);
 const TWO_HOURS = 2 * 3600_000;
@@ -27,13 +28,18 @@ export function upcomingOffsets(offsets: readonly number[], startAt: Date, now: 
     .slice(0, EVENT_REMIND_MAX);
 }
 
+// Mốc nhắc lưu ở bảng event_remind_offsets; phần còn lại của mã dùng mảng số phút, mốc xa trước.
+export const REMIND_OFFSETS = { select: { offsetMinutes: true }, orderBy: { offsetMinutes: 'desc' } } as const;
+export const offsetsOf = (event: { remindOffsets: { offsetMinutes: number }[] }): number[] => event.remindOffsets.map((o) => o.offsetMinutes);
+export const offsetRows = (offsets: number[]) => offsets.map((offsetMinutes) => ({ offsetMinutes }));
+
 type EventRow = {
   id: bigint;
   title: string;
   location: string | null;
   startAt: Date;
   audience: 'SCHOOL' | 'GRADE' | 'CLASS' | 'TEACHERS';
-  gradeLevel: number | null;
+  grade: { level: number } | null;
   classId: bigint | null;
   important: boolean;
   class: ClassNameParts | null;
@@ -71,13 +77,13 @@ export class EventRemindersService {
 
   private async remindDue(now: Date): Promise<number> {
     const events = await this.prisma.event.findMany({
-      where: { startAt: { gt: now, lte: new Date(now.getTime() + MAX_OFFSET_MIN * 60_000 + 60_000) }, NOT: { remindOffsets: { isEmpty: true } } },
-      include: { class: { select: { ...CLASS_NAME_SELECT } } },
+      where: { startAt: { gt: now, lte: new Date(now.getTime() + MAX_OFFSET_MIN * 60_000 + 60_000) }, remindOffsets: { some: {} } },
+      include: { class: { select: { ...CLASS_NAME_SELECT } }, grade: GRADE_LEVEL, remindOffsets: REMIND_OFFSETS },
       take: 200,
     });
     let total = 0;
     for (const event of events) {
-      for (const offset of event.remindOffsets) {
+      for (const offset of offsetsOf(event)) {
         if (event.startAt.getTime() - offset * 60_000 > now.getTime()) continue;
         total += await this.remind(event, offset, now);
       }
@@ -86,7 +92,7 @@ export class EventRemindersService {
   }
 
   private async remind(event: EventRow, offset: number, now: Date): Promise<number> {
-    const recipients = await audienceRecipients(this.prisma, event);
+    const recipients = await audienceRecipients(this.prisma, { audience: event.audience, gradeLevel: levelOf(event), classId: event.classId });
     if (recipients.length === 0) return 0;
     const created = await this.prisma.eventReminder.createManyAndReturn({
       data: recipients.map((userId) => ({ eventId: event.id, userId, offsetMin: offset, startAt: event.startAt })),
@@ -107,7 +113,7 @@ export class EventRemindersService {
   private async rescheduleNotices(now: Date): Promise<number> {
     const due = await this.prisma.event.findMany({
       where: { rescheduleNoticeAt: { lte: now } },
-      include: { class: { select: { ...CLASS_NAME_SELECT } } },
+      include: { class: { select: { ...CLASS_NAME_SELECT } }, grade: GRADE_LEVEL },
       take: 50,
     });
     let total = 0;
@@ -140,7 +146,7 @@ export class EventRemindersService {
     const body = [
       `${text.prefix ?? ''}Bắt đầu ${vnDateTime(event.startAt)}`,
       event.location ? `Địa điểm: ${event.location}` : null,
-      `Dành cho: ${audienceLabel(event.audience, event.gradeLevel, classNameOf(event.class) ?? null)}`,
+      `Dành cho: ${audienceLabel(event.audience, levelOf(event), classNameOf(event.class) ?? null)}`,
     ]
       .filter(Boolean)
       .join(' · ');

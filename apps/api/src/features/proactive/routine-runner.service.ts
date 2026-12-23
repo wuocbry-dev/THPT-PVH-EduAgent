@@ -4,7 +4,6 @@ import { ROUTINE_MAX_FAILURES, type DeliveryChannel, type RoutineRunResultDto } 
 import type { AuthUser } from '../../common/types/auth-user.js';
 import { sanitizeMultiline } from '../../common/utils/sanitize-error.js';
 import type { Env } from '../../config/env.validation.js';
-import type { AgentRoutine } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AGENT_QUEUE, routineSchedulerId } from '../../infrastructure/queue/queue.constants.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
@@ -15,7 +14,7 @@ import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { resolveDelivery } from '../notifications/delivery.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { afterRun, type RunOutcome } from '../routines/routine-rules.js';
-import { RoutinesService } from '../routines/routines.service.js';
+import { RoutinesService, WITH_WEEKDAYS, type RoutineRow } from '../routines/routines.service.js';
 import { UsersService } from '../users/users.service.js';
 import { routineMessage, routineSystemPrompt } from './proactive-prompts.js';
 
@@ -60,7 +59,7 @@ export class RoutineRunnerService {
 
   // Job `routine` theo lịch.
   async run(routineId: string): Promise<RoutineRunResultDto> {
-    const row = await this.prisma.agentRoutine.findUnique({ where: { id: BigInt(routineId) } });
+    const row = await this.prisma.agentRoutine.findUnique({ where: { id: BigInt(routineId) }, include: WITH_WEEKDAYS });
     if (!row || !row.enabled) {
       await this.queue.removeScheduler(AGENT_QUEUE, routineSchedulerId(routineId));
       return { ok: false, skipped: true, message: 'Tác vụ không còn hoặc đang tạm dừng' };
@@ -68,7 +67,7 @@ export class RoutineRunnerService {
     return this.execute(row, false);
   }
 
-  private async execute(row: AgentRoutine, manual: boolean): Promise<RoutineRunResultDto> {
+  private async execute(row: RoutineRow, manual: boolean): Promise<RoutineRunResultDto> {
     const owner = await this.users.findAuthUserById(row.ownerId.toString());
     if (!owner || owner.permissions.length === 0) {
       await this.disable(row, owner ? 'Tài khoản không còn là nhân sự' : 'Tài khoản đã bị khoá');
@@ -133,7 +132,7 @@ export class RoutineRunnerService {
   // Dựng lại lịch của mọi tác vụ đang bật (khởi động, 00:05), gỡ lịch thừa.
   async reconcile(): Promise<{ scheduled: number; removed: number }> {
     if (!this.queue.enabled || !this.proactive) return { scheduled: 0, removed: 0 };
-    const rows = await this.prisma.agentRoutine.findMany({ where: { enabled: true, owner: { status: 'ACTIVE' } } });
+    const rows = await this.prisma.agentRoutine.findMany({ where: { enabled: true, owner: { status: 'ACTIVE' } }, include: WITH_WEEKDAYS });
     let scheduled = 0;
     for (const r of rows) if (await this.routines.schedule(r)) scheduled++;
     const wanted = new Set(rows.map((r) => routineSchedulerId(r.id.toString())));
@@ -147,12 +146,12 @@ export class RoutineRunnerService {
     return { scheduled, removed };
   }
 
-  private async disable(row: AgentRoutine, reason: string): Promise<void> {
+  private async disable(row: RoutineRow, reason: string): Promise<void> {
     await this.prisma.agentRoutine.update({ where: { id: row.id }, data: { enabled: false, disabledReason: reason } });
     await this.queue.removeScheduler(AGENT_QUEUE, routineSchedulerId(row.id.toString()));
   }
 
-  private async record(row: AgentRoutine, outcome: RunOutcome, manual: boolean, reason?: string, disabled = false): Promise<void> {
+  private async record(row: RoutineRow, outcome: RunOutcome, manual: boolean, reason?: string, disabled = false): Promise<void> {
     await this.audit.record({
       userId: row.ownerId.toString(),
       channel: 'scheduler',

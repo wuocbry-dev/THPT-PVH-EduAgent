@@ -1,4 +1,5 @@
 import { ROUTINE_MAX_FAILURES, WEEKDAY_NAMES, type RoutineFrequency, type RoutineScheduleDto } from '@pvh/shared';
+import { clockText } from '../../common/utils/clock.js';
 
 // Hàm thuần cho lịch tác vụ định kỳ (bước 38), có unit test ở routine-rules.spec.ts.
 // Lịch dạng đơn giản: hằng ngày, hoặc hằng tuần vào một số thứ (1 = Thứ Hai … 7 = Chủ nhật), cùng một giờ HH:mm giờ Việt Nam.
@@ -75,6 +76,6 @@ export function afterRun(failCount: number, outcome: RunOutcome): { failCount: n
   return { failCount: next, disable: next >= ROUTINE_MAX_FAILURES };
 }
 
-export function toScheduleDto(row: { frequency: RoutineFrequency; weekdays: number[]; time: string }): RoutineScheduleDto {
-  return { frequency: row.frequency, weekdays: row.frequency === 'DAILY' ? [] : [...row.weekdays], time: row.time };
+export function toScheduleDto(row: { frequency: RoutineFrequency; weekdays: { weekday: number }[]; runTime: Date }): RoutineScheduleDto {
+  return { frequency: row.frequency, weekdays: row.frequency === 'DAILY' ? [] : row.weekdays.map((d) => d.weekday).sort((a, b) => a - b), time: clockText(row.runTime)! };
 }

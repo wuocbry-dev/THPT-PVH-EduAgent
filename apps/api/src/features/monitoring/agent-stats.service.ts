@@ -32,6 +32,13 @@ const DENIED_SQL = `(payload->'meta'->>'denied') = 'true' OR (payload->>'error')
 // không bao giờ đọc hay trả tham số tool, nội dung lệnh, câu trả lời hay giá trị điểm.
 // Bước 38: thời gian chạy trung bình theo tool (payload.meta.ms), số lượt/lỗi/bỏ qua/chi phí theo nguồn chạy
 // (chat, bản tin, trực hệ thống, tác vụ định kỳ), trần chi phí chạy tự động, và CHỈ số lượng tác vụ định kỳ.
+// Nguồn và tên tool của một lượt trò chuyện, đọc từ dòng nhật ký agent.chat.
+function runInfo(payload: unknown): { source: string; tools: string[] } {
+  const params = (payload as { params?: { source?: string; tools?: unknown } } | null)?.params;
+  const tools = Array.isArray(params?.tools) ? params.tools.filter((t): t is string => typeof t === 'string') : [];
+  return { source: params?.source ?? 'chat', tools };
+}
+
 @Injectable()
 export class AgentStatsService {
   constructor(
@@ -47,7 +54,7 @@ export class AgentStatsService {
     const since = new Date(Date.now() - span * DAY_MS);
     const [perDay, deniedPerDay, byRole, tools, actions, today, limits, switches, alerts, sources, skipped, proactive, routines] = await Promise.all([
       this.prisma.$queryRaw<{ day: string; channel: string; commands: number; errors: number; flagged: number; cost: number | null }[]>`
-        SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day, channel,
+        SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day, lower(channel::text) AS channel,
                count(*)::int AS commands,
                count(*) FILTER (WHERE payload->>'ok' = 'false')::int AS errors,
                count(*) FILTER (WHERE payload->'params'->>'flagged' = 'true')::int AS flagged,
@@ -208,11 +215,17 @@ export class AgentStatsService {
     const since = new Date(Date.now() - days * DAY_MS);
     const [bySource, byTool, reasons, recent] = await Promise.all([
       this.prisma.$queryRaw<{ source: string; up: number; down: number }[]>`
-        SELECT source, count(*) FILTER (WHERE rating = 'UP')::int AS up, count(*) FILTER (WHERE rating = 'DOWN')::int AS down
-        FROM agent_feedback WHERE updated_at >= ${since} GROUP BY 1 ORDER BY 1`,
+        SELECT coalesce(r.payload->'params'->>'source', 'chat') AS source,
+               count(*) FILTER (WHERE f.rating = 'UP')::int AS up, count(*) FILTER (WHERE f.rating = 'DOWN')::int AS down
+        FROM agent_feedback f JOIN audit_logs r ON r.id = f.run_id
+        WHERE f.updated_at >= ${since} GROUP BY 1 ORDER BY 1`,
       this.prisma.$queryRaw<{ tool: string; up: number; down: number }[]>`
-        SELECT t AS tool, count(*) FILTER (WHERE rating = 'UP')::int AS up, count(*) FILTER (WHERE rating = 'DOWN')::int AS down
-        FROM agent_feedback, unnest(tools) AS t WHERE updated_at >= ${since} GROUP BY 1 ORDER BY (count(*)) DESC LIMIT 30`,
+        SELECT t.tool, count(*) FILTER (WHERE f.rating = 'UP')::int AS up, count(*) FILTER (WHERE f.rating = 'DOWN')::int AS down
+        FROM agent_feedback f JOIN audit_logs r ON r.id = f.run_id
+        CROSS JOIN LATERAL jsonb_array_elements_text(
+          CASE WHEN jsonb_typeof(r.payload->'params'->'tools') = 'array' THEN r.payload->'params'->'tools' ELSE '[]'::jsonb END
+        ) AS t(tool)
+        WHERE f.updated_at >= ${since} GROUP BY 1 ORDER BY (count(*)) DESC LIMIT 30`,
       this.prisma.$queryRaw<{ reason: string; count: number }[]>`
         SELECT reason::text AS reason, count(*)::int AS count FROM agent_feedback
         WHERE rating = 'DOWN' AND reason IS NOT NULL AND updated_at >= ${since} GROUP BY 1 ORDER BY 2 DESC`,
@@ -220,7 +233,7 @@ export class AgentStatsService {
         where: { rating: 'DOWN', updatedAt: { gte: since } },
         orderBy: { updatedAt: 'desc' },
         take: 20,
-        select: { updatedAt: true, source: true, reason: true, tools: true },
+        select: { updatedAt: true, reason: true, run: { select: { payload: true } } },
       }),
     ]);
     return {
@@ -228,7 +241,7 @@ export class AgentStatsService {
       bySource,
       byTool,
       reasons,
-      recentDown: recent.map((r) => ({ at: r.updatedAt.toISOString(), source: r.source, reason: r.reason, tools: r.tools })),
+      recentDown: recent.map((r) => ({ at: r.updatedAt.toISOString(), reason: r.reason, ...runInfo(r.run.payload) })),
     };
   }
 }

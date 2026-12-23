@@ -5,6 +5,7 @@ import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { briefProfile, resolveBriefPref } from '../proactive/brief-rules.js';
 import type { Role } from '@pvh/shared';
+import { COUNTED, TASK_OPEN } from '../tasks/task-where.js';
 
 const TZ = 'Asia/Ho_Chi_Minh';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,15 +45,14 @@ export class DailyReportProcessor {
 
     const [dueToday, overdueCount, scheduledToday, pendingReview, stuckScheduled] = await Promise.all([
       this.prisma.task.findMany({
-        where: { status: { not: 'DONE' }, dueAt: { gte: start, lt: end } },
+        where: { ...TASK_OPEN, dueAt: { gte: start, lt: end } },
         include: {
-          assignee: { select: { fullName: true } },
           // Bước 37: tính theo từng người nhận còn tính.
-          assignees: { where: { removedAt: null, user: { status: 'ACTIVE' } }, select: { status: true } },
+          assignees: { where: COUNTED, select: { status: true, user: { select: { fullName: true } } } },
         },
         orderBy: { dueAt: 'asc' },
       }),
-      this.prisma.task.count({ where: { status: { not: 'DONE' }, dueAt: { lt: now } } }),
+      this.prisma.task.count({ where: { ...TASK_OPEN, dueAt: { lt: now } } }),
       this.prisma.post.findMany({
         where: { status: 'SCHEDULED', publishAt: { gte: start, lt: end } },
         orderBy: { publishAt: 'asc' },
@@ -67,7 +67,7 @@ export class DailyReportProcessor {
     lines.push(`Việc đến hạn hôm nay: ${dueToday.length}`);
     for (const t of dueToday.slice(0, LIST_LIMIT)) {
       const left = t.assignees.filter((a) => a.status !== 'DONE').length;
-      const who = t.assignees.length > 1 ? `${left}/${t.assignees.length} người chưa xong` : t.assignee.fullName;
+      const who = t.assignees.length > 1 ? `${left}/${t.assignees.length} người chưa xong` : (t.assignees[0]?.user.fullName ?? 'chưa có người nhận');
       lines.push(`• ${t.title} (${who}, hạn ${vnTime(t.dueAt)})`);
     }
     if (dueToday.length > LIST_LIMIT) lines.push(`… và ${dueToday.length - LIST_LIMIT} việc khác`);

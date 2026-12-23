@@ -118,7 +118,7 @@ async function removeDemo(tx: Tx) {
   await tx.timetableSlot.deleteMany({ where: { OR: [...taught, { classId: { in: demoClasses } }] } });
   await tx.announcement.deleteMany({ where: { OR: [{ title: { in: [...ANNOUNCEMENTS] } }, { createdBy: { in: teachers } }, { classId: { in: demoClasses } }] } });
   await tx.event.deleteMany({ where: { OR: [{ title: { in: [...EVENTS] } }, { createdBy: { in: teachers } }, { classId: { in: demoClasses } }] } });
-  await tx.task.deleteMany({ where: { OR: [{ title: { in: [...TASKS] } }, { assigneeId: { in: teachers } }, { createdBy: { in: teachers } }] } });
+  await tx.task.deleteMany({ where: { OR: [{ title: { in: [...TASKS] } }, { assignees: { some: { userId: { in: teachers } } } }, { createdBy: { in: teachers } }] } });
   await tx.teachingAssignment.deleteMany({ where: { OR: [{ teacherId: { in: teachers } }, { classId: { in: demoClasses } }] } });
   await tx.schoolClass.updateMany({ where: { homeroomTeacherId: { in: teachers } }, data: { homeroomTeacherId: null } });
   await tx.classEnrollment.deleteMany({ where: { classId: { in: demoClasses } } });
@@ -400,8 +400,8 @@ async function seedAll(tx: Tx, passwordHash: string) {
   await tx.announcement.createMany({
     data: [
       { title: ANNOUNCEMENTS[0], content: '<p>Kiểm tra cuối kỳ I diễn ra từ <strong>28/12/2026</strong> đến <strong>08/01/2027</strong>. Học sinh xem lịch chi tiết theo khối trên cổng.</p>', audience: 'SCHOOL', pinned: true, createdBy: principal.id, createdAt: daysFromNow(-2, 8) },
-      { title: ANNOUNCEMENTS[1], content: '<p>Học sinh khối 10 đăng ký câu lạc bộ STEM với giáo viên chủ nhiệm trước thứ Sáu tuần này.</p>', audience: 'GRADE', gradeLevel: 10, createdBy: principal.id, createdAt: daysFromNow(-1, 10) },
-      { title: ANNOUNCEMENTS[2], content: '<p>Buổi tư vấn tuyển sinh dành cho khối 12 vào sáng thứ Bảy tại hội trường.</p>', audience: 'GRADE', gradeLevel: 12, createdBy: principal.id, createdAt: daysFromNow(-3, 9) },
+      { title: ANNOUNCEMENTS[1], content: '<p>Học sinh khối 10 đăng ký câu lạc bộ STEM với giáo viên chủ nhiệm trước thứ Sáu tuần này.</p>', audience: 'GRADE', gradeId: grades.get(10)!, createdBy: principal.id, createdAt: daysFromNow(-1, 10) },
+      { title: ANNOUNCEMENTS[2], content: '<p>Buổi tư vấn tuyển sinh dành cho khối 12 vào sáng thứ Bảy tại hội trường.</p>', audience: 'GRADE', gradeId: grades.get(12)!, createdBy: principal.id, createdAt: daysFromNow(-3, 9) },
       { title: ANNOUNCEMENTS[3], content: '<p>Các em nộp 2 ảnh thẻ 3x4 cho cô/thầy chủ nhiệm trong tuần này.</p>', audience: 'CLASS', classId: homeroom10A2.id, createdBy: homeroom10A2.homeroom!, createdAt: daysFromNow(0, 7) },
       { title: ANNOUNCEMENTS[4], content: '<p>Toàn thể giáo viên họp hội đồng sư phạm lúc 14h00 thứ Hai đầu tháng 11 tại phòng họp.</p>', audience: 'TEACHERS', createdBy: principal.id, createdAt: daysFromNow(-1, 15) },
     ],
@@ -411,7 +411,7 @@ async function seedAll(tx: Tx, passwordHash: string) {
   await tx.event.createMany({
     data: [
       { title: EVENTS[0], location: 'Sân trường', startAt: daysFromNow(20, 7), endAt: daysFromNow(20, 11), createdBy: principal.id },
-      { title: EVENTS[1], location: 'Bảo tàng Chứng tích chiến tranh', audience: 'GRADE', gradeLevel: 11, startAt: daysFromNow(6, 7), endAt: daysFromNow(6, 11), createdBy: principal.id },
+      { title: EVENTS[1], location: 'Bảo tàng Chứng tích chiến tranh', audience: 'GRADE', gradeId: grades.get(11)!, startAt: daysFromNow(6, 7), endAt: daysFromNow(6, 11), createdBy: principal.id },
       { title: EVENTS[2], location: 'Phòng học 10A2', audience: 'CLASS', classId: homeroom10A2.id, startAt: daysFromNow(4, 8), endAt: daysFromNow(4, 10), createdBy: principal.id },
       { title: EVENTS[3], location: 'Phòng họp', audience: 'TEACHERS', startAt: daysFromNow(2, 14), endAt: daysFromNow(2, 16), createdBy: principal.id },
     ],
@@ -419,14 +419,15 @@ async function seedAll(tx: Tx, passwordHash: string) {
 
   // ── Công việc giao cho giáo viên ──
   const t = (code: string) => teacherByCode.get(code)!;
-  await tx.task.createMany({
-    data: [
-      { title: TASKS[0], createdBy: principal.id, assigneeId: t('GVTOAN1'), priority: 'HIGH', dueAt: daysFromNow(10, 17) },
-      { title: TASKS[1], createdBy: principal.id, assigneeId: t('GVVAN1'), status: 'IN_PROGRESS', dueAt: daysFromNow(3, 17) },
-      { title: TASKS[2], createdBy: principal.id, assigneeId: t('GVHOA1'), dueAt: daysFromNow(-1, 17) },
-      { title: TASKS[3], createdBy: principal.id, assigneeId: editor.id, dueAt: daysFromNow(21, 17) },
-    ],
-  });
+  const assign = (userId: bigint, status: 'TODO' | 'IN_PROGRESS' = 'TODO') => ({ assignees: { create: { userId, status } }, createdBy: principal.id, createdAt: daysFromNow(-5, 8) });
+  for (const data of [
+    { title: TASKS[0], ...assign(t('GVTOAN1')), priority: 'HIGH' as const, dueAt: daysFromNow(10, 17) },
+    { title: TASKS[1], ...assign(t('GVVAN1'), 'IN_PROGRESS'), dueAt: daysFromNow(3, 17) },
+    { title: TASKS[2], ...assign(t('GVHOA1')), dueAt: daysFromNow(-1, 17) },
+    { title: TASKS[3], ...assign(editor.id), dueAt: daysFromNow(21, 17) },
+  ]) {
+    await tx.task.create({ data });
+  }
 }
 
 main()

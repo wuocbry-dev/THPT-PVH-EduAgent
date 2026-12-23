@@ -46,7 +46,8 @@ import type {
   SubmitInput,
   UpdateTaskInput,
 } from './dto/tasks.dto.js';
-import { aggregateStatus, type AssigneeState } from './task-rules.js';
+import { taskSummary, type StatusCount, type TaskSummary } from './task-rules.js';
+import { COUNTED, PENDING_ASSIGNEE, TASK_OPEN, taskStatusWhere } from './task-where.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_SEC = 24 * 60 * 60;
@@ -55,20 +56,12 @@ const COMMENTS_PER_HOUR = 60;
 const SUBMISSIONS_PER_HOUR = 30;
 
 const WITH_USERS = {
-  assignee: { select: { fullName: true } },
+  // Người nhận đầu tiên còn trong việc (hiện tên khi việc giao cho một người; danh sách đầy đủ ở trang tiến độ).
+  assignees: { where: { removedAt: null }, orderBy: { id: 'asc' }, take: 1, select: { userId: true, user: { select: { fullName: true } } } },
   creator: { select: { fullName: true } },
 } satisfies Prisma.TaskInclude;
 
 type TaskRow = Prisma.TaskGetPayload<{ include: typeof WITH_USERS }>;
-
-// Người nhận còn tính vào mẫu số (đồng bộ với `counted` ở task-rules.ts).
-const COUNTED: Prisma.TaskAssigneeWhereInput = { removedAt: null, user: { status: 'ACTIVE' } };
-const ASSIGNEE_STATE = {
-  status: true,
-  completedAt: true,
-  removedAt: true,
-  user: { select: { status: true } },
-} satisfies Prisma.TaskAssigneeSelect;
 
 export type DeadlineItem = TaskDto;
 
@@ -96,13 +89,12 @@ const NO_DEPARTMENT = 'Chưa thuộc tổ';
 const FOLLOW_UP_MAX = 30;
 const PENDING_NAMES_MAX = 50;
 
+// Hạn chót phải sau lúc giao việc (CHECK ở CSDL).
+function assertFutureDue(dueAt: Date, after: Date, message = 'Hạn chót phải ở tương lai'): void {
+  if (dueAt.getTime() <= after.getTime()) throw new BadRequestException(message);
+}
+
 const fmt = (d: Date) => d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
-const stateOf = (a: { status: SettableTaskStatus; completedAt: Date | null; removedAt: Date | null; user: { status: string } }): AssigneeState => ({
-  status: a.status,
-  completedAt: a.completedAt,
-  removedAt: a.removedAt,
-  locked: a.user.status !== 'ACTIVE',
-});
 
 // F14 – công việc và hạn chót. Quyền: task:assign (giao/sửa/xóa việc, xem bài nộp), task:read:all (xem mọi việc và tiến độ),
 // task:read:own (chỉ việc mình được giao). Bước 37: một việc giao cho nhiều người (task_assignees), mỗi người có trạng thái
@@ -127,7 +119,7 @@ export class TasksService {
       where: {
         dueAt: { lte: new Date(Date.now() + withinHours * HOUR_MS) },
         ...(scope === 'all'
-          ? { status: { not: 'DONE' } }
+          ? TASK_OPEN
           : { assignees: { some: { userId: BigInt(user.id), removedAt: null, status: { not: 'DONE' } } } }),
       },
       include: WITH_USERS,
@@ -139,33 +131,30 @@ export class TasksService {
   async list(user: AuthUser, query: ListTasksQuery): Promise<TaskDto[]> {
     const scope = this.readScope(user);
     const now = new Date();
-    const where: Prisma.TaskWhereInput = {
-      dueAt: {
-        gte: query.dueFrom ? new Date(query.dueFrom) : undefined,
-        lte: query.dueTo ? new Date(query.dueTo) : undefined,
+    const filters: Prisma.TaskWhereInput[] = [
+      {
+        dueAt: {
+          gte: query.dueFrom ? new Date(query.dueFrom) : undefined,
+          lte: query.dueTo ? new Date(query.dueTo) : undefined,
+        },
       },
-    };
+    ];
     if (scope === 'all') {
-      if (query.assigneeId) where.assignees = { some: { userId: parseId(query.assigneeId), removedAt: null } };
-      if (query.status === 'OVERDUE') {
-        where.status = { not: 'DONE' };
-        where.dueAt = { ...(where.dueAt as object), lt: now };
-      } else if (query.status) {
-        where.status = query.status;
-      }
+      if (query.assigneeId) filters.push({ assignees: { some: { userId: parseId(query.assigneeId), removedAt: null } } });
+      if (query.status) filters.push(taskStatusWhere(query.status, now));
     } else {
       // Người chỉ có task:read:own luôn bị ép về việc của mình, lọc theo trạng thái riêng của mình.
       const mine: Prisma.TaskAssigneeWhereInput = { userId: BigInt(user.id), removedAt: null };
       if (query.status === 'OVERDUE') {
         mine.status = { not: 'DONE' };
-        where.dueAt = { ...(where.dueAt as object), lt: now };
+        filters.push({ dueAt: { lt: now } });
       } else if (query.status) {
         mine.status = query.status;
       }
-      where.assignees = { some: mine };
+      filters.push({ assignees: { some: mine } });
     }
     const tasks = await this.prisma.task.findMany({
-      where,
+      where: { AND: filters },
       include: WITH_USERS,
       orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
       take: MAX_LIST,
@@ -226,26 +215,21 @@ export class TasksService {
       ...input.assignees,
       userIds: [...(input.assigneeId ? [input.assigneeId] : []), ...(input.assignees?.userIds ?? [])],
     };
+    assertFutureDue(input.dueAt, new Date());
     const people = await this.resolveSelection(selection);
     const first = input.assigneeId ? BigInt(input.assigneeId) : people[0];
-    const task = await this.prisma.$transaction(async (tx) => {
-      // Trigger CSDL thêm người nhận đầu tiên (tasks.assignee_id); thêm những người còn lại.
-      const created = await tx.task.create({
-        data: {
-          title: stripHtml(input.title),
-          description: input.description ? stripHtml(input.description) : null,
-          assigneeId: first,
-          createdBy: BigInt(user.id),
-          priority: input.priority,
-          dueAt: input.dueAt,
-        },
-        include: WITH_USERS,
-      });
-      await tx.taskAssignee.createMany({
-        data: people.map((userId) => ({ taskId: created.id, userId })),
-        skipDuplicates: true,
-      });
-      return created;
+    // Người được chọn đích danh đứng đầu danh sách người nhận.
+    const ordered = [first, ...people.filter((p) => p !== first)];
+    const task = await this.prisma.task.create({
+      data: {
+        title: stripHtml(input.title),
+        description: input.description ? stripHtml(input.description) : null,
+        createdBy: BigInt(user.id),
+        priority: input.priority,
+        dueAt: input.dueAt,
+        assignees: { create: ordered.map((userId) => ({ userId })) },
+      },
+      include: WITH_USERS,
     });
     await this.record(user, 'create', task, meta, {
       title: task.title,
@@ -281,44 +265,37 @@ export class TasksService {
     }
     if (input.priority !== undefined) data.priority = input.priority;
     if (input.dueAt !== undefined) {
+      // Trạng thái quá hạn tính theo hạn mới; bộ lập lịch (A06) được nhắc lại cho hạn mới nên xóa các mốc nhắc cũ.
+      assertFutureDue(input.dueAt, existing.createdAt, 'Hạn chót phải sau thời điểm giao việc');
       data.dueAt = input.dueAt;
-      // Đổi hạn: việc đã bị đánh OVERDUE mà hạn mới còn ở tương lai thì mở lại (theo trạng thái người nhận), và bộ lập
-      // lịch (A06) được nhắc lại cho hạn mới nên xóa các mốc nhắc cũ.
-      if (existing.status === 'OVERDUE' && input.dueAt.getTime() > Date.now()) {
-        data.status = aggregateStatus(await this.states(existing.id), 'TODO').status;
-      }
     }
-    let replace: { from: bigint; to: bigint } | null = null;
+    let replace: { from: bigint | null; to: bigint } | null = null;
     if (input.assigneeId !== undefined) {
       const to = await this.activeAssigneeOrThrow(input.assigneeId);
       const live = await this.prisma.taskAssignee.findMany({ where: { taskId: existing.id, removedAt: null } });
       if (live.length > 1) {
         throw new BadRequestException('Việc có nhiều người nhận: thêm hoặc gỡ người nhận ở trang tiến độ của việc');
       }
-      if (to !== existing.assigneeId) {
-        replace = { from: live[0]?.userId ?? existing.assigneeId, to };
-        data.assigneeId = to;
-      }
+      if (live[0]?.userId !== to) replace = { from: live[0]?.userId ?? null, to };
     }
     const task = await this.prisma.$transaction(async (tx) => {
       // Chỉ xóa mốc nhắc của đúng công việc này, và chỉ khi hạn chót thật sự đổi.
       if (input.dueAt !== undefined && input.dueAt.getTime() !== existing.dueAt.getTime()) {
-        await tx.taskReminder.deleteMany({ where: { taskId: existing.id } });
+        await tx.taskReminder.deleteMany({ where: { assignee: { taskId: existing.id } } });
       }
       if (replace) {
         // Người cũ được đánh dấu đã gỡ (giữ bài nộp, bình luận); người mới bắt đầu từ TODO.
-        await tx.taskAssignee.updateMany({
-          where: { taskId: existing.id, userId: replace.from, removedAt: null },
-          data: { removedAt: new Date(), removedBy: BigInt(user.id) },
-        });
+        if (replace.from !== null) {
+          await tx.taskAssignee.updateMany({
+            where: { taskId: existing.id, userId: replace.from, removedAt: null },
+            data: { removedAt: new Date(), removedBy: BigInt(user.id) },
+          });
+        }
         await tx.taskAssignee.upsert({
           where: { taskId_userId: { taskId: existing.id, userId: replace.to } },
           create: { taskId: existing.id, userId: replace.to },
           update: { removedAt: null, removedBy: null, status: 'TODO', completedAt: null },
         });
-        const agg = aggregateStatus(await this.states(existing.id, tx), existing.status);
-        data.status = existing.status === 'OVERDUE' && agg.status !== 'DONE' ? 'OVERDUE' : agg.status;
-        data.completedAt = agg.completedAt;
       }
       return tx.task.update({
         where: { id: existing.id },
@@ -366,7 +343,8 @@ export class TasksService {
       );
     }
     const note = opts.note === undefined ? undefined : opts.note ? stripHtml(opts.note).trim() || null : null;
-    const task = await this.prisma.$transaction(async (tx) => {
+    const before = (await this.summaries([existing])).get(existing.id)!.status;
+    await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       await tx.taskAssignee.updateMany({
         where: { id: { in: targets }, status: { not: status } },
@@ -376,20 +354,14 @@ export class TasksService {
       if (note !== undefined && targets.length === 1) {
         await tx.taskAssignee.update({ where: { id: targets[0] }, data: { note } });
       }
-      const agg = aggregateStatus(await this.states(existing.id, tx), existing.status);
-      return tx.task.update({
-        where: { id: existing.id },
-        data: { status: agg.status, completedAt: agg.completedAt },
-        include: WITH_USERS,
-      });
     });
-    await this.record(user, 'update_status', task, meta, {
-      from: existing.status,
+    await this.record(user, 'update_status', existing, meta, {
+      from: before,
       to: status,
       assignees: targets.length,
       ...(opts.userId ? { userId: opts.userId } : {}),
     });
-    return (await this.toDtos([task], user))[0];
+    return (await this.toDtos([existing], user))[0];
   }
 
   async remove(
@@ -400,7 +372,7 @@ export class TasksService {
     assertPermission(user, 'task:assign');
     const existing = await this.findOrThrow(id);
     const fileIds = (
-      await this.prisma.taskSubmissionFile.findMany({ where: { submission: { taskId: existing.id } }, select: { fileId: true } })
+      await this.prisma.taskSubmissionFile.findMany({ where: { submission: { assignee: { taskId: existing.id } } }, select: { fileId: true } })
     ).map((f) => f.fileId);
     await this.prisma.task.delete({ where: { id: existing.id } });
     // Tệp của bài nộp nằm ở kho riêng tư: xoá luôn object, không để mồ côi.
@@ -458,11 +430,6 @@ export class TasksService {
       if (revived.length) await tx.taskAssignee.updateMany({ where: { id: { in: revived } }, data: { removedAt: null, removedBy: null } });
       const total = (await tx.taskAssignee.count({ where: { taskId: task.id, removedAt: null } }));
       if (total > TASK_MAX_ASSIGNEES) throw new BadRequestException(`Một việc giao tối đa ${TASK_MAX_ASSIGNEES} người`);
-      const agg = aggregateStatus(await this.states(task.id, tx), task.status);
-      await tx.task.update({
-        where: { id: task.id },
-        data: { status: task.status === 'OVERDUE' && agg.status !== 'DONE' ? 'OVERDUE' : agg.status, completedAt: agg.completedAt },
-      });
       return [...fresh, ...existing.filter((e) => revived.includes(e.id)).map((e) => e.userId)];
     });
     await this.record(user, 'add_assignees', task, meta, { added: added.length });
@@ -481,23 +448,10 @@ export class TasksService {
     const row = await this.activeAssignee(task.id, userId);
     if (!row) throw new NotFoundException('Người này không có trong danh sách nhận việc');
     await this.prisma.$transaction(async (tx) => {
-      const others = await tx.taskAssignee.findFirst({
-        where: { taskId: task.id, ...COUNTED, id: { not: row.id } },
-        orderBy: { id: 'asc' },
-      });
+      const others = await tx.taskAssignee.count({ where: { taskId: task.id, ...COUNTED, id: { not: row.id } } });
       // Phải còn ít nhất một người nhận còn tính (tài khoản đang hoạt động).
-      if (!others) throw new BadRequestException('Việc phải còn ít nhất một người nhận; muốn huỷ việc thì xoá việc');
+      if (others === 0) throw new BadRequestException('Việc phải còn ít nhất một người nhận; muốn huỷ việc thì xoá việc');
       await tx.taskAssignee.update({ where: { id: row.id }, data: { removedAt: new Date(), removedBy: BigInt(user.id) } });
-      const agg = aggregateStatus(await this.states(task.id, tx), task.status);
-      await tx.task.update({
-        where: { id: task.id },
-        data: {
-          // tasks.assignee_id luôn là một người còn nhận (API cũ đọc trường này).
-          assigneeId: task.assigneeId === row.userId ? others.userId : undefined,
-          status: task.status === 'OVERDUE' && agg.status !== 'DONE' ? 'OVERDUE' : agg.status,
-          completedAt: agg.completedAt,
-        },
-      });
     });
     await this.record(user, 'remove_assignee', task, meta, { userId });
     return this.progress(user, id);
@@ -509,7 +463,7 @@ export class TasksService {
     this.assertCanSeeProgress(user);
     const all = can(user, 'task:read:all') && !opts.multiOnly;
     const tasks = await this.prisma.task.findMany({
-      where: { status: { not: 'DONE' }, ...(all ? {} : { createdBy: BigInt(user.id) }) },
+      where: { ...TASK_OPEN, ...(all ? {} : { createdBy: BigInt(user.id) }) },
       select: {
         id: true,
         title: true,
@@ -574,7 +528,7 @@ export class TasksService {
     now = new Date(),
   ): Promise<{ title: string; recipients: number; groupsLabel: string }> {
     assertPermission(user, 'task:assign');
-    if (input.dueAt.getTime() <= now.getTime()) throw new BadRequestException('Hạn chót phải ở tương lai');
+    assertFutureDue(input.dueAt, now);
     const title = stripHtml(input.title).trim();
     if (!title) throw new BadRequestException('Chưa nhập tên công việc');
     const people = await this.resolveSelection({
@@ -598,7 +552,7 @@ export class TasksService {
   async previewRemind(user: AuthUser, id: string): Promise<{ title: string; pending: number; remindedToday: boolean }> {
     assertPermission(user, 'task:assign');
     const task = await this.findOrThrow(id);
-    const pending = await this.prisma.taskAssignee.count({ where: { taskId: task.id, ...COUNTED, status: { not: 'DONE' } } });
+    const pending = await this.prisma.taskAssignee.count({ where: { taskId: task.id, ...PENDING_ASSIGNEE } });
     const last = await this.prisma.auditLog.findFirst({
       where: { action: 'task.remind', targetType: 'task', targetId: task.id, createdAt: { gt: new Date(Date.now() - DAY_SEC * 1000) } },
       select: { id: true },
@@ -613,7 +567,7 @@ export class TasksService {
     assertPermission(user, 'task:assign');
     const task = await this.findOrThrow(id);
     const pending = await this.prisma.taskAssignee.findMany({
-      where: { taskId: task.id, ...COUNTED, status: { not: 'DONE' } },
+      where: { taskId: task.id, ...PENDING_ASSIGNEE },
       select: { userId: true, user: { select: { telegramChatId: true, fullName: true } } },
     });
     if (pending.length === 0) return { reminded: 0 };
@@ -657,13 +611,13 @@ export class TasksService {
 
     const [broadcasts, comments, submissions] = await Promise.all([
       this.prisma.taskComment.findMany({
-        where: { taskId: task.id, assigneeId: null },
+        where: { taskId: task.id },
         include: { author: { select: { fullName: true } } },
         orderBy: { createdAt: 'asc' },
       }),
       thread
         ? this.prisma.taskComment.findMany({
-            where: { taskId: task.id, assigneeId: thread.id },
+            where: { assigneeId: thread.id },
             include: { author: { select: { fullName: true } } },
             orderBy: { createdAt: 'asc' },
           })
@@ -725,7 +679,7 @@ export class TasksService {
     const { count } = await this.limits.increment('task-comment', user.id, 3600);
     if (count > COMMENTS_PER_HOUR) throw new HttpException('Bạn gửi quá nhiều tin, thử lại sau ít phút', HttpStatus.TOO_MANY_REQUESTS);
     const row = await this.prisma.taskComment.create({
-      data: { taskId: task.id, assigneeId: thread?.id ?? null, authorId: BigInt(user.id), body },
+      data: { ...(thread ? { assigneeId: thread.id } : { taskId: task.id }), authorId: BigInt(user.id), body },
       include: { author: { select: { fullName: true } } },
     });
     await this.record(user, 'comment', task, meta, { thread: thread ? 'private' : 'broadcast' });
@@ -769,7 +723,6 @@ export class TasksService {
     const submission = await this.prisma.$transaction(async (tx) => {
       const created = await tx.taskSubmission.create({
         data: {
-          taskId: task.id,
           assigneeId: self.id,
           content,
           files: { create: files.map((f, i) => ({ fileId: f.id, position: i })) },
@@ -777,8 +730,6 @@ export class TasksService {
       });
       if (input.markDone) {
         await tx.taskAssignee.updateMany({ where: { id: self.id, status: { not: 'DONE' } }, data: { status: 'DONE', completedAt: new Date() } });
-        const agg = aggregateStatus(await this.states(task.id, tx), task.status);
-        await tx.task.update({ where: { id: task.id }, data: { status: agg.status, completedAt: agg.completedAt } });
       }
       return created;
     });
@@ -797,11 +748,11 @@ export class TasksService {
     this.readScope(user, true);
     const link = await this.prisma.taskSubmissionFile.findUnique({
       where: { fileId: parseId(fileId) },
-      include: { file: true, submission: { include: { assignee: { select: { userId: true } } } } },
+      include: { file: true, submission: { include: { assignee: { select: { userId: true, taskId: true } } } } },
     });
     const ok =
       !!link &&
-      link.submission.taskId === parseId(id) &&
+      link.submission.assignee.taskId === parseId(id) &&
       (link.submission.assignee.userId.toString() === user.id || can(user, 'task:assign'));
     if (!link || !ok) throw new NotFoundException('Không tìm thấy tệp');
     await this.audit.record({
@@ -809,7 +760,7 @@ export class TasksService {
       channel: meta.channel ?? 'web',
       action: 'task.file_download',
       targetType: 'task',
-      targetId: link.submission.taskId.toString(),
+      targetId: link.submission.assignee.taskId.toString(),
       params: { fileId },
       ok: true,
       ip: meta.ip,
@@ -851,9 +802,20 @@ export class TasksService {
     return this.prisma.taskAssignee.findFirst({ where: { taskId, userId: BigInt(userId), removedAt: null } });
   }
 
-  private async states(taskId: bigint, tx: Prisma.TransactionClient = this.prisma): Promise<AssigneeState[]> {
-    const rows = await tx.taskAssignee.findMany({ where: { taskId }, select: ASSIGNEE_STATE });
-    return rows.map(stateOf);
+  // Trạng thái chung, số người còn tính và đã xong của từng việc (một truy vấn cho cả danh sách).
+  private async summaries(tasks: { id: bigint; dueAt: Date }[]): Promise<Map<bigint, TaskSummary>> {
+    const rows = await this.prisma.taskAssignee.groupBy({
+      by: ['taskId', 'status'],
+      where: { taskId: { in: tasks.map((t) => t.id) }, ...COUNTED },
+      _count: { _all: true },
+      _max: { completedAt: true },
+    });
+    const counts = new Map<bigint, StatusCount[]>();
+    for (const r of rows) {
+      counts.set(r.taskId, [...(counts.get(r.taskId) ?? []), { status: r.status, count: r._count._all, lastCompletedAt: r._max.completedAt }]);
+    }
+    const now = new Date();
+    return new Map(tasks.map((t) => [t.id, taskSummary(counts.get(t.id) ?? [], t.dueAt, now)]));
   }
 
   private async activeAssigneeOrThrow(assigneeId: string): Promise<bigint> {
@@ -920,34 +882,31 @@ export class TasksService {
   private async toDtos(tasks: TaskRow[], viewer: AuthUser): Promise<TaskDto[]> {
     if (tasks.length === 0) return [];
     const ids = tasks.map((t) => t.id);
-    const [groups, mine] = await Promise.all([
-      this.prisma.taskAssignee.groupBy({
-        by: ['taskId', 'status'],
-        where: { taskId: { in: ids }, ...COUNTED },
-        _count: { _all: true },
-      }),
+    const [summaries, mine] = await Promise.all([
+      this.summaries(tasks),
       this.prisma.taskAssignee.findMany({
         where: { taskId: { in: ids }, userId: BigInt(viewer.id), removedAt: null },
         select: { taskId: true, status: true },
       }),
     ]);
     return tasks.map((task) => {
-      const own = groups.filter((g) => g.taskId === task.id);
+      const summary = summaries.get(task.id)!;
+      const first = task.assignees[0];
       return {
         id: task.id.toString(),
         title: task.title,
         description: task.description,
-        assigneeId: task.assigneeId.toString(),
-        assigneeName: task.assignee.fullName,
+        assigneeId: first?.userId.toString() ?? '',
+        assigneeName: first?.user.fullName ?? 'Chưa có người nhận',
         createdById: task.createdBy.toString(),
         createdByName: task.creator.fullName,
         priority: task.priority,
-        status: task.status,
+        status: summary.status,
         dueAt: task.dueAt.toISOString(),
-        completedAt: task.completedAt?.toISOString() ?? null,
-        overdue: task.status !== 'DONE' && task.dueAt.getTime() < Date.now(),
-        assigneeCount: own.reduce((s, g) => s + g._count._all, 0),
-        doneCount: own.find((g) => g.status === 'DONE')?._count._all ?? 0,
+        completedAt: summary.completedAt?.toISOString() ?? null,
+        overdue: summary.status === 'OVERDUE',
+        assigneeCount: summary.total,
+        doneCount: summary.done,
         myStatus: mine.find((m) => m.taskId === task.id)?.status ?? null,
       };
     });

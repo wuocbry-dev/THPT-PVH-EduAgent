@@ -13,7 +13,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RevalidateService } from '../../infrastructure/revalidate/revalidate.service.js';
 import { audienceTargets, resolveTarget, viewerScope, visibleWhere } from '../announcements/audience.js';
 import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
-import { upcomingOffsets } from '../email-notify/event-reminders.service.js';
+import { offsetRows, offsetsOf, REMIND_OFFSETS, upcomingOffsets } from '../email-notify/event-reminders.service.js';
 import { ImportantQuotaService } from '../notifications/important-quota.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import type {
@@ -21,11 +21,12 @@ import type {
   ListEventsQuery,
   UpdateEventInput,
 } from './dto/events.dto.js';
-import { CLASS_NAME_SELECT, classNameOf, type ClassNameParts } from '../academic/class-name.js';
+import { CLASS_NAME_SELECT, classNameOf } from '../academic/class-name.js';
+import { GRADE_LEVEL, gradeIdOf, levelOf } from '../academic/grade.js';
 
 const MAX_LIST = 300;
-const WITH_CLASS = { class: { select: { ...CLASS_NAME_SELECT } } } satisfies Prisma.EventInclude;
-type EventRow = Event & { class: ClassNameParts | null };
+const WITH_CLASS = { class: { select: { ...CLASS_NAME_SELECT } }, grade: GRADE_LEVEL, remindOffsets: REMIND_OFFSETS } satisfies Prisma.EventInclude;
+type EventRow = Prisma.EventGetPayload<{ include: typeof WITH_CLASS }>;
 
 // F15 – lịch sự kiện của trường. Xem: công khai (chỉ sự kiện toàn trường); trong cổng thêm sự kiện theo khối/lớp/chỉ
 // nhân sự đúng đối tượng (bước 20). Thêm/sửa/xóa: cần post:approve (biên tập, BGH).
@@ -82,7 +83,7 @@ export class EventsService {
   // Người có post:approve đặt được mọi đối tượng (lớp phải thuộc năm học hiện hành).
   private async target(user: AuthUser, input: { audience?: EventDto['audience']; gradeLevel?: number | null; classId?: string | null }) {
     const t = resolveTarget({ ...input, audience: input.audience ?? 'SCHOOL' }, await audienceTargets(this.prisma, user, true));
-    return { audience: t.audience, gradeLevel: t.gradeLevel, classId: t.classId };
+    return { audience: t.audience, gradeId: await gradeIdOf(this.prisma, t.gradeLevel), classId: t.classId };
   }
 
   // Bước 39: kiểm một sự kiện sẽ tạo (bước trong kế hoạch của Trợ lý AI) mà không ghi gì: quyền và đối tượng.
@@ -123,13 +124,13 @@ export class EventsService {
         createdBy: BigInt(user.id),
         ...target,
         // Mốc đã qua lúc tạo bị bỏ (không gửi bù).
-        remindOffsets: upcomingOffsets(input.remindOffsets ?? (await this.defaultOffsets()), input.startAt, new Date()),
+        remindOffsets: { create: offsetRows(upcomingOffsets(input.remindOffsets ?? (await this.defaultOffsets()), input.startAt, new Date())) },
         important: !!input.important,
       },
       include: WITH_CLASS,
     });
     if (event.important) await this.important.consume(user);
-    await this.record(user, 'create', event, ip, { title: event.title, important: event.important || undefined, remind: event.remindOffsets }, channel);
+    await this.record(user, 'create', event, ip, { title: event.title, important: event.important || undefined, remind: offsetsOf(event) }, channel);
     return toEventDto(event);
   }
 
@@ -154,11 +155,11 @@ export class EventsService {
     // Đổi giờ sau khi đã nhắc: ghi giờ cũ (giữ giờ của lần đổi đầu) + hạn gộp 10 phút → một thư "Sự kiện đổi giờ".
     const moved = startAt.getTime() !== existing.startAt.getTime();
     const reminded = moved ? await this.prisma.eventReminder.count({ where: { eventId: existing.id } }) : 0;
-    const offsets = input.remindOffsets !== undefined || moved ? upcomingOffsets(input.remindOffsets ?? existing.remindOffsets, startAt, now) : undefined;
+    const offsets = input.remindOffsets !== undefined || moved ? upcomingOffsets(input.remindOffsets ?? offsetsOf(existing), startAt, now) : undefined;
     const event = await this.prisma.event.update({
       where: { id: existing.id },
       data: {
-        remindOffsets: offsets,
+        remindOffsets: offsets ? { deleteMany: {}, create: offsetRows(offsets) } : undefined,
         important: input.important === undefined ? undefined : input.important,
         ...(reminded > 0
           ? { rescheduledFrom: existing.rescheduledFrom ?? existing.startAt, rescheduleNoticeAt: new Date(now.getTime() + EVENT_RESCHEDULE_DEBOUNCE_MIN * 60_000) }
@@ -193,9 +194,10 @@ export class EventsService {
     await this.record(user, 'delete', existing, ip, { title: existing.title });
   }
 
-  private async findOrThrow(id: string): Promise<Event> {
+  private async findOrThrow(id: string): Promise<EventRow> {
     const event = await this.prisma.event.findUnique({
       where: { id: parseId(id) },
+      include: WITH_CLASS,
     });
     if (!event) throw new NotFoundException('Không tìm thấy sự kiện');
     return event;
@@ -232,10 +234,10 @@ function toEventDto(event: EventRow): EventDto {
     startAt: event.startAt.toISOString(),
     endAt: event.endAt.toISOString(),
     audience: event.audience,
-    gradeLevel: event.gradeLevel,
+    gradeLevel: levelOf(event),
     classId: event.classId?.toString() ?? null,
     className: classNameOf(event.class) ?? null,
-    remindOffsets: event.remindOffsets,
+    remindOffsets: offsetsOf(event),
     important: event.important,
   };
 }

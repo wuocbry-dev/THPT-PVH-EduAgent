@@ -10,6 +10,7 @@ import {
   scoreSections,
   type BriefFacts,
 } from './brief-rules.js';
+import { clockValue } from '../../common/utils/clock.js';
 
 const DAY = '2026-11-16'; // Thứ Hai
 const at = (hhmm: string) => new Date(`${DAY}T${hhmm}:00+07:00`).toISOString();
@@ -76,15 +77,15 @@ describe('vai trò và cài đặt bản tin', () => {
     expect(resolveBriefPref('principal', null)).toMatchObject({ enabled: true, isDefault: true, time: '06:30', channel: 'auto' });
     expect(resolveBriefPref('admin', null).enabled).toBe(true);
     expect(resolveBriefPref('teacher', null).enabled).toBe(false);
-    expect(resolveBriefPref('teacher', { enabled: true, time: '05:45', channel: 'web', lastSentOn: null })).toMatchObject({
+    expect(resolveBriefPref('teacher', { enabled: true, sendTime: clockValue('05:45')!, channel: 'web', lastSentOn: null })).toMatchObject({
       enabled: true,
       isDefault: false,
       time: '05:45',
       channel: 'web',
     });
-    expect(resolveBriefPref('principal', { enabled: false, time: '06:30', channel: 'auto', lastSentOn: null }).enabled).toBe(false);
+    expect(resolveBriefPref('principal', { enabled: false, sendTime: clockValue('06:30')!, channel: 'auto', lastSentOn: null }).enabled).toBe(false);
     // Dòng chỉ dùng để giữ chỗ gửi (enabled rỗng) vẫn theo mặc định.
-    expect(resolveBriefPref('admin', { enabled: null, time: '06:30', channel: 'auto', lastSentOn: new Date() }).isDefault).toBe(true);
+    expect(resolveBriefPref('admin', { enabled: null, sendTime: clockValue('06:30')!, channel: 'auto', lastSentOn: new Date() }).isDefault).toBe(true);
     expect(resolveBriefPref(null, null).enabled).toBe(false);
   });
 });

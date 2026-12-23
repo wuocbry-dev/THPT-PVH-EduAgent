@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Env } from '../../config/env.validation.js';
 import { parseId } from '../../common/utils/parse-id.js';
-import type { AgentRoutine } from '../../generated/prisma/client.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AGENT_QUEUE, JOB_ROUTINE, routineSchedulerId } from '../../infrastructure/queue/queue.constants.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
@@ -20,6 +20,7 @@ import { AgentActionsService } from '../agent-actions/agent-actions.service.js';
 import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { describeSchedule, normalizeSchedule, routineCron, toScheduleDto } from './routine-rules.js';
+import { clockValue } from '../../common/utils/clock.js';
 
 // Dữ liệu một tác vụ định kỳ (tool create_routine gửi lên, lưu trong agent_actions.args cho tới khi xác nhận).
 export const routineInputSchema = z.object({
@@ -32,7 +33,10 @@ export const routineInputSchema = z.object({
 });
 export type RoutineInput = z.infer<typeof routineInputSchema>;
 
-export function toRoutineDto(r: AgentRoutine): RoutineDto {
+export const WITH_WEEKDAYS = { weekdays: { select: { weekday: true } } } as const;
+export type RoutineRow = Prisma.AgentRoutineGetPayload<{ include: typeof WITH_WEEKDAYS }>;
+
+export function toRoutineDto(r: RoutineRow): RoutineDto {
   const schedule = toScheduleDto(r);
   return {
     id: r.id.toString(),
@@ -127,10 +131,11 @@ export class RoutinesService implements OnModuleInit {
         title: input.title,
         prompt: input.prompt,
         frequency: checked.schedule.frequency,
-        weekdays: checked.schedule.weekdays,
-        time: checked.schedule.time,
+        weekdays: { create: checked.schedule.weekdays.map((weekday) => ({ weekday })) },
+        runTime: clockValue(checked.schedule.time)!,
         channel: input.channel,
       },
+      include: WITH_WEEKDAYS,
     });
     await this.schedule(row);
     await this.audit.record({
@@ -139,7 +144,7 @@ export class RoutinesService implements OnModuleInit {
       action: 'routine.create',
       targetType: 'agent_routine',
       targetId: row.id.toString(),
-      params: { frequency: row.frequency, weekdays: row.weekdays, time: row.time },
+      params: { frequency: row.frequency, weekdays: checked.schedule.weekdays, time: checked.schedule.time },
       ok: true,
       ip,
     });
@@ -148,7 +153,7 @@ export class RoutinesService implements OnModuleInit {
 
   async list(user: AuthUser): Promise<RoutineListDto> {
     this.assertStaff(user);
-    const rows = await this.prisma.agentRoutine.findMany({ where: { ownerId: BigInt(user.id) }, orderBy: { id: 'asc' } });
+    const rows = await this.prisma.agentRoutine.findMany({ where: { ownerId: BigInt(user.id) }, include: WITH_WEEKDAYS, orderBy: { id: 'asc' } });
     return { items: rows.map(toRoutineDto), limit: await this.limit() };
   }
 
@@ -159,6 +164,7 @@ export class RoutinesService implements OnModuleInit {
       where: { id: row.id },
       // Bật lại sau khi tự tắt: bắt đầu chuỗi lỗi mới.
       data: enabled ? { enabled: true, failCount: 0, disabledReason: null } : { enabled: false },
+      include: WITH_WEEKDAYS,
     });
     if (enabled) await this.schedule(updated);
     else await this.queue.removeScheduler(AGENT_QUEUE, routineSchedulerId(row.id.toString()));
@@ -183,13 +189,13 @@ export class RoutinesService implements OnModuleInit {
   }
 
   // Chủ sở hữu (hoặc 404 cho người khác, không lộ tác vụ tồn tại).
-  async findOwned(user: AuthUser, id: string): Promise<AgentRoutine> {
-    const row = await this.prisma.agentRoutine.findUnique({ where: { id: parseId(id) } });
+  async findOwned(user: AuthUser, id: string): Promise<RoutineRow> {
+    const row = await this.prisma.agentRoutine.findUnique({ where: { id: parseId(id) }, include: WITH_WEEKDAYS });
     if (!row || row.ownerId.toString() !== user.id) throw new NotFoundException('Không tìm thấy tác vụ');
     return row;
   }
 
-  async schedule(row: AgentRoutine): Promise<boolean> {
+  async schedule(row: RoutineRow): Promise<boolean> {
     if (!row.enabled || !this.proactive) return false;
     return this.queue.upsertCron(AGENT_QUEUE, routineSchedulerId(row.id.toString()), routineCron(toScheduleDto(row)), JOB_ROUTINE, {
       routineId: row.id.toString(),

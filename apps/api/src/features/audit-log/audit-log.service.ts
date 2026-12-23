@@ -49,7 +49,8 @@ export class AuditLogService {
           userId: entry.userId ? BigInt(entry.userId) : null,
           channel: entry.channel,
           action: entry.action,
-          targetType: entry.targetType,
+          // Loại đối tượng chỉ có nghĩa khi kèm mã (CHECK ở CSDL).
+          targetType: entry.targetId ? entry.targetType : null,
           targetId: entry.targetId ? BigInt(entry.targetId) : null,
           payload: {
             params: entry.params,

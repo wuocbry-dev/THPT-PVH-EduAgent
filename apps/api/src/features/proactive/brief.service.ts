@@ -42,6 +42,8 @@ import {
   type TeacherFacts,
 } from './brief-rules.js';
 import { briefMessage, briefSystemPrompt } from './proactive-prompts.js';
+import { TASK_OPEN } from '../tasks/task-where.js';
+import { clockValue } from '../../common/utils/clock.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DUE_SOON_MS = 48 * 60 * 60 * 1000;
@@ -121,8 +123,8 @@ export class BriefService {
     if (!briefProfile(user.roles)) throw new BadRequestException('Vai trò của bạn chưa có bản tin sáng');
     await this.prisma.agentPreference.upsert({
       where: { userId_kind: { userId: BigInt(user.id), kind: 'BRIEF' } },
-      create: { userId: BigInt(user.id), kind: 'BRIEF', enabled: input.enabled, time: input.time, channel: input.channel },
-      update: { enabled: input.enabled, time: input.time, channel: input.channel },
+      create: { userId: BigInt(user.id), kind: 'BRIEF', enabled: input.enabled, sendTime: clockValue(input.time)!, channel: input.channel },
+      update: { enabled: input.enabled, sendTime: clockValue(input.time)!, channel: input.channel },
     });
     await this.syncSchedule(user.id, input.enabled, input.time);
     await this.audit.record({ userId: user.id, channel: 'web', action: 'agent.brief_preference', params: { ...input }, ok: true, ip });
@@ -279,7 +281,7 @@ export class BriefService {
       can(user, 'post:schedule')
         ? this.prisma.post.findMany({ where: { status: 'SCHEDULED', publishAt: { gte: start, lt: end } }, select: { title: true, publishAt: true }, orderBy: { publishAt: 'asc' } })
         : null,
-      can(user, 'task:read:all') ? this.prisma.task.count({ where: { status: { not: 'DONE' }, dueAt: { lt: now } } }) : null,
+      can(user, 'task:read:all') ? this.prisma.task.count({ where: { ...TASK_OPEN, dueAt: { lt: now } } }) : null,
       can(user, 'system:read') ? this.prisma.systemAlert.count({ where: { resolvedAt: null } }) : null,
     ]);
     return {
@@ -296,7 +298,7 @@ export class BriefService {
     const [week, tasks, unread] = await Promise.all([
       this.timetable.mine(user, day).catch(() => null),
       this.prisma.taskAssignee.findMany({
-        where: { userId: BigInt(user.id), removedAt: null, status: { not: 'DONE' }, task: { status: { not: 'DONE' }, dueAt: { lt: new Date(now.getTime() + DUE_SOON_MS) } } },
+        where: { userId: BigInt(user.id), removedAt: null, status: { not: 'DONE' }, task: { dueAt: { lt: new Date(now.getTime() + DUE_SOON_MS) } } },
         select: { task: { select: { title: true, dueAt: true } } },
         orderBy: { task: { dueAt: 'asc' } },
       }),

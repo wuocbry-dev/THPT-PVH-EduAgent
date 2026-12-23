@@ -1,6 +1,7 @@
 import type { SettableTaskStatus, TaskStatus } from '@pvh/shared';
 
 // Hàm thuần của việc giao nhiều người (bước 37).
+// Trạng thái chung của việc KHÔNG lưu ở CSDL: luôn tính từ trạng thái riêng của người nhận và hạn (như view v_tasks).
 
 export interface AssigneeState {
   status: SettableTaskStatus;
@@ -10,28 +11,42 @@ export interface AssigneeState {
   locked: boolean;
 }
 
+// Số người nhận còn tính theo trạng thái (một dòng mỗi trạng thái, vd. kết quả groupBy).
+export interface StatusCount {
+  status: SettableTaskStatus;
+  count: number;
+  lastCompletedAt: Date | null;
+}
+
+export interface TaskSummary {
+  status: TaskStatus;
+  completedAt: Date | null;
+  total: number;
+  done: number;
+}
+
 // Người nhận còn tính vào mẫu số: chưa bị gỡ khỏi việc, tài khoản còn hoạt động.
 export const counted = (a: Pick<AssigneeState, 'removedAt' | 'locked'>): boolean => !a.removedAt && !a.locked;
 
-export function progressOf(rows: AssigneeState[]): { total: number; done: number } {
-  const live = rows.filter(counted);
-  return { total: live.length, done: live.filter((a) => a.status === 'DONE').length };
+export function countStates(rows: AssigneeState[]): StatusCount[] {
+  return rows.filter(counted).map((a) => ({ status: a.status, count: 1, lastCompletedAt: a.completedAt }));
 }
 
-// Trạng thái chung của việc từ trạng thái riêng của người nhận còn tính:
-//   - mọi người đều xong → DONE (thời điểm xong = người xong sau cùng);
-//   - có người đang làm hoặc đã xong → IN_PROGRESS; còn lại TODO.
-// OVERDUE do bộ lập lịch đặt (quét hạn), không tính ở đây. Không còn ai tính thì giữ nguyên trạng thái cũ.
-export function aggregateStatus(rows: AssigneeState[], previous: TaskStatus): { status: TaskStatus; completedAt: Date | null } {
-  const live = rows.filter(counted);
-  if (live.length === 0) return { status: previous, completedAt: null };
-  if (live.every((a) => a.status === 'DONE')) {
-    const times = live.map((a) => a.completedAt?.getTime() ?? 0);
-    const last = Math.max(...times);
-    return { status: 'DONE', completedAt: last > 0 ? new Date(last) : new Date() };
+// Trạng thái chung của việc:
+//   - mọi người nhận còn tính đều xong → DONE (thời điểm xong = người xong sau cùng);
+//   - chưa xong mà đã quá hạn → OVERDUE;
+//   - có người đang làm hoặc đã xong → IN_PROGRESS; còn lại (kể cả không còn ai tính) → TODO.
+export function taskSummary(counts: StatusCount[], dueAt: Date, now = new Date()): TaskSummary {
+  const sum = (rows: StatusCount[]) => rows.reduce((s, c) => s + c.count, 0);
+  const total = sum(counts);
+  const finished = counts.filter((c) => c.status === 'DONE');
+  const done = sum(finished);
+  if (total > 0 && done === total) {
+    const last = Math.max(...finished.map((c) => c.lastCompletedAt?.getTime() ?? 0));
+    return { status: 'DONE', completedAt: new Date(last), total, done };
   }
-  const started = live.some((a) => a.status !== 'TODO');
-  return { status: started ? 'IN_PROGRESS' : 'TODO', completedAt: null };
+  const started = counts.some((c) => c.status !== 'TODO' && c.count > 0);
+  return { status: dueAt < now ? 'OVERDUE' : started ? 'IN_PROGRESS' : 'TODO', completedAt: null, total, done };
 }
 
 // Người được nhắc: còn tính và chưa xong.

@@ -22,6 +22,7 @@ import { isPublicHttps } from '../telegram/telegram-review.service.js';
 import { UsersService } from '../users/users.service.js';
 import { vnDateTime } from './brief-rules.js';
 import { followUpMessage, followUpSystemPrompt } from './proactive-prompts.js';
+import { clockValue } from '../../common/utils/clock.js';
 
 export const taskDigestPreferenceSchema = z.strictObject({
   enabled: z.boolean(),
@@ -101,7 +102,7 @@ export class TaskDigestService implements OnModuleInit {
     if (!can(user, 'task:assign')) throw new ForbiddenException('Bản tin việc dành cho người có quyền giao việc');
     await this.prisma.agentPreference.upsert({
       where: { userId_kind: { userId: BigInt(user.id), kind: 'TASK_DIGEST' } },
-      create: { userId: BigInt(user.id), kind: 'TASK_DIGEST', enabled: input.enabled, channel: input.channel, time: '07:00' },
+      create: { userId: BigInt(user.id), kind: 'TASK_DIGEST', enabled: input.enabled, channel: input.channel, sendTime: clockValue('07:00')! },
       update: { enabled: input.enabled, channel: input.channel },
     });
     await this.audit.record({ userId: user.id, channel: 'web', action: 'agent.task_digest_preference', params: { ...input }, ok: true, ip });
@@ -207,7 +208,7 @@ export class TaskDigestService implements OnModuleInit {
     const date = new Date(`${day}T00:00:00Z`);
     await this.prisma.agentPreference.upsert({
       where: { userId_kind: { userId: BigInt(userId), kind: 'TASK_DIGEST' } },
-      create: { userId: BigInt(userId), kind: 'TASK_DIGEST', time: '07:00' },
+      create: { userId: BigInt(userId), kind: 'TASK_DIGEST', sendTime: clockValue('07:00')! },
       update: {},
     });
     const { count } = await this.prisma.agentPreference.updateMany({

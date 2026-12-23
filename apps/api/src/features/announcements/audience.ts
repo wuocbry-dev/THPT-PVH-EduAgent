@@ -58,17 +58,17 @@ export async function viewerScope(prisma: Db, user: AuthUser, all: boolean): Pro
   return scope;
 }
 
-// Điều kiện Prisma cho bảng có các cột audience / grade_level / class_id / created_by (announcements, events).
+// Điều kiện Prisma cho bảng có các cột audience / grade_id / class_id / created_by (announcements, events).
 export function visibleWhere<W>(scope: ViewerScope, userId: string): W {
   if (scope.all) return {} as W;
   const or: Record<string, unknown>[] = [{ audience: 'SCHOOL' }, { createdBy: BigInt(userId) }];
   if (scope.student) {
-    or.push({ audience: 'GRADE', gradeLevel: scope.student.gradeLevel }, { audience: 'CLASS', classId: scope.student.classId });
+    or.push({ audience: 'GRADE', grade: { level: scope.student.gradeLevel } }, { audience: 'CLASS', classId: scope.student.classId });
   }
   if (scope.staff) {
     or.push({ audience: 'TEACHERS' });
     if (scope.classIds.length) or.push({ audience: 'CLASS', classId: { in: scope.classIds } });
-    if (scope.gradeLevels.length) or.push({ audience: 'GRADE', gradeLevel: { in: scope.gradeLevels } });
+    if (scope.gradeLevels.length) or.push({ audience: 'GRADE', grade: { level: { in: scope.gradeLevels } } });
   }
   return { OR: or } as W;
 }

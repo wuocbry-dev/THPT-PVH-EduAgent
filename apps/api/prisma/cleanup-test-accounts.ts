@@ -26,7 +26,7 @@ try {
           authoredPosts: true,
           reviewedPosts: true,
           createdTasks: true,
-          assignedTasks: true,
+          taskAssignments: true,
           events: true,
           media: true,
           homeroomClasses: true,

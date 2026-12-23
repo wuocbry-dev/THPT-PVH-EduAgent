@@ -409,32 +409,30 @@ async function seedContent(users: Map<Role, bigint>) {
 async function seedTasks(users: Map<Role, bigint>) {
   if ((await prisma.task.count()) > 0) return;
   const principal = users.get('PRINCIPAL')!;
-  await prisma.task.createMany({
-    data: [
+  const createdAt = new Date(Date.now() - 24 * HOUR_MS);
+  const tasks = [
       {
         title: 'Nộp kế hoạch giảng dạy học kỳ I',
         createdBy: principal,
-        assigneeId: users.get('TEACHER')!,
-        priority: 'HIGH',
-        status: 'IN_PROGRESS',
+        assignees: { create: { userId: users.get('TEACHER')!, status: 'IN_PROGRESS' as const } },
+        priority: 'HIGH' as const,
         dueAt: new Date(Date.now() + 20 * HOUR_MS),
       },
       {
         title: 'Duyệt bài kế hoạch STEM',
         createdBy: principal,
-        assigneeId: users.get('EDITOR')!,
-        status: 'TODO',
+        assignees: { create: { userId: users.get('EDITOR')! } },
         dueAt: new Date(Date.now() - 2 * HOUR_MS),
       },
       {
         title: 'Cập nhật thời khoá biểu tuần sau',
         createdBy: principal,
-        assigneeId: users.get('TEACHER')!,
-        priority: 'LOW',
+        assignees: { create: { userId: users.get('TEACHER')! } },
+        priority: 'LOW' as const,
         dueAt: new Date(Date.now() + 5 * 24 * HOUR_MS),
       },
-    ],
-  });
+  ];
+  for (const task of tasks) await prisma.task.create({ data: { ...task, createdAt } });
 }
 
 // Danh mục thư viện số (bước 21). Chỉ là khung danh mục, chưa có tài liệu nào.
