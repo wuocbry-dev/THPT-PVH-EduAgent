@@ -95,34 +95,25 @@ model User {
   tokens               UserToken[]              @relation("TokenOwner")
   tokensIssued         UserToken[]              @relation("TokenIssuer")
 
-  teacherProfile      TeacherProfile?
-  studentProfile      StudentProfile?
-  enrollments         ClassEnrollment[]
-  homeroomClasses     SchoolClass[]        @relation("ClassHomeroom")
-  teachingAssignments TeachingAssignment[]
+  teacherProfile TeacherProfile?
+  studentProfile StudentProfile?
 
-  unavailability         TeacherUnavailability[]
   createdTimetables      Timetable[]             @relation("TimetableCreator")
   publishedTimetables    Timetable[]             @relation("TimetablePublisher")
   // Bước 40: gợi ý xếp lịch, giáo viên nghỉ, dạy thay theo ngày.
   timetableSuggestions   TimetableSuggestion[]   @relation("SuggestionCreator")
-  absences               TeacherAbsence[]        @relation("AbsenceTeacher")
   absencesCreated        TeacherAbsence[]        @relation("AbsenceCreator")
   substitutionsCancelled TimetableSubstitution[] @relation("SubstitutionCanceller")
-  substitutionsTaken     TimetableSubstitution[] @relation("SubstitutionTeacher")
   substitutionsCreated   TimetableSubstitution[] @relation("SubstitutionCreator")
 
   createdAssessments   Assessment[]      @relation("AssessmentCreator")
   publishedAssessments AssessmentClass[] @relation("AssessmentPublisher")
-  scores               Score[]           @relation("ScoreStudent")
   enteredScores        Score[]           @relation("ScoreEnteredBy")
-  scoreHistory         ScoreHistory[]    @relation("ScoreHistoryStudent")
   scoreChanges         ScoreHistory[]    @relation("ScoreHistoryChanger")
   scoreApprovals       ScoreHistory[]    @relation("ScoreHistoryApprover")
 
   scoreDeadlines       ScoreDeadline[]   @relation("ScoreDeadlineUpdater")
   scoreLocks           ScoreLock[]       @relation("ScoreLocker")
-  adjustmentsAbout     ScoreAdjustment[] @relation("ScoreAdjustmentStudent")
   requestedAdjustments ScoreAdjustment[] @relation("ScoreAdjustmentRequester")
   reviewedAdjustments  ScoreAdjustment[] @relation("ScoreAdjustmentReviewer")
 
@@ -138,22 +129,18 @@ model User {
   libraryFavorites          LibraryFavorite[]
   libraryProgress           LibraryReadingProgress[]
 
-  createdQuizzes Quiz[]        @relation("QuizCreator")
-  quizAttempts   QuizAttempt[] @relation("QuizAttemptStudent")
+  createdQuizzes Quiz[] @relation("QuizCreator")
 
   resolvedAlerts SystemAlert[] @relation("SystemAlertResolver")
   backups        Backup[]
 
-  transfersAbout     ClassTransfer[] @relation("ClassTransferStudent")
   transfersPerformed ClassTransfer[] @relation("ClassTransferActor")
 
-  conductRatings ConductRating[] @relation("ConductStudent")
-  conductRated   ConductRating[] @relation("ConductRater")
+  conductRated ConductRating[] @relation("ConductRater")
 
   // Bước 53: phiếu liên lạc
   reportPeriodsCreated ReportPeriod[]      @relation("ReportPeriodCreator")
   reportCardsUpdated   ReportCard[]        @relation("ReportCardUpdater")
-  reportCards          ReportCard[]        @relation("ReportCardStudent")
   reportCardsSent      ReportCardVersion[] @relation("ReportCardSender")
   reportAcksMade       ReportAck[]         @relation("ReportAckActor")
 
@@ -165,11 +152,9 @@ model User {
   socialSuggestionsUsed OccasionSuggestion[] @relation("SocialSuggestionUser")
   schoolProfileUpdates  SchoolProfile[]      @relation("SchoolProfileUpdater")
   socialTargetsDone     SocialPostTarget[]   @relation("SocialTargetDoneBy")
-  conductHistory        ConductHistory[]     @relation("ConductHistoryStudent")
   conductChanges        ConductHistory[]     @relation("ConductHistoryChanger")
   editReopens           EditReopen[]         @relation("EditReopener")
 
-  termResults          TermResult[]        @relation("TermResultStudent")
   finalizedTermResults TermResult[]        @relation("TermResultFinalizer")
   termResultChanges    TermResultVersion[] @relation("TermResultVersionChanger")
   gradingPolicies      GradingPolicy[]     @relation("GradingPolicyCreator")
@@ -1047,7 +1032,7 @@ model SchoolClass {
   grade               Grade                @relation(fields: [gradeId], references: [id])
   schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id])
   combination         SubjectCombination?  @relation(fields: [combinationId], references: [id], onDelete: SetNull)
-  homeroomTeacher     User?                @relation("ClassHomeroom", fields: [homeroomTeacherId], references: [id], onDelete: SetNull)
+  homeroomTeacher     TeacherProfile?      @relation(fields: [homeroomTeacherId], references: [userId], onDelete: SetNull)
   enrollments         ClassEnrollment[]
   transfersOut        ClassTransfer[]      @relation("ClassTransferFrom")
   transfersIn         ClassTransfer[]      @relation("ClassTransferTo")
@@ -1060,7 +1045,6 @@ model SchoolClass {
   sessions       ClassSessions           @default(BOTH)
 
   assessmentClasses AssessmentClass[]
-  scores            Score[]
   announcements     Announcement[]
   events            Event[]
   libraryItems      LibraryItemClass[]
@@ -1089,6 +1073,12 @@ model TeacherProfile {
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
+  homeroomClasses     SchoolClass[]
+  teachingAssignments TeachingAssignment[]
+  unavailability      TeacherUnavailability[]
+  absences            TeacherAbsence[]
+  substitutionsTaken  TimetableSubstitution[]
+
   @@map("teacher_profiles")
 }
 
@@ -1107,6 +1097,17 @@ model StudentProfile {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  enrollments      ClassEnrollment[]
+  transfersAbout   ClassTransfer[]
+  scores           Score[]
+  scoreHistory     ScoreHistory[]
+  adjustmentsAbout ScoreAdjustment[]
+  conductRatings   ConductRating[]
+  conductHistory   ConductHistory[]
+  termResults      TermResult[]
+  quizAttempts     QuizAttempt[]
+  reportCards      ReportCard[]
+
   @@map("student_profiles")
 }
 
@@ -1120,8 +1121,8 @@ model ClassEnrollment {
   leftAt    DateTime?        @map("left_at") @db.Date
   note      String?          @db.VarChar(500)
 
-  student User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  class   SchoolClass @relation(fields: [classId], references: [id])
+  student StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Cascade)
+  class   SchoolClass    @relation(fields: [classId], references: [id])
 
   @@unique([studentId, classId])
   @@index([classId, status])
@@ -1151,10 +1152,10 @@ model ClassTransfer {
   performedBy   BigInt?  @map("performed_by")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  student   User        @relation("ClassTransferStudent", fields: [studentId], references: [id], onDelete: Cascade)
-  fromClass SchoolClass @relation("ClassTransferFrom", fields: [fromClassId], references: [id])
-  toClass   SchoolClass @relation("ClassTransferTo", fields: [toClassId], references: [id])
-  actor     User?       @relation("ClassTransferActor", fields: [performedBy], references: [id], onDelete: SetNull)
+  student   StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Cascade)
+  fromClass SchoolClass    @relation("ClassTransferFrom", fields: [fromClassId], references: [id])
+  toClass   SchoolClass    @relation("ClassTransferTo", fields: [toClassId], references: [id])
+  actor     User?          @relation("ClassTransferActor", fields: [performedBy], references: [id], onDelete: SetNull)
 
   @@index([studentId])
   @@index([fromClassId])
@@ -1204,10 +1205,10 @@ model TeachingAssignment {
   periodsPerWeek Int      @map("periods_per_week") @db.SmallInt
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  semester Semester?   @relation(fields: [semesterId], references: [id])
-  class    SchoolClass @relation(fields: [classId], references: [id])
-  subject  Subject     @relation(fields: [subjectId], references: [id])
-  teacher  User        @relation(fields: [teacherId], references: [id])
+  semester Semester?      @relation(fields: [semesterId], references: [id])
+  class    SchoolClass    @relation(fields: [classId], references: [id])
+  subject  Subject        @relation(fields: [subjectId], references: [id])
+  teacher  TeacherProfile @relation(fields: [teacherId], references: [userId])
 
   @@index([teacherId])
   @@index([classId])
@@ -1313,7 +1314,7 @@ model TeacherUnavailability {
   period    Int     @db.SmallInt
   note      String? @db.VarChar(200)
 
-  teacher User @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  teacher TeacherProfile @relation(fields: [teacherId], references: [userId], onDelete: Cascade)
 
   @@id([teacherId, day, period])
   @@map("teacher_unavailability")
@@ -1403,7 +1404,7 @@ model TeacherAbsence {
   createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
   cancelledAt DateTime?      @map("cancelled_at") @db.Timestamptz
 
-  teacher       User                    @relation("AbsenceTeacher", fields: [teacherId], references: [id], onDelete: Cascade)
+  teacher       TeacherProfile          @relation(fields: [teacherId], references: [userId], onDelete: Cascade)
   creator       User                    @relation("AbsenceCreator", fields: [createdBy], references: [id])
   substitutions TimetableSubstitution[]
 
@@ -1431,7 +1432,7 @@ model TimetableSubstitution {
   class      SchoolClass     @relation(fields: [classId], references: [id])
   subject    Subject         @relation(fields: [subjectId], references: [id])
   canceller  User?           @relation("SubstitutionCanceller", fields: [cancelledBy], references: [id])
-  substitute User?           @relation("SubstitutionTeacher", fields: [substituteTeacherId], references: [id])
+  substitute TeacherProfile? @relation(fields: [substituteTeacherId], references: [userId])
   creator    User            @relation("SubstitutionCreator", fields: [createdBy], references: [id])
   absence    TeacherAbsence? @relation(fields: [absenceId], references: [id], onDelete: SetNull)
 
@@ -1531,6 +1532,7 @@ model AssessmentClass {
   assessment Assessment  @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
   class      SchoolClass @relation(fields: [classId], references: [id])
   publisher  User?       @relation("AssessmentPublisher", fields: [publishedBy], references: [id])
+  scores     Score[]
 
   @@id([assessmentId, classId])
   @@index([classId])
@@ -1550,10 +1552,10 @@ model Score {
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  assessment    Assessment  @relation(fields: [assessmentId], references: [id])
-  student       User        @relation("ScoreStudent", fields: [studentId], references: [id])
-  class         SchoolClass @relation(fields: [classId], references: [id])
-  enteredByUser User        @relation("ScoreEnteredBy", fields: [enteredBy], references: [id])
+  assessment      Assessment      @relation(fields: [assessmentId], references: [id])
+  student         StudentProfile  @relation(fields: [studentId], references: [userId])
+  assessmentClass AssessmentClass @relation(fields: [assessmentId, classId], references: [assessmentId, classId], onDelete: Restrict)
+  enteredByUser   User            @relation("ScoreEnteredBy", fields: [enteredBy], references: [id])
 
   @@id([assessmentId, studentId])
   @@index([classId])
@@ -1595,10 +1597,10 @@ model ScoreHistory {
   approvedBy   BigInt?       @map("approved_by")
   changedAt    DateTime      @default(now()) @map("changed_at") @db.Timestamptz
 
-  assessment Assessment @relation(fields: [assessmentId], references: [id])
-  student    User       @relation("ScoreHistoryStudent", fields: [studentId], references: [id])
-  changer    User       @relation("ScoreHistoryChanger", fields: [changedBy], references: [id])
-  approver   User?      @relation("ScoreHistoryApprover", fields: [approvedBy], references: [id])
+  assessment Assessment     @relation(fields: [assessmentId], references: [id])
+  student    StudentProfile @relation(fields: [studentId], references: [userId])
+  changer    User           @relation("ScoreHistoryChanger", fields: [changedBy], references: [id])
+  approver   User?          @relation("ScoreHistoryApprover", fields: [approvedBy], references: [id])
 
   @@index([assessmentId, studentId])
   @@map("score_history")
@@ -1664,10 +1666,10 @@ model ScoreAdjustment {
   reviewedAt   DateTime?             @map("reviewed_at") @db.Timestamptz
   reviewNote   String?               @map("review_note") @db.VarChar(300)
 
-  assessment Assessment @relation(fields: [assessmentId], references: [id])
-  student    User       @relation("ScoreAdjustmentStudent", fields: [studentId], references: [id])
-  requester  User       @relation("ScoreAdjustmentRequester", fields: [requestedBy], references: [id])
-  reviewer   User?      @relation("ScoreAdjustmentReviewer", fields: [reviewedBy], references: [id])
+  assessment Assessment     @relation(fields: [assessmentId], references: [id])
+  student    StudentProfile @relation(fields: [studentId], references: [userId])
+  requester  User           @relation("ScoreAdjustmentRequester", fields: [requestedBy], references: [id])
+  reviewer   User?          @relation("ScoreAdjustmentReviewer", fields: [reviewedBy], references: [id])
 
   @@index([status])
   @@index([assessmentId, studentId])
@@ -1700,10 +1702,10 @@ model ConductRating {
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
-  student  User        @relation("ConductStudent", fields: [studentId], references: [id])
-  semester Semester    @relation(fields: [semesterId], references: [id])
-  class    SchoolClass @relation(fields: [classId], references: [id])
-  rater    User        @relation("ConductRater", fields: [ratedBy], references: [id])
+  student  StudentProfile @relation(fields: [studentId], references: [userId])
+  semester Semester       @relation(fields: [semesterId], references: [id])
+  class    SchoolClass    @relation(fields: [classId], references: [id])
+  rater    User           @relation("ConductRater", fields: [ratedBy], references: [id])
 
   @@id([studentId, semesterId])
   @@index([classId, semesterId])
@@ -1726,9 +1728,9 @@ model ConductHistory {
   changedBy            BigInt        @map("changed_by")
   changedAt            DateTime      @default(now()) @map("changed_at") @db.Timestamptz
 
-  student  User     @relation("ConductHistoryStudent", fields: [studentId], references: [id])
-  semester Semester @relation(fields: [semesterId], references: [id])
-  changer  User     @relation("ConductHistoryChanger", fields: [changedBy], references: [id])
+  student  StudentProfile @relation(fields: [studentId], references: [userId])
+  semester Semester       @relation(fields: [semesterId], references: [id])
+  changer  User           @relation("ConductHistoryChanger", fields: [changedBy], references: [id])
 
   @@index([studentId, semesterId])
   @@map("conduct_history")
@@ -1770,7 +1772,7 @@ model TermResult {
   publishedAt  DateTime? @map("published_at") @db.Timestamptz
 
   schoolYear SchoolYear          @relation(fields: [schoolYearId], references: [id])
-  student    User                @relation("TermResultStudent", fields: [studentId], references: [id])
+  student    StudentProfile      @relation(fields: [studentId], references: [userId])
   class      SchoolClass         @relation(fields: [classId], references: [id])
   policy     GradingPolicy       @relation(fields: [policyId], references: [id])
   finalizer  User                @relation("TermResultFinalizer", fields: [finalizedBy], references: [id])
@@ -2429,7 +2431,7 @@ model QuizAttempt {
   autoSubmitted Boolean   @default(false) @map("auto_submitted")
 
   quiz      Quiz                  @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  student   User                  @relation("QuizAttemptStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  student   StudentProfile        @relation(fields: [studentId], references: [userId], onDelete: Cascade)
   questions QuizAttemptQuestion[]
   options   QuizAttemptOption[]
 
@@ -2752,7 +2754,7 @@ model ReportCard {
   updatedAt         DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   period   ReportPeriod        @relation(fields: [periodId], references: [id])
-  student  User                @relation("ReportCardStudent", fields: [studentId], references: [id])
+  student  StudentProfile      @relation(fields: [studentId], references: [userId])
   class    SchoolClass         @relation(fields: [classId], references: [id])
   updater  User                @relation("ReportCardUpdater", fields: [updatedBy], references: [id])
   versions ReportCardVersion[]

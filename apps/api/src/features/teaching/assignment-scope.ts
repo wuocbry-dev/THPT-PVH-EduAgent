@@ -54,11 +54,11 @@ export async function handoverProblem(
   if (past.length === 0) return null;
   const now = await prisma.teachingAssignment.findMany({
     where: activeAssignmentWhere(ctx, { classId, subjectId: { in: [...new Set(past.map((p) => p.subjectId))] }, teacherId: { not: teacherId } }),
-    include: { class: { select: { ...CLASS_NAME_SELECT } }, subject: { select: { name: true } }, teacher: { select: { fullName: true } } },
+    include: { class: { select: { ...CLASS_NAME_SELECT } }, subject: { select: { name: true } }, teacher: { select: { user: { select: { fullName: true } } } } },
     orderBy: { subject: { name: 'asc' } },
   });
   if (now.length === 0) return null;
-  const parts = now.map((a) => `môn ${a.subject.name} do ${a.teacher.fullName} dạy`);
+  const parts = now.map((a) => `môn ${a.subject.name} do ${a.teacher.user.fullName} dạy`);
   return `Từ ${ctx.semesterName}, lớp ${className(now[0]!.class)} ${parts.join(', ')}`;
 }
 

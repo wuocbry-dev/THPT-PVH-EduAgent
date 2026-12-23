@@ -115,12 +115,12 @@ export interface SheetStudent {
   fullName: string;
   current: boolean; // đang học trong lớp: tính vào sĩ số và tiến độ
   mark: RosterMarkDto | null;
-  score: Prisma.ScoreGetPayload<{ include: { class: { select: typeof CLASS_NAME_SELECT } } }> | null;
+  score: Prisma.ScoreGetPayload<{ include: { assessmentClass: { select: { class: { select: typeof CLASS_NAME_SELECT } } } } }> | null;
   enteredInClassName: string | null;
   editable: boolean;
 }
 
-const STUDENT_SELECT = { id: true, fullName: true, studentProfile: { select: { studentCode: true } } } satisfies Prisma.UserSelect;
+const STUDENT_SELECT = { userId: true, studentCode: true, user: { select: { fullName: true } } } satisfies Prisma.StudentProfileSelect;
 
 export type NormalizedEntry = { studentId: bigint; desired: DesiredScore };
 export type WriteSource = 'GRID' | 'EXCEL' | 'EXEMPT' | 'ADJUST';
@@ -307,10 +307,10 @@ export class ScoresService {
         OR: [{ semesterId: null }, { semesterId: semester.id }],
         classId: { in: [...new Set(filtered.flatMap((a) => a.classes.map((c) => c.classId)))] },
       },
-      include: { teacher: { select: { fullName: true } } },
+      include: { teacher: { select: { user: { select: { fullName: true } } } } },
       orderBy: { semesterId: { sort: 'asc', nulls: 'first' } },
     });
-    const teacherOf = new Map(assignments.map((t) => [`${t.classId}:${t.subjectId}`, t.teacher.fullName]));
+    const teacherOf = new Map(assignments.map((t) => [`${t.classId}:${t.subjectId}`, t.teacher.user.fullName]));
 
     let classes = 0;
     let complete = 0;
@@ -798,14 +798,14 @@ export class ScoresService {
         where: closed ? enrolledThroughYearWhere(closed, { classId: ac.classId }) : activeEnrollmentWhere({ classId: ac.classId }),
         include: { student: { select: STUDENT_SELECT } },
       }),
-      this.prisma.score.findMany({ where: { assessmentId: ac.assessmentId }, include: { class: { select: { ...CLASS_NAME_SELECT } } } }),
+      this.prisma.score.findMany({ where: { assessmentId: ac.assessmentId }, include: { assessmentClass: { select: { class: { select: { ...CLASS_NAME_SELECT } } } } } }),
     ]);
     const scoreOf = new Map(scores.map((sc) => [sc.studentId.toString(), sc]));
     const memberIds = new Set(members.map((m) => m.studentId.toString()));
     const formerIds = scores.filter((sc) => sc.classId === ac.classId && !memberIds.has(sc.studentId.toString())).map((sc) => sc.studentId);
     const former = formerIds.length
-      ? await this.prisma.user.findMany({
-          where: { id: { in: formerIds } },
+      ? await this.prisma.studentProfile.findMany({
+          where: { userId: { in: formerIds } },
           select: { ...STUDENT_SELECT, enrollments: { where: { class: { schoolYearId } }, include: { class: { select: { ...CLASS_NAME_SELECT } } } } },
         })
       : [];
@@ -814,28 +814,28 @@ export class ScoresService {
       const elsewhere = !!score && score.classId !== ac.classId;
       return {
         id: m.studentId,
-        code: m.student.studentProfile?.studentCode ?? '',
-        fullName: m.student.fullName,
+        code: m.student.studentCode,
+        fullName: m.student.user.fullName,
         current: true,
         mark: null,
         score,
-        enteredInClassName: elsewhere ? className(score.class) : null,
+        enteredInClassName: elsewhere ? className(score.assessmentClass.class) : null,
         editable: !elsewhere,
       };
     });
     const formerRows: SheetStudent[] = former.map((u) => {
       const e = u.enrollments[0];
       return {
-        id: u.id,
-        code: u.studentProfile?.studentCode ?? '',
-        fullName: u.fullName,
+        id: u.userId,
+        code: u.studentCode,
+        fullName: u.user.fullName,
         current: false,
         mark: {
           leftStatus: e && e.status !== 'STUDYING' && !(closed && enrolledThroughYear(e, closed)) ? e.status : null,
           leftAt: e?.leftAt ? day(e.leftAt) : null,
           movedToClassName: e && e.classId !== ac.classId ? className(e.class) : null,
         },
-        score: scoreOf.get(u.id.toString()) ?? null,
+        score: scoreOf.get(u.userId.toString()) ?? null,
         enteredInClassName: null,
         editable: true,
       };

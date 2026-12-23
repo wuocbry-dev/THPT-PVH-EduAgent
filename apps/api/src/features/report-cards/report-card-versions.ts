@@ -10,7 +10,7 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 const CARD_INCLUDE = {
   period: { include: { semester: { include: { schoolYear: true } } } },
   class: { select: { ...CLASS_NAME_SELECT } },
-  student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
+  student: { select: { studentCode: true, user: { select: { fullName: true } } } },
   versions: {
     orderBy: { version: 'desc' },
     include: {
@@ -74,7 +74,7 @@ export function sentCardData(card: SentCard, v: CardVersion, ctx: { header: Repo
     period: { id: period.id.toString(), name: period.name, kind: period.kind, ...range },
     schoolYearName: period.semester.schoolYear.name,
     semesterName: semesterName(period.semester),
-    student: { id: card.studentId.toString(), code: card.student.studentProfile?.studentCode ?? '', fullName: card.student.fullName },
+    student: { id: card.studentId.toString(), code: card.student.studentCode, fullName: card.student.user.fullName },
     className: className(card.class),
     homeroomName: v.sender.fullName,
     subjects,

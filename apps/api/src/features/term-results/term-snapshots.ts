@@ -44,7 +44,7 @@ const REASON_MAX = 200;
 const JOIN = '; ';
 
 const INCLUDE = {
-  student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
+  student: { select: { studentCode: true, user: { select: { fullName: true } } } },
   class: { select: { ...CLASS_NAME_SELECT } },
   schoolYear: { select: { semesters: { select: { id: true, number: true }, orderBy: { number: 'asc' } } } },
   versions: {
@@ -121,8 +121,8 @@ function rowOf(r: Loaded, ratings: ({ comment: string | null; absencesExcused: n
   const initial = year ? yearOutcome({ learning: v.learning, conduct: v.conduct, absences: v.absences, finalGrade }, rules.ranking) : null;
   const base: TermRow = {
     studentId: r.studentId.toString(),
-    studentCode: r.student.studentProfile?.studentCode ?? '',
-    fullName: r.student.fullName,
+    studentCode: r.student.studentCode,
+    fullName: r.student.user.fullName,
     classId: r.classId.toString(),
     className: className(r.class),
     subjects,

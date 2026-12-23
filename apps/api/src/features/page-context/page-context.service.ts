@@ -97,10 +97,10 @@ export class PageContextService {
         await this.academic.listClassStudents(user, classId);
         const c = await this.prisma.schoolClass.findUniqueOrThrow({
           where: { id: BigInt(classId) },
-          select: { id: true, section: true, sessions: true, grade: { select: { level: true } }, homeroomTeacher: { select: { fullName: true } }, schoolYear: { select: { name: true } } },
+          select: { id: true, section: true, sessions: true, grade: { select: { level: true } }, homeroomTeacher: { select: { user: { select: { fullName: true } } } }, schoolYear: { select: { name: true } } },
         });
         const studying = await this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ classId: c.id }) });
-        return { kind, name: className(c), gradeLevel: c.grade.level, schoolYear: c.schoolYear.name, sessions: c.sessions, homeroomTeacher: c.homeroomTeacher?.fullName ?? null, studying };
+        return { kind, name: className(c), gradeLevel: c.grade.level, schoolYear: c.schoolYear.name, sessions: c.sessions, homeroomTeacher: c.homeroomTeacher?.user.fullName ?? null, studying };
       }
       case 'library_item': {
         const row = await this.prisma.libraryItem.findUnique({ where: { id: BigInt(need()) }, select: { slug: true } });

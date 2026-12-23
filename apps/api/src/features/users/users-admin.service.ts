@@ -50,11 +50,9 @@ const MISSING_PROFILE_WHERE: Prisma.UserWhereInput = {
 const WITH_ROLES = {
   emails: USER_EMAILS,
   roles: { include: { role: { select: { code: true } } } },
-  studentProfile: { select: { studentCode: true } },
-  teacherProfile: { select: { teacherCode: true } },
   // Lớp của năm học hiện hành: học sinh đang học lớp nào, giáo viên đang chủ nhiệm lớp nào.
-  enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { select: { ...CLASS_NAME_SELECT } } } },
-  homeroomClasses: { where: { schoolYear: { isCurrent: true } }, select: { ...CLASS_NAME_SELECT } },
+  studentProfile: { select: { studentCode: true, enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { select: { ...CLASS_NAME_SELECT } } } } } },
+  teacherProfile: { select: { teacherCode: true, homeroomClasses: { where: { schoolYear: { isCurrent: true } }, select: { ...CLASS_NAME_SELECT } } } },
 } satisfies Prisma.UserInclude;
 
 type UserWithRoles = Prisma.UserGetPayload<{ include: typeof WITH_ROLES }>;
@@ -77,7 +75,7 @@ export class UsersAdminService {
       AND: query.missingProfile ? [MISSING_PROFILE_WHERE] : undefined,
       status: query.status,
       roles: query.role ? { some: { role: { code: query.role } } } : undefined,
-      enrollments: query.classId ? { some: { classId: BigInt(query.classId) } } : undefined,
+      studentProfile: query.classId ? { enrollments: { some: { classId: BigInt(query.classId) } } } : undefined,
       OR: query.q
         ? [
             { fullName: { contains: query.q, mode: 'insensitive' } },
@@ -452,7 +450,7 @@ function toUserDto(user: UserWithRoles): UserDto {
     status: user.status,
     roles: user.roles.map((ur) => ur.role.code as Role),
     code: user.studentProfile?.studentCode ?? user.teacherProfile?.teacherCode ?? null,
-    className: classNameOf(user.enrollments[0]?.class) ?? classNameOf(user.homeroomClasses[0]) ?? null,
+    className: classNameOf(user.studentProfile?.enrollments[0]?.class) ?? classNameOf(user.teacherProfile?.homeroomClasses[0]) ?? null,
     createdAt: user.createdAt.toISOString(),
     personalEmail: notifyEmail && notifyEmailVerifiedAt ? maskEmail(notifyEmail) : null,
     personalEmailLogin: notifyLogin,

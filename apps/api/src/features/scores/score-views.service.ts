@@ -170,7 +170,7 @@ export class ScoreViewsService {
     const teaching = await this.prisma.teachingAssignment.findFirst({
       where: { classId: cls.id, subjectId: subject.id, OR: [{ semesterId: semester.id }, { semesterId: null }] },
       orderBy: { semesterId: { sort: 'desc', nulls: 'last' } },
-      select: { teacher: { select: { fullName: true } } },
+      select: { teacher: { select: { user: { select: { fullName: true } } } } },
     });
     const roster = await this.classRoster(cls, semester.endDate, former.map((f) => f.studentId));
     // Bước 36: sổ điểm vẫn hiện đợt đã huỷ (gạch ngang) để tra cứu; ĐTB, kết quả chỉ tính đợt đang dùng (`facts`).
@@ -282,7 +282,7 @@ export class ScoreViewsService {
       ),
       semesterLocked: !!gate?.locked,
       canRequestAdjustment: access.view === 'TEACHER' && columns.some((c) => c.locked && !c.fromClassName),
-      teacherName: teaching?.teacher.fullName ?? null,
+      teacherName: teaching?.teacher.user.fullName ?? null,
       columns,
       rows,
       formulaNote: SCORE_FORMULA_NOTE,

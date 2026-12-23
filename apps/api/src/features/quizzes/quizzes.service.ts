@@ -324,7 +324,7 @@ export class QuizzesService {
   private async audienceStudents(quiz: QuizRow) {
     const where: Prisma.ClassEnrollmentWhereInput = activeEnrollmentWhere({
       class: { schoolYear: { isCurrent: true } },
-      student: { status: 'ACTIVE' },
+      student: { user: { status: 'ACTIVE' } },
       ...(quiz.audience === 'GRADE' ? { class: { grade: { level: { in: gradeLevelsOf(quiz) } } } } : {}),
       ...(quiz.audience === 'CLASS' ? { classId: { in: quiz.classes.map((c) => c.classId) } } : {}),
     });
@@ -333,13 +333,13 @@ export class QuizzesService {
       select: {
         studentId: true,
         class: { select: { ...CLASS_NAME_SELECT } },
-        student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
+        student: { select: { studentCode: true, user: { select: { fullName: true } } } },
       },
     });
     return rows.map((r) => ({
       studentId: r.studentId,
-      fullName: r.student.fullName,
-      code: r.student.studentProfile?.studentCode ?? null,
+      fullName: r.student.user.fullName,
+      code: r.student.studentCode,
       className: className(r.class),
     }));
   }

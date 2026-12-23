@@ -28,7 +28,7 @@ export async function audienceRecipients(
           ? activeEnrollmentWhere({ class: { schoolYear: { isCurrent: true } } })
           : null;
   if (studentsWhere) {
-    const rows = await prisma.classEnrollment.findMany({ where: { ...studentsWhere, student: { status: 'ACTIVE' } }, select: { studentId: true } });
+    const rows = await prisma.classEnrollment.findMany({ where: { ...studentsWhere, student: { user: { status: 'ACTIVE' } } }, select: { studentId: true } });
     for (const r of rows) ids.add(r.studentId);
   }
   if (target.audience === 'SCHOOL' || target.audience === 'TEACHERS') {
@@ -38,10 +38,10 @@ export async function audienceRecipients(
       target.audience === 'CLASS' ? { id: target.classId! } : { schoolYear: { isCurrent: true }, grade: { level: target.gradeLevel! } };
     const [assigned, homeroom] = await Promise.all([
       prisma.teachingAssignment.findMany({
-        where: activeAssignmentWhere(await assignmentContext(prisma), { class: classWhere, teacher: { status: 'ACTIVE' } }),
+        where: activeAssignmentWhere(await assignmentContext(prisma), { class: classWhere, teacher: { user: { status: 'ACTIVE' } } }),
         select: { teacherId: true },
       }),
-      prisma.schoolClass.findMany({ where: { ...classWhere, homeroomTeacher: { status: 'ACTIVE' } }, select: { homeroomTeacherId: true } }),
+      prisma.schoolClass.findMany({ where: { ...classWhere, homeroomTeacher: { user: { status: 'ACTIVE' } } }, select: { homeroomTeacherId: true } }),
     ]);
     for (const a of assigned) ids.add(a.teacherId);
     for (const h of homeroom) if (h.homeroomTeacherId) ids.add(h.homeroomTeacherId);

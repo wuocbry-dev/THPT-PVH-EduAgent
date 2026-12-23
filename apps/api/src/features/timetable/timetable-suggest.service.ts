@@ -251,7 +251,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       this.timetable.getFrame(),
       this.prisma.teachingAssignment.findMany({
         where: { class: { schoolYearId: row.semester.schoolYearId }, OR: [{ semesterId: null }, { semesterId: row.semesterId }] },
-        include: { class: { include: { grade: true } }, subject: { include: { roomKind: true } }, teacher: { select: { id: true, fullName: true } } },
+        include: { class: { include: { grade: true } }, subject: { include: { roomKind: true } }, teacher: { select: { user: { select: { id: true, fullName: true } } } } },
       }),
       loadFixed(this.prisma),
       this.prisma.room.findMany({ where: { roomKind: { code: { not: STANDARD_ROOM_KIND } } }, include: { roomKind: true } }),
@@ -277,7 +277,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       this.prisma.teacherUnavailability.findMany({ where: { teacherId: { in: teacherIds } } }),
     ]);
     const teachers: SolverInput['teachers'] = teacherIds.map((tid) => {
-      const name = assignments.find((a) => a.teacherId === tid)!.teacher.fullName;
+      const name = assignments.find((a) => a.teacherId === tid)!.teacher.user.fullName;
       const meetings = homerooms
         .filter((c) => c.homeroomTeacherId === tid)
         .flatMap((c) => fixed.filter((f) => f.kind === 'CLASS_MEETING' && (f.gradeLevel === null || f.gradeLevel === c.grade.level)));
@@ -397,7 +397,7 @@ function toDto(r: Row, teacherOf: (i: Row['issues'][number]) => LessonTeacher | 
       assignmentId: t?.assignmentId.toString() ?? '',
       className: className(i.class),
       subjectName: i.subject.name,
-      teacherName: t?.teacher.fullName ?? '',
+      teacherName: t?.teacher.user.fullName ?? '',
       missing: Number(MISSING.exec(i.reason)?.[1] ?? 0),
       reasons: [],
     };

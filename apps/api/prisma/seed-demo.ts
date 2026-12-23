@@ -201,9 +201,9 @@ async function seedAll(tx: Tx, passwordHash: string) {
               studentCode: `HS26${String(seq++).padStart(4, '0')}`,
               gender: female ? 'FEMALE' : 'MALE',
               birthDate: day(`${2026 - c.grade + 10 - 16}-${String(1 + Math.floor(rand() * 12)).padStart(2, '0')}-${String(1 + Math.floor(rand() * 28)).padStart(2, '0')}`),
+              enrollments: { create: { classId: c.id } },
             },
           },
-          enrollments: { create: { classId: c.id } },
         },
       });
       list.push({ id: user.id, ability: 5 + rand() * 4 });

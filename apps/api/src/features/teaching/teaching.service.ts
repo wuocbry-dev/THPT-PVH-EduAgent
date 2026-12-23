@@ -52,7 +52,7 @@ const ASSIGNMENT_INCLUDE = {
   semester: true,
   class: { include: { grade: true } },
   subject: { include: { department: true } },
-  teacher: { include: { teacherProfile: { include: { department: true } } } },
+  teacher: { include: { user: true, department: true } },
 } satisfies Prisma.TeachingAssignmentInclude;
 type AssignmentRow = Prisma.TeachingAssignmentGetPayload<{ include: typeof ASSIGNMENT_INCLUDE }>;
 
@@ -257,7 +257,7 @@ export class TeachingService {
     await this.record(actor, 'teaching.update', 'class', current.classId, ip, {
       class: className(current.class),
       subject: current.subject.code,
-      teacher: row.teacher.teacherProfile?.teacherCode,
+      teacher: row.teacher.teacherCode,
       periodsPerWeek: row.periodsPerWeek,
       timetableSlotsSynced: teacherChanged ? publishedAffected : undefined,
     });
@@ -348,7 +348,7 @@ export class TeachingService {
     });
     const pendingAdjustments = [...(await adjustmentClasses(this.prisma, pending)).values()].filter((c) => c.id === current.classId).length;
     const scope = earlier.length ? `từ ${semesterName(from)}` : current.semester ? semesterName(current.semester) : 'cả năm';
-    const text = `Lớp ${className(current.class)} môn ${current.subject.name} đổi giáo viên ${scope}: ${current.teacher.fullName} → ${teacher.fullName}.${
+    const text = `Lớp ${className(current.class)} môn ${current.subject.name} đổi giáo viên ${scope}: ${current.teacher.user.fullName} → ${teacher.fullName}.${
       slots.length ? ' Xem lại thời khoá biểu của bạn.' : ''
     }`;
     await this.notifications.notify(
@@ -361,7 +361,7 @@ export class TeachingService {
     await this.record(actor, 'teaching.reassign', 'class', current.classId, ip, {
       class: className(current.class),
       subject: current.subject.code,
-      from: current.teacher.teacherProfile?.teacherCode,
+      from: current.teacher.teacherCode,
       to: teacher.teacherProfile?.teacherCode,
       fromSemester: from.number,
       split: earlier.length > 0,
@@ -398,7 +398,7 @@ export class TeachingService {
     await this.record(actor, 'teaching.unassign', 'class', current.classId, ip, {
       class: className(current.class),
       subject: current.subject.code,
-      teacher: current.teacher.teacherProfile?.teacherCode,
+      teacher: current.teacher.teacherCode,
     });
   }
 
@@ -428,7 +428,7 @@ export class TeachingService {
         skip('Lớp không có trong năm học đích');
         continue;
       }
-      if (row.teacher.status === 'LOCKED') {
+      if (row.teacher.user.status === 'LOCKED') {
         skip('Giáo viên đang bị khóa');
         continue;
       }
@@ -481,7 +481,7 @@ export class TeachingService {
       }),
       // Giáo viên đã khoá (nghỉ việc) chỉ lấy khi còn phân công trong năm, để cảnh báo chuyển phân công.
       this.prisma.teacherProfile.findMany({
-        where: { OR: [activeTeacherProfileWhere(), { user: { teachingAssignments: { some: { class: { schoolYearId: year.id } } } } }] },
+        where: { OR: [activeTeacherProfileWhere(), { teachingAssignments: { some: { class: { schoolYearId: year.id } } } }] },
         include: { user: { select: { fullName: true, status: true } }, department: true },
       }),
     ]);
@@ -688,12 +688,12 @@ export class TeachingService {
         // Trùng nếu: một trong hai là cả năm, hoặc cùng học kỳ.
         ...(semesterId === null ? {} : { OR: [{ semesterId: null }, { semesterId }] }),
       },
-      include: { teacher: { select: { fullName: true } }, class: { include: { grade: true } }, subject: true },
+      include: { teacher: { select: { user: { select: { fullName: true } } } }, class: { include: { grade: true } }, subject: true },
     });
     const clash = existing[0];
     if (clash) {
       throw new ConflictException(
-        `Lớp ${className(clash.class)} môn ${clash.subject.name} đã có giáo viên ${clash.teacher.fullName}${clash.semesterId ? ' (theo học kỳ)' : ' (cả năm)'}, hãy sửa hoặc xóa phân công đó trước`,
+        `Lớp ${className(clash.class)} môn ${clash.subject.name} đã có giáo viên ${clash.teacher.user.fullName}${clash.semesterId ? ' (theo học kỳ)' : ' (cả năm)'}, hãy sửa hoặc xóa phân công đó trước`,
       );
     }
   }
@@ -720,7 +720,7 @@ export class TeachingService {
 }
 
 function toAssignmentDto(a: AssignmentRow): TeachingAssignmentDto {
-  const teacherDept = a.teacher.teacherProfile?.department?.name;
+  const teacherDept = a.teacher.department?.name;
   const subjectDept = a.subject.department?.name;
   return {
     id: a.id.toString(),
@@ -734,8 +734,8 @@ function toAssignmentDto(a: AssignmentRow): TeachingAssignmentDto {
     subjectCode: a.subject.code,
     subjectName: a.subject.name,
     teacherId: a.teacherId.toString(),
-    teacherCode: a.teacher.teacherProfile?.teacherCode ?? '',
-    teacherName: a.teacher.fullName,
+    teacherCode: a.teacher.teacherCode,
+    teacherName: a.teacher.user.fullName,
     periodsPerWeek: a.periodsPerWeek,
     crossDepartment: !!teacherDept && !!subjectDept && teacherDept !== subjectDept,
   };

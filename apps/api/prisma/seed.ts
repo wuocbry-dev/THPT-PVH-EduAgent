@@ -296,8 +296,7 @@ async function seedAcademic(users: Map<Role, bigint>) {
         fullName: st.fullName,
         passwordHash,
         roles: { create: { roleId: studentRole.id } },
-        studentProfile: { create: { studentCode: st.code, gender: st.gender } },
-        enrollments: { create: { classId: classIds.get(st.className)! } },
+        studentProfile: { create: { studentCode: st.code, gender: st.gender, enrollments: { create: { classId: classIds.get(st.className)! } } } },
       },
     });
   }

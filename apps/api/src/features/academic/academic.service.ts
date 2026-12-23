@@ -533,7 +533,7 @@ export class AcademicService {
           : { classId: cls.id };
     const rows = await this.prisma.classEnrollment.findMany({
       where,
-      include: { student: { include: { studentProfile: true } } },
+      include: { student: { include: { user: true } } },
     });
     const transfers = await this.prisma.classTransfer.groupBy({
       by: ['studentId'],
@@ -549,17 +549,16 @@ export class AcademicService {
     });
     const lastLogin = new Map(logins.map((l) => [l.userId?.toString(), l._max.createdAt]));
     return rows
-      .filter((r) => r.student.studentProfile)
       .map((r) => {
-        const profile = r.student.studentProfile!;
+        const profile = r.student;
         return {
-          userId: r.student.id.toString(),
+          userId: r.student.userId.toString(),
           studentCode: profile.studentCode,
-          fullName: r.student.fullName,
+          fullName: r.student.user.fullName,
           birthDate: profile.birthDate ? day(profile.birthDate) : null,
           gender: profile.gender,
-          status: r.student.status,
-          lastLoginAt: lastLogin.get(r.student.id.toString())?.toISOString() ?? null,
+          status: r.student.user.status,
+          lastLoginAt: lastLogin.get(r.student.userId.toString())?.toISOString() ?? null,
           enrollmentStatus: r.status,
           leftAt: r.leftAt ? day(r.leftAt) : null,
           enrollmentNote: r.note,
@@ -685,7 +684,7 @@ export class AcademicService {
       year
         ? this.prisma.classEnrollment.findFirst({
             where: { studentId: userId, class: { schoolYearId: year.id } },
-            include: { class: { include: { grade: true, homeroomTeacher: { select: { fullName: true } } } } },
+            include: { class: { include: { grade: true, homeroomTeacher: { select: { user: { select: { fullName: true } } } } } } },
           })
         : null,
       homeroomYearId
@@ -719,7 +718,7 @@ export class AcademicService {
       teacherCode: teacher?.teacherCode ?? null,
       schoolYearName: year?.name ?? null,
       className: classNameOf(enrollment?.class) ?? null,
-      homeroomTeacherName: enrollment?.class.homeroomTeacher?.fullName ?? null,
+      homeroomTeacherName: enrollment?.class.homeroomTeacher?.user.fullName ?? null,
       enrollmentStatus: enrollment?.status ?? fallback?.status ?? null,
       leftAt: enrollment?.leftAt ? day(enrollment.leftAt) : fallback?.leftAt ? day(fallback.leftAt) : null,
       lastSchoolYearName,
@@ -939,7 +938,7 @@ function toClassDto(c: ClassRow): ClassDto {
     schoolYearName: c.schoolYear.name,
     subjectCombo: c.combination?.name ?? null,
     homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null,
-    homeroomTeacherName: c.homeroomTeacher?.fullName ?? null,
+    homeroomTeacherName: c.homeroomTeacher?.user.fullName ?? null,
     homeroomProblem: homeroomProblem(c),
     homeroomProblemText: homeroomProblemText(c),
     studentCount: c._count.enrollments,

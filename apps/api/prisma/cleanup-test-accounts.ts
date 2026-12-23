@@ -21,6 +21,7 @@ try {
     select: {
       id: true,
       emails: USER_EMAILS,
+      teacherProfile: { select: { _count: { select: { homeroomClasses: true, teachingAssignments: true } } } },
       _count: {
         select: {
           authoredPosts: true,
@@ -29,7 +30,6 @@ try {
           taskAssignments: true,
           events: true,
           media: true,
-          homeroomClasses: true,
         },
       },
     },
@@ -37,7 +37,7 @@ try {
   const candidates = rows.map((u) => ({ ...u, email: loginEmail(u) }));
   // Lọc lại bằng regex chặt và loại tài khoản seed (phòng khi mẫu LIKE khớp rộng hơn dự định).
   const matched = candidates.filter((u) => u.email && PATTERN.test(u.email) && !SEED_EMAILS.has(u.email));
-  const blocked = matched.filter((u) => Object.values(u._count).some((n) => n > 0));
+  const blocked = matched.filter((u) => [...Object.values(u._count), ...Object.values(u.teacherProfile?._count ?? {})].some((n) => n > 0));
   const deletable = matched.filter((u) => !blocked.includes(u));
   const ids = deletable.map((u) => u.id);
 

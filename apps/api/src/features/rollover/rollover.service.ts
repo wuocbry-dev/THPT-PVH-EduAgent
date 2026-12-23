@@ -145,7 +145,7 @@ export class RolloverService {
       this.prisma.semester.findMany({ where: { schoolYearId: year.id }, orderBy: { number: 'asc' } }),
       this.prisma.teachingAssignment.findMany({
         where: { class: { schoolYearId: year.id } },
-        include: { class: { include: { grade: true } }, subject: true, teacher: { select: { fullName: true, status: true } }, semester: true },
+        include: { class: { include: { grade: true } }, subject: true, teacher: { select: { user: { select: { fullName: true, status: true } } } }, semester: true },
       }),
       this.prisma.subjectPeriodQuota.findMany({ where: { schoolYearId: year.id }, include: { grade: true } }),
       this.prisma.classPeriodQuota.findMany({ where: { class: { schoolYearId: year.id } }, include: { class: { include: { grade: true } }, subject: true } }),
@@ -161,8 +161,8 @@ export class RolloverService {
         subjectId: a.subjectId.toString(),
         subjectName: a.subject.name,
         teacherId: a.teacherId.toString(),
-        teacherName: a.teacher.fullName,
-        teacherLocked: a.teacher.status === 'LOCKED',
+        teacherName: a.teacher.user.fullName,
+        teacherLocked: a.teacher.user.status === 'LOCKED',
         semesterNumber: a.semester?.number ?? null,
         periodsPerWeek: a.periodsPerWeek,
       })),
@@ -535,15 +535,15 @@ export class RolloverService {
     const today = vnToday(now);
     const current = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
     const rows = await this.prisma.classEnrollment.findMany({
-      where: { status: 'GRADUATED', leftAt: { not: null }, student: { status: { not: 'LOCKED' } } },
-      select: { studentId: true, class: { select: { schoolYearId: true } }, leftAt: true, student: { select: { status: true } } },
+      where: { status: 'GRADUATED', leftAt: { not: null }, student: { user: { status: { not: 'LOCKED' } } } },
+      select: { studentId: true, class: { select: { schoolYearId: true } }, leftAt: true, student: { select: { user: { select: { status: true } } } } },
     });
     let locked = 0;
     for (const r of rows) {
       if (!graduateLockDue(day(r.leftAt!), days, today)) continue;
       // Em học lại ở năm hiện hành (bất thường) thì không khoá.
       if (current && (await this.prisma.classEnrollment.count({ where: { studentId: r.studentId, class: { schoolYearId: current.id } } })) > 0) continue;
-      const previous = r.student.status === 'PENDING' ? 'PENDING' : 'ACTIVE';
+      const previous = r.student.user.status === 'PENDING' ? 'PENDING' : 'ACTIVE';
       await this.prisma.$transaction(async (tx) => {
         await tx.user.update({ where: { id: r.studentId }, data: { status: 'LOCKED' } });
         await tx.userToken.updateMany({ where: { purpose: 'REFRESH', userId: r.studentId, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -651,11 +651,11 @@ export class RolloverService {
       }),
       this.prisma.classEnrollment.findMany({
         where: { class: { schoolYearId: year.id } },
-        include: { student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } } },
+        include: { student: { select: { studentCode: true, user: { select: { fullName: true } } } } },
       }),
       loadTermSnapshots(this.prisma, { schoolYearId: year.id, term: null }),
       this.prisma.subject.findMany({ where: { isElective: true }, select: { id: true } }),
-      this.prisma.teacherProfile.findMany({ include: { user: { select: HOMEROOM_TEACHER_SELECT } } }),
+      this.prisma.teacherProfile.findMany({ select: { userId: true, ...HOMEROOM_TEACHER_SELECT } }),
       this.electiveBelow(),
     ]);
     const classOf = new Map(classes.map((c) => [c.id.toString(), c]));
@@ -671,8 +671,8 @@ export class RolloverService {
         );
         return {
           studentId: e.studentId.toString(),
-          studentCode: e.student.studentProfile?.studentCode ?? '',
-          fullName: e.student.fullName,
+          studentCode: e.student.studentCode,
+          fullName: e.student.user.fullName,
           fromClassId: cls.id.toString(),
           fromClassName: className(cls),
           gradeLevel: cls.grade.level,
@@ -692,7 +692,7 @@ export class RolloverService {
         subjectCombo: c.combination?.name ?? null,
         sessions: c.sessions,
         homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null,
-        homeroomName: c.homeroomTeacher?.fullName ?? null,
+        homeroomName: c.homeroomTeacher?.user.fullName ?? null,
         homeroomInactive: !!c.homeroomTeacherId && homeroomProblem(c) === 'INACTIVE',
         homeroomProblemText: c.homeroomTeacherId ? homeroomProblemText(c) : null,
       })),
@@ -700,7 +700,7 @@ export class RolloverService {
       teachers: new Map(
         teachers.map((t) => [
           t.userId.toString(),
-          { name: t.user.fullName, locked: t.user.status === 'LOCKED', inactive: homeroomProblem({ homeroomTeacherId: t.userId, homeroomTeacher: t.user }) !== null },
+          { name: t.user.fullName, locked: t.user.status === 'LOCKED', inactive: homeroomProblem({ homeroomTeacherId: t.userId, homeroomTeacher: t }) !== null },
         ]),
       ),
       electiveBelow,

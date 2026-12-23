@@ -132,7 +132,7 @@ export class TimetableViewService {
             classId: s.classId.toString(),
             className: className(s.class),
             subjectName: s.subject.name,
-            teacherName: s.teacher.fullName,
+            teacherName: s.teacher.user.fullName,
             roomName: s.room?.name ?? null,
             fixedName: null,
           }));
@@ -272,9 +272,9 @@ export class TimetableViewService {
     };
 
     if (query.scope === 'class') {
-      grid(classNameOf(slots[0]?.class) ?? 'Lớp', slots, (s) => `${s.subject.name}\n${s.teacher.fullName}${s.room ? `\n${s.room.name}` : ''}`);
+      grid(classNameOf(slots[0]?.class) ?? 'Lớp', slots, (s) => `${s.subject.name}\n${s.teacher.user.fullName}${s.room ? `\n${s.room.name}` : ''}`);
     } else if (query.scope === 'teacher') {
-      grid(slots[0]?.teacher.fullName ?? 'Giáo viên', slots, (s) => `${className(s.class)} · ${s.subject.name}${s.room ? `\n${s.room.name}` : ''}`);
+      grid(slots[0]?.teacher.user.fullName ?? 'Giáo viên', slots, (s) => `${className(s.class)} · ${s.subject.name}${s.room ? `\n${s.room.name}` : ''}`);
     } else {
       const list = wb.addWorksheet('Toàn trường');
       list.addRow(['Lớp', 'Thứ', 'Tiết', 'Giờ', 'Môn', 'Giáo viên', 'Phòng']);
@@ -286,7 +286,7 @@ export class TimetableViewService {
           s.period,
           p ? `${p.start}–${p.end}` : '',
           text(s.subject.name),
-          text(s.teacher.fullName),
+          text(s.teacher.user.fullName),
           text(s.room?.name ?? ''),
         ]);
       }
@@ -294,7 +294,7 @@ export class TimetableViewService {
       const names = new Set<string>();
       for (const s of slots) names.add(className(s.class));
       for (const name of [...names].sort((a, b) => a.localeCompare(b, 'vi'))) {
-        grid(`Lớp ${name}`, slots.filter((s) => className(s.class) === name), (s) => `${s.subject.name}\n${s.teacher.fullName}`);
+        grid(`Lớp ${name}`, slots.filter((s) => className(s.class) === name), (s) => `${s.subject.name}\n${s.teacher.user.fullName}`);
       }
     }
     return Buffer.from((await wb.xlsx.writeBuffer()) as ArrayBuffer);

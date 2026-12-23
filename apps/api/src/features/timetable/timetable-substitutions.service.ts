@@ -44,13 +44,13 @@ const where = (date: string, period: number) => `${TIMETABLE_DAY_NAMES[isoDay(da
 const SUB_INCLUDE = {
   class: { select: { ...CLASS_NAME_SELECT, schoolYearId: true } },
   subject: { select: { name: true } },
-  substitute: { select: { fullName: true } },
+  substitute: { select: { user: { select: { fullName: true } } } },
 } satisfies Prisma.TimetableSubstitutionInclude;
 type StoredSub = Prisma.TimetableSubstitutionGetPayload<{ include: typeof SUB_INCLUDE }>;
 // Giáo viên của tiết gốc suy từ phân công lớp–môn ở học kỳ chứa ngày dạy thay.
 interface Original {
   originalTeacherId: bigint;
-  original: { fullName: string };
+  original: { user: { fullName: string } };
 }
 type SubRow = StoredSub & Original;
 
@@ -92,7 +92,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         toDate: { gte: toDate(query.from) },
         teacherId: query.teacherId ? parseId(query.teacherId) : undefined,
       },
-      include: { teacher: { select: { fullName: true } } },
+      include: { teacher: { select: { user: { select: { fullName: true } } } } },
       orderBy: [{ fromDate: 'asc' }, { id: 'asc' }],
     });
     return rows.map(toAbsenceDto);
@@ -111,7 +111,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         reason: input.reason ? stripHtml(input.reason).trim() || null : null,
         createdBy: BigInt(actor.id),
       },
-      include: { teacher: { select: { fullName: true } } },
+      include: { teacher: { select: { user: { select: { fullName: true } } } } },
     });
     await this.record(actor, 'timetable.absence', 'teacher_absence', row.id, meta, {
       teacher: teacher.fullName,
@@ -184,8 +184,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         select: {
           id: true,
           fullName: true,
-          teacherProfile: { select: { departmentId: true, department: { select: { name: true } } } },
-          teachingAssignments: { where: { subjectId: slot.subjectId }, select: { id: true }, take: 1 },
+          teacherProfile: { select: { departmentId: true, department: { select: { name: true } }, teachingAssignments: { where: { subjectId: slot.subjectId }, select: { id: true }, take: 1 } } },
         },
       }),
       this.timetable.slotsOn(date, { period: slot.period }),
@@ -213,7 +212,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         teacherId: tid,
         teacherName: t.fullName,
         departmentName: t.teacherProfile?.department?.name ?? null,
-        sameSubject: t.teachingAssignments.length > 0,
+        sameSubject: !!t.teacherProfile?.teachingAssignments.length,
         sameDepartment: !!originalDept && t.teacherProfile?.departmentId === originalDept,
         monthCount: monthCounts.get(tid) ?? 0,
         declaredBusy: unavailable.some((u) => u.teacherId === t.id),
@@ -248,7 +247,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const checked = await this.check(item, opts.pendingAbsences ?? [], opts.pendingItems ?? []);
     const who = checked.substituteName ? `${checked.substituteName} dạy thay` : 'để TIẾT TRỐNG (lớp tự học, báo học sinh)';
     return {
-      description: `${where(item.date, item.period)} lớp ${className(checked.slot.class)} (${checked.slot.subject.name}) của ${checked.slot.teacher.fullName}: ${who}`,
+      description: `${where(item.date, item.period)} lớp ${className(checked.slot.class)} (${checked.slot.subject.name}) của ${checked.slot.teacher.user.fullName}: ${who}`,
       warnings: checked.warnings,
     };
   }
@@ -351,7 +350,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       changes.push({
         userId: row.originalTeacherId,
         title: 'Thay đổi dạy thay',
-        body: `${where(date, row.period)} lớp ${className(row.class)}: ${updated.substitute ? `${updated.substitute.fullName} dạy thay` : 'để tiết trống'}.`,
+        body: `${where(date, row.period)} lớp ${className(row.class)}: ${updated.substitute ? `${updated.substitute.user.fullName} dạy thay` : 'để tiết trống'}.`,
       });
       await this.notifyTeachers(changes, row.id);
       // Tiết trống được bù: báo học sinh (một lần mỗi lớp mỗi ngày).
@@ -389,7 +388,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const by = new Map<string, SubstitutionStatsDto['teachers'][number]>();
     for (const r of rows) {
       const id = r.substituteTeacherId!.toString();
-      const entry = by.get(id) ?? { teacherId: id, teacherName: r.substitute!.fullName, departmentName: r.substitute!.teacherProfile?.department?.name ?? null, count: 0 };
+      const entry = by.get(id) ?? { teacherId: id, teacherName: r.substitute!.user.fullName, departmentName: r.substitute!.department?.name ?? null, count: 0 };
       entry.count++;
       by.set(id, entry);
     }
@@ -412,8 +411,8 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         r.period,
         safeCell(className(r.class)),
         safeCell(r.subject.name),
-        safeCell(r.substitute!.fullName),
-        safeCell(r.original.fullName),
+        safeCell(r.substitute!.user.fullName),
+        safeCell(r.original.user.fullName),
         safeCell(r.reason ?? ''),
       ]);
     }
@@ -448,9 +447,9 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         className: className(r.class),
         subjectName: r.subject.name,
         originalTeacherId: r.originalTeacherId.toString(),
-        originalTeacherName: r.original.fullName,
+        originalTeacherName: r.original.user.fullName,
         substituteTeacherId: r.substituteTeacherId?.toString() ?? null,
-        substituteTeacherName: r.substitute?.fullName ?? null,
+        substituteTeacherName: r.substitute?.user.fullName ?? null,
         roomName: o!.room?.name ?? null,
       });
     }
@@ -590,7 +589,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const last = end < today ? end : addDays(today, -1);
     const rows = await this.prisma.timetableSubstitution.findMany({
       where: { cancelledAt: null, substituteTeacherId: { not: null }, date: { gte: toDate(start), lte: toDate(last) } },
-      include: { ...SUB_INCLUDE, substitute: { select: { fullName: true, teacherProfile: { select: { department: { select: { name: true } } } } } } },
+      include: { ...SUB_INCLUDE, substitute: { select: { user: { select: { fullName: true } }, department: { select: { name: true } } } } },
       orderBy: [{ date: 'asc' }, { period: 'asc' }],
     });
     return this.withOriginals(rows);
@@ -654,14 +653,14 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       lines.push({
         userId,
         title: 'Lịch dạy thay',
-        body: `Bạn dạy thay: ${list.map((r) => `${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.subject.name}) thay ${r.original.fullName}`).join('; ')}.`,
+        body: `Bạn dạy thay: ${list.map((r) => `${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.subject.name}) thay ${r.original.user.fullName}`).join('; ')}.`,
       });
     }
     for (const [userId, list] of byOriginal) {
       lines.push({
         userId,
         title: 'Tiết của bạn có người dạy thay',
-        body: list.map((r) => `${where(dayText(r.date), r.period)} lớp ${className(r.class)}: ${r.substitute ? `${r.substitute.fullName} dạy thay` : 'để tiết trống'}`).join('; ') + '.',
+        body: list.map((r) => `${where(dayText(r.date), r.period)} lớp ${className(r.class)}: ${r.substitute ? `${r.substitute.user.fullName} dạy thay` : 'để tiết trống'}`).join('; ') + '.',
       });
     }
     await this.notifyTeachers(lines, upcoming[0].id);
@@ -738,9 +737,9 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       className: className(r.class),
       subjectName: r.subject.name,
       originalTeacherId: r.originalTeacherId.toString(),
-      originalTeacherName: r.original.fullName,
+      originalTeacherName: r.original.user.fullName,
       substituteTeacherId: r.substituteTeacherId?.toString() ?? null,
-      substituteTeacherName: r.substitute?.fullName ?? null,
+      substituteTeacherName: r.substitute?.user.fullName ?? null,
       reason: r.reason,
       status: r.cancelledAt ? 'CANCELLED' : 'ACTIVE',
       stale,
@@ -775,7 +774,7 @@ interface NotificationLine {
 const substituteLine = (r: SubRow): NotificationLine => ({
   userId: r.substituteTeacherId!,
   title: 'Lịch dạy thay',
-  body: `Bạn dạy thay ${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.subject.name}) thay ${r.original.fullName}.`,
+  body: `Bạn dạy thay ${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.subject.name}) thay ${r.original.user.fullName}.`,
 });
 
 function sessionOf(frame: { periods: { no: number; session: PeriodSession }[] }, period: number): PeriodSession {
@@ -788,11 +787,11 @@ function rangeDays(from: string, to: string): string[] {
   return out;
 }
 
-function toAbsenceDto(a: Prisma.TeacherAbsenceGetPayload<{ include: { teacher: { select: { fullName: true } } } }>): TeacherAbsenceDto {
+function toAbsenceDto(a: Prisma.TeacherAbsenceGetPayload<{ include: { teacher: { select: { user: { select: { fullName: true } } } } } }>): TeacherAbsenceDto {
   return {
     id: a.id.toString(),
     teacherId: a.teacherId.toString(),
-    teacherName: a.teacher.fullName,
+    teacherName: a.teacher.user.fullName,
     fromDate: dayText(a.fromDate),
     toDate: dayText(a.toDate),
     session: a.session,

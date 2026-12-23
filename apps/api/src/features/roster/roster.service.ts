@@ -180,9 +180,8 @@ export class RosterService {
       where: { id },
       include: {
         emails: USER_EMAILS,
-        studentProfile: true,
+        studentProfile: { include: { enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { include: { grade: true } } } } } },
         teacherProfile: true,
-        enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { include: { grade: true } } } },
       },
     });
     if (!user) {
@@ -190,7 +189,7 @@ export class RosterService {
       if (!can(actor, 'student:import')) assertPermission(actor, 'student:import');
       throw new NotFoundException('Không tìm thấy tài khoản');
     }
-    const enrollment = user.enrollments[0];
+    const enrollment = user.studentProfile?.enrollments[0];
     if (!can(actor, 'student:import')) {
       const allowed = !!user.studentProfile && !!enrollment && (await isHomeroomOf(this.prisma, actor, enrollment.classId));
       if (!allowed) assertPermission(actor, 'student:import');
@@ -235,8 +234,8 @@ export class RosterService {
     if (!cls) throw new NotFoundException('Không tìm thấy lớp');
     if (!cls.schoolYear.isCurrent) throw new ConflictException('Chỉ in phiếu kích hoạt cho lớp của năm học hiện hành');
     const students = await this.prisma.classEnrollment.findMany({
-      where: activeEnrollmentWhere({ classId: cls.id, student: { status: 'PENDING' } }),
-      include: { student: { include: { emails: USER_EMAILS, studentProfile: true } } },
+      where: activeEnrollmentWhere({ classId: cls.id, student: { user: { status: 'PENDING' } } }),
+      include: { student: { include: { user: { include: { emails: USER_EMAILS } } } } },
     });
     const issued = await this.prisma.$transaction((tx) =>
       this.activation.issueMany(tx, students.map((s) => s.studentId), actor.id),
@@ -253,13 +252,12 @@ export class RosterService {
       ip,
     });
     return students
-      .filter((s) => s.student.studentProfile)
       .map((s): AccountSlipDto => ({
         userId: s.studentId.toString(),
-        loginId: s.student.studentProfile!.studentCode,
-        fullName: s.student.fullName,
+        loginId: s.student.studentCode,
+        fullName: s.student.user.fullName,
         className: className(cls),
-        email: loginEmail(s.student),
+        email: loginEmail(s.student.user),
         activationCode: codes.get(s.studentId.toString())!.code,
         expiresAt: codes.get(s.studentId.toString())!.expiresAt.toISOString(),
       }))
@@ -418,14 +416,10 @@ export class RosterService {
         where: { studentCode: { in: codes } },
         select: {
           studentCode: true,
-          user: {
-            select: {
-              fullName: true,
-              enrollments: {
-                where: { OR: [{ status: 'GRADUATED' }, { class: { schoolYear: { isCurrent: true } } }] },
-                select: { status: true, class: { select: { ...CLASS_NAME_SELECT, schoolYear: { select: { name: true, isCurrent: true } } } } },
-              },
-            },
+          user: { select: { fullName: true } },
+          enrollments: {
+            where: { OR: [{ status: 'GRADUATED' }, { class: { schoolYear: { isCurrent: true } } }] },
+            select: { status: true, class: { select: { ...CLASS_NAME_SELECT, schoolYear: { select: { name: true, isCurrent: true } } } } },
           },
         },
       }),
@@ -435,7 +429,7 @@ export class RosterService {
         ? this.prisma.userEmail.findMany({ where: { address: { in: emails }, OR: [{ purpose: 'LOGIN' }, { loginEnabled: true }] }, select: { address: true } })
         : [],
     ]);
-    const graduated = (s: (typeof students)[number]) => s.user.enrollments.find((e) => e.status === 'GRADUATED');
+    const graduated = (s: (typeof students)[number]) => s.enrollments.find((e) => e.status === 'GRADUATED');
     const ctx: RosterContext = {
       classes: new Map(
         classes.map((c) => [classKey(className(c)), { id: c.id, name: className(c), homeroomTeacherId: c.homeroomTeacherId }]),
@@ -448,7 +442,7 @@ export class RosterService {
       existingStudents: new Map(
         students.map((s) => [
           s.studentCode,
-          { fullName: s.user.fullName, className: classNameOf(s.user.enrollments.find((e) => e.class.schoolYear.isCurrent)?.class) ?? null },
+          { fullName: s.user.fullName, className: classNameOf(s.enrollments.find((e) => e.class.schoolYear.isCurrent)?.class) ?? null },
         ]),
       ),
       fixedClass: options.fixedClass,

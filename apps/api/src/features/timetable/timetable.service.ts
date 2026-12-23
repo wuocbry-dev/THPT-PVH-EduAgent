@@ -333,7 +333,7 @@ export class TimetableService {
     const byTeacher = new Map<string, { name: string; days: Map<number, number[]> }>();
     for (const s of slots) {
       const key = s.teacherId.toString();
-      const entry = byTeacher.get(key) ?? { name: s.teacher.fullName, days: new Map() };
+      const entry = byTeacher.get(key) ?? { name: s.teacher.user.fullName, days: new Map() };
       entry.days.set(s.day, [...(entry.days.get(s.day) ?? []), s.period]);
       byTeacher.set(key, entry);
     }
@@ -543,10 +543,10 @@ export class TimetableService {
     assertPermission(actor, 'timetable:read');
     const rows = await this.prisma.teacherUnavailability.findMany({
       where: { teacherId: query.teacherId ? parseId(query.teacherId) : undefined },
-      include: { teacher: { select: { fullName: true } } },
+      include: { teacher: { select: { user: { select: { fullName: true } } } } },
       orderBy: [{ teacherId: 'asc' }, { day: 'asc' }, { period: 'asc' }],
     });
-    return rows.map((r) => ({ teacherId: r.teacherId.toString(), teacherName: r.teacher.fullName, day: r.day, period: r.period, note: r.note }));
+    return rows.map((r) => ({ teacherId: r.teacherId.toString(), teacherName: r.teacher.user.fullName, day: r.day, period: r.period, note: r.note }));
   }
 
   async myUnavailability(actor: AuthUser): Promise<TeacherUnavailabilityDto[]> {
@@ -602,7 +602,7 @@ export class TimetableService {
   private async assignmentOrThrow(id: string) {
     const a = await this.prisma.teachingAssignment.findUnique({
       where: { id: parseId(id) },
-      include: { class: { include: { grade: true } }, subject: true, teacher: { select: { fullName: true, status: true } } },
+      include: { class: { include: { grade: true } }, subject: true, teacher: { select: { user: { select: { fullName: true, status: true } } } } },
     });
     if (!a) throw new NotFoundException('Không tìm thấy phân công');
     return a;
@@ -670,7 +670,7 @@ export class TimetableService {
       className: className(assignment.class),
       gradeLevel: assignment.class.grade.level,
       sessions: assignment.class.sessions,
-      teacherName: assignment.teacher.fullName,
+      teacherName: assignment.teacher.user.fullName,
       subjectName: assignment.subject.name,
       periodsPerWeek: assignment.periodsPerWeek,
       placedCount: classSlots.filter((s) => s.subjectId === assignment.subjectId).length,
@@ -691,7 +691,7 @@ export class TimetableService {
       action: 'timetable.override_unavailable',
       targetType: 'timetable',
       targetId: version.id.toString(),
-      params: { teacher: slot.teacher.fullName, class: className(slot.class), day: slot.day, period: slot.period, warnings },
+      params: { teacher: slot.teacher.user.fullName, class: className(slot.class), day: slot.day, period: slot.period, warnings },
       ok: true,
       ip,
     });
@@ -747,7 +747,7 @@ export function toSlotDto(s: SlotRow): TimetableSlotDto {
     subjectCode: s.subject.code,
     subjectName: s.subject.name,
     teacherId: s.teacherId.toString(),
-    teacherName: s.teacher.fullName,
+    teacherName: s.teacher.user.fullName,
     roomId: s.roomId?.toString() ?? null,
     roomName: s.room?.name ?? null,
     locked: s.locked,

@@ -7,7 +7,7 @@ type Db = Pick<Prisma.TransactionClient, 'teachingAssignment'>;
 export interface LessonTeacher {
   assignmentId: bigint;
   teacherId: bigint;
-  teacher: { fullName: string };
+  teacher: { user: { fullName: string } };
 }
 
 export interface LessonKey {
@@ -24,7 +24,7 @@ export async function lessonTeachers(db: Db, lessons: readonly LessonKey[]): Pro
       subjectId: { in: [...new Set(lessons.map((l) => l.subjectId))] },
       OR: [{ semesterId: null }, { semesterId: { in: [...new Set(lessons.map((l) => l.semesterId))] } }],
     },
-    select: { id: true, classId: true, subjectId: true, semesterId: true, teacherId: true, teacher: { select: { fullName: true } } },
+    select: { id: true, classId: true, subjectId: true, semesterId: true, teacherId: true, teacher: { select: { user: { select: { fullName: true } } } } },
   });
   const by = new Map(rows.map((a) => [`${a.classId}:${a.subjectId}:${a.semesterId ?? ''}`, { assignmentId: a.id, teacherId: a.teacherId, teacher: a.teacher }]));
   return (k) => by.get(`${k.classId}:${k.subjectId}:${k.semesterId}`) ?? by.get(`${k.classId}:${k.subjectId}:`);

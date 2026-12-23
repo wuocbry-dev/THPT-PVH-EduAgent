@@ -21,7 +21,7 @@ import { setChangeContext } from './change-context.js';
 
 const INCLUDE = {
   assessment: { include: { subject: true, semester: true } },
-  student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
+  student: { select: { studentCode: true, user: { select: { fullName: true } } } },
   requester: { select: { fullName: true } },
   reviewer: { select: { fullName: true } },
 } satisfies Prisma.ScoreAdjustmentInclude;
@@ -292,7 +292,7 @@ export class ScoreAdjustmentsService {
         {
           userId: row.requestedBy,
           title: `Đề nghị điều chỉnh điểm ${verb}`,
-          body: `Đợt ${row.assessment.code}, lớp ${className(row.class)}, học sinh ${row.student.studentProfile?.studentCode ?? ''}${row.reviewNote ? `. Ghi chú: ${row.reviewNote}` : ''}`,
+          body: `Đợt ${row.assessment.code}, lớp ${className(row.class)}, học sinh ${row.student.studentCode}${row.reviewNote ? `. Ghi chú: ${row.reviewNote}` : ''}`,
         },
       ],
       'web',
@@ -322,7 +322,7 @@ export class ScoreAdjustmentsService {
       action,
       targetType: 'score_adjustment',
       targetId: row.id.toString(),
-      params: { code: row.assessment.code, class: className(row.class), student: row.student.studentProfile?.studentCode ?? null },
+      params: { code: row.assessment.code, class: className(row.class), student: row.student.studentCode },
       ok: true,
       ip,
     });
@@ -340,8 +340,8 @@ export class ScoreAdjustmentsService {
       classId: r.class.id.toString(),
       className: className(r.class),
       studentId: r.studentId.toString(),
-      studentCode: r.student.studentProfile?.studentCode ?? '',
-      studentName: r.student.fullName,
+      studentCode: r.student.studentCode,
+      studentName: r.student.user.fullName,
       oldValue: text(r.oldValue),
       oldVerdict: r.oldVerdict,
       oldStatus: r.oldStatus,

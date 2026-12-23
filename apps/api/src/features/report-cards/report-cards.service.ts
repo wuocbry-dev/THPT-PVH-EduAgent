@@ -58,7 +58,7 @@ const ONLY_HOMEROOM_WRITES = 'Chỉ giáo viên chủ nhiệm của lớp nhập
 const SENT = { versions: { some: {} } } satisfies Prisma.ReportCardWhereInput; // phiếu đã gửi ít nhất một lần
 const PERIOD_INCLUDE = { semester: { include: { schoolYear: true } }, _count: { select: { cards: { where: SENT } } } } satisfies Prisma.ReportPeriodInclude;
 type PeriodRow = Prisma.ReportPeriodGetPayload<{ include: typeof PERIOD_INCLUDE }>;
-type ClassRow = ClassNameParts & { id: bigint; schoolYearId: bigint; homeroomTeacherId: bigint | null; homeroomTeacher: { fullName: string; status: string; teacherProfile: unknown; roles: { role: { code: string } }[] } | null };
+type ClassRow = ClassNameParts & { id: bigint; schoolYearId: bigint; homeroomTeacherId: bigint | null; homeroomTeacher: { user: { fullName: string; status: string; roles: { role: { code: string } }[] } } | null };
 type Student = { id: bigint; code: string; fullName: string };
 // Trạng thái gửi/xác nhận của phiếu (không đọc điểm).
 const STATUS_INCLUDE = { versions: { orderBy: { version: 'desc' }, select: { version: true, sentAt: true, ack: true } } } satisfies Prisma.ReportCardInclude;
@@ -436,7 +436,7 @@ export class ReportCardsService {
     if (count > REPORT_ACKS_PER_HOUR) throw new HttpException(`Bạn thao tác quá nhiều lần, thử lại sau ${retryAfterSec} giây`, HttpStatus.TOO_MANY_REQUESTS);
     const current = await this.prisma.reportCard.findFirst({
       where: { studentId: BigInt(actor.id), periodId: parseId(periodId), ...SENT },
-      include: { ...STATUS_INCLUDE, period: { include: { semester: true } }, student: { select: { studentProfile: { select: { studentCode: true } } } } },
+      include: { ...STATUS_INCLUDE, period: { include: { semester: true } }, student: { select: { studentCode: true } } },
     });
     if (!current) throw new NotFoundException('Chưa có phiếu liên lạc của đợt này');
     await assertYearOpen(this.prisma, current.period.semester.schoolYearId);
@@ -457,7 +457,7 @@ export class ReportCardsService {
       if (isUniqueViolation(err)) throw new ConflictException('Phiếu này đã được xác nhận');
       throw err;
     }
-    await this.record(actor, 'report_card.ack', ip, current.periodId, { studentCode: current.student.studentProfile?.studentCode, period: current.period.name, relation: input.relation });
+    await this.record(actor, 'report_card.ack', ip, current.periodId, { studentCode: current.student.studentCode, period: current.period.name, relation: input.relation });
     return this.myCard(actor, periodId);
   }
 
@@ -574,7 +574,7 @@ export class ReportCardsService {
           semesterName: periodSemesterName,
           student: { id: sid, code: s.code, fullName: s.fullName },
           className: className(cls),
-          homeroomName: cls.homeroomTeacher?.fullName ?? null,
+          homeroomName: cls.homeroomTeacher?.user.fullName ?? null,
           subjects: subjectList,
           facts: mine,
           formula,
@@ -695,7 +695,7 @@ export class ReportCardsService {
       ackedAt: ack.ackedAt.toISOString(),
       version: v.version,
       current: v.version === currentVersion,
-      sentence: ackSentence({ ackedAt: ack.ackedAt, relation: ack.relation, studentName: card.student.fullName, className: className(card.class), periodName: card.period.name }),
+      sentence: ackSentence({ ackedAt: ack.ackedAt, relation: ack.relation, studentName: card.student.user.fullName, className: className(card.class), periodName: card.period.name }),
     };
   }
 

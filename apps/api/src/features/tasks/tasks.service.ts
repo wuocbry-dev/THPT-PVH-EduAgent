@@ -866,7 +866,7 @@ export class TasksService {
   private async groupMembers(group: TaskGroup): Promise<bigint[]> {
     if (group === 'HOMEROOM') {
       const classes = await this.prisma.schoolClass.findMany({
-        where: { schoolYear: { isCurrent: true }, homeroomTeacher: { status: 'ACTIVE' } },
+        where: { schoolYear: { isCurrent: true }, homeroomTeacher: { user: { status: 'ACTIVE' } } },
         select: { homeroomTeacherId: true },
       });
       return [...new Set(classes.map((c) => c.homeroomTeacherId!.toString()))].map((u) => BigInt(u));
