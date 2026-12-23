@@ -126,11 +126,11 @@ describe('Thêm học sinh, giáo viên theo hồ sơ (bước 48, e2e)', () => 
 
       const profile = await prisma.studentProfile.findUniqueOrThrow({
         where: { studentCode: code('S1') },
-        include: { user: { include: { enrollments: true } } },
+        include: { user: true, enrollments: true },
       });
       expect(profile.gender).toBe('FEMALE');
       expect(profile.user.status).toBe('PENDING');
-      expect(profile.user.enrollments.map((e) => e.classId.toString())).toEqual([classAId]);
+      expect(profile.enrollments.map((e) => e.classId.toString())).toEqual([classAId]);
 
       const again = await principal
         .post(`/roster/classes/${classBId}/students`)
@@ -174,7 +174,7 @@ describe('Thêm học sinh, giáo viên theo hồ sơ (bước 48, e2e)', () => 
       expect(done.created).toBe(2);
       expect(done.skipped).toBe(2);
       const enrolled = await prisma.classEnrollment.count({
-        where: { classId: BigInt(classAId), student: { studentProfile: { studentCode: { in: [code('S3'), code('S4')] } } } },
+        where: { classId: BigInt(classAId), student: { studentCode: { in: [code('S3'), code('S4')] } } },
       });
       expect(enrolled).toBe(2);
       expect(await prisma.studentProfile.count({ where: { studentCode: code('S5') } })).toBe(0);

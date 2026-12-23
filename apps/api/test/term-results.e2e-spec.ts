@@ -80,7 +80,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(cls.id) } } }),
+          : { studentProfile: { create: { studentCode: code, enrollments: { create: { classId: BigInt(cls.id) } } } } }),
       },
     });
     userIds.push(user.id);

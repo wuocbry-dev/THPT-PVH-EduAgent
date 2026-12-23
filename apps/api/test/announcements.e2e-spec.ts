@@ -68,7 +68,7 @@ describe('Thông báo theo đối tượng, sự kiện theo lớp, lớp chủ 
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(classId!) } } }),
+          : { studentProfile: { create: { studentCode: code, enrollments: { create: { classId: BigInt(classId!) } } } } }),
       },
     });
     userIds.push(user.id);

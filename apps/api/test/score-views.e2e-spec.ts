@@ -78,8 +78,7 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
           : {
-              studentProfile: { create: { studentCode: code } },
-              enrollments: { create: { classId: BigInt(classId!) } },
+              studentProfile: { create: { studentCode: code, enrollments: { create: { classId: BigInt(classId!) } } } },
             }),
       },
     });

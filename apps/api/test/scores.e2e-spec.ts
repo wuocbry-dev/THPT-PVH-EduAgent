@@ -67,8 +67,7 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
           : {
-              studentProfile: { create: { studentCode: code } },
-              enrollments: { create: { classId: BigInt(classId!) } },
+              studentProfile: { create: { studentCode: code, enrollments: { create: { classId: BigInt(classId!) } } } },
             }),
       },
     });

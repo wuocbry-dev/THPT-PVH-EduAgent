@@ -84,8 +84,7 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
           : {
-              studentProfile: { create: { studentCode: code } },
-              enrollments: { create: { classId: BigInt(classId!) } },
+              studentProfile: { create: { studentCode: code, enrollments: { create: { classId: BigInt(classId!) } } } },
             }),
       },
     });

@@ -52,7 +52,7 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
         fullName: `${role} ${key}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },
-        ...(classId ? { enrollments: { create: { classId } } } : {}),
+        ...(classId ? { studentProfile: { create: { studentCode: `${key}-${RUN}`.slice(-20), enrollments: { create: { classId } } } } } : { teacherProfile: { create: { teacherCode: `${key}-${RUN}`.slice(-20) } } }),
       },
     });
     userIds.push(user.id);

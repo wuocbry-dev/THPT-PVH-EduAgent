@@ -147,7 +147,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
         fullName: `Học sinh ${RUN}`,
         passwordHash: seed.passwordHash,
         roles: { create: { roleId: studentRole.id } },
-        enrollments: { create: { classId } },
+        studentProfile: { create: { studentCode: `HB${RUN}`.slice(0, 20), enrollments: { create: { classId } } } },
       },
     });
     studentId = created.id;

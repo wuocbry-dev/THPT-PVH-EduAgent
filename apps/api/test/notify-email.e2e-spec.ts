@@ -76,7 +76,7 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: classId! } } }),
+          : { studentProfile: { create: { studentCode: code, enrollments: { create: { classId: classId! } } } } }),
         ...extra,
       },
     });

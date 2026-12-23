@@ -178,11 +178,11 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
       // Tài khoản ở trạng thái chờ kích hoạt, không có email, vai trò STUDENT, đúng lớp.
       const user = await prisma.user.findFirstOrThrow({
         where: { studentProfile: { studentCode: code('1') } },
-        include: { emails: true, roles: { include: { role: true } }, enrollments: { include: { class: { include: { grade: true } } } }, studentProfile: true },
+        include: { emails: true, roles: { include: { role: true } }, studentProfile: { include: { enrollments: { include: { class: { include: { grade: true } } } } } } },
       });
       expect(user).toMatchObject({ status: 'PENDING', emails: [], passwordHash: '!unusable' });
       expect(user.roles.map((r) => r.role.code)).toEqual(['STUDENT']);
-      expect(className(user.enrollments[0]!.class)).toBe(CLASS_A);
+      expect(className(user.studentProfile!.enrollments[0]!.class)).toBe(CLASS_A);
       expect(user.studentProfile!.birthDate!.toISOString().slice(0, 10)).toBe('2010-05-12');
       expect(user.studentProfile!.gender).toBe('MALE');
 
@@ -242,7 +242,7 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
       expect(preview).toMatchObject({ total: 850, ok: 850, errors: 0 });
       expect(confirmed.created).toBe(850);
       expect(Date.now() - started).toBeLessThan(60_000);
-      const count = await prisma.classEnrollment.count({ where: { student: { studentProfile: { studentCode: { startsWith: code('B') } } } } });
+      const count = await prisma.classEnrollment.count({ where: { student: { studentCode: { startsWith: code('B') } } } });
       expect(count).toBe(850);
       // Phiếu theo lớp: chỉ học sinh còn chờ kích hoạt, sắp theo mã.
       const slips = (await admin.post(`/roster/classes/${classBId}/activation-codes`).expect(200)).body as AccountSlipDto[];
@@ -424,12 +424,12 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
 
       const teacher = await prisma.user.findFirstOrThrow({
         where: { emails: hasLogin(email) },
-        include: { teacherProfile: { include: { department: true } }, roles: { include: { role: true } }, homeroomClasses: { include: { grade: true } } },
+        include: { teacherProfile: { include: { department: true, homeroomClasses: { include: { grade: true } } } }, roles: { include: { role: true } } },
       });
       expect(teacher).toMatchObject({ status: 'PENDING', phone: '0900000000' });
       expect(teacher.roles.map((r) => r.role.code)).toEqual(['TEACHER']);
       expect(teacher.teacherProfile!.department!.name).toBe('Tổ Toán – Tin');
-      expect(teacher.homeroomClasses.map((c) => className(c))).toEqual([CLASS_B]);
+      expect(teacher.teacherProfile!.homeroomClasses.map((c) => className(c))).toEqual([CLASS_B]);
 
       // Kích hoạt bằng email, rồi đăng nhập bằng mã giáo viên.
       await activate(email.toUpperCase(), slip.activationCode).expect(200);

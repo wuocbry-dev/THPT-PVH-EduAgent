@@ -114,7 +114,7 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(classId!) } } }),
+          : { studentProfile: { create: { studentCode: code, enrollments: { create: { classId: BigInt(classId!) } } } } }),
       },
     });
     userIds.push(user.id);

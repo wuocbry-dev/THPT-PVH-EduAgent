@@ -46,7 +46,7 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
     const role = await prisma.role.findUniqueOrThrow({ where: { code: 'STUDENT' } });
     studentId = (
       await prisma.user.create({
-        data: { emails: newLogin(`${TAG}.hs@test.pvh.edu.vn`), fullName: `${TAG} HS`, passwordHash: await hashPassword(PASSWORD), roles: { create: { roleId: role.id } } },
+        data: { emails: newLogin(`${TAG}.hs@test.pvh.edu.vn`), fullName: `${TAG} HS`, passwordHash: await hashPassword(PASSWORD), roles: { create: { roleId: role.id } }, studentProfile: { create: { studentCode: TAG.slice(-20) } } },
       })
     ).id;
   });

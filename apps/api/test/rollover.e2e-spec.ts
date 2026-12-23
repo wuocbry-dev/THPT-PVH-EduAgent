@@ -79,7 +79,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: extra.classId! } } }),
+          : { studentProfile: { create: { studentCode: code, enrollments: { create: { classId: extra.classId! } } } } }),
       },
     });
     userIds.push(user.id);
