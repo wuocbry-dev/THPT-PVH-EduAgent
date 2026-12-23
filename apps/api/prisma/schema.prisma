@@ -51,35 +51,23 @@ enum UserStatus {
 }
 
 model User {
-  id                    BigInt     @id @default(autoincrement())
-  // Học sinh có thể không có email (đăng nhập bằng mã học sinh); vẫn duy nhất khi có.
-  email                 String?    @unique @db.VarChar(150)
-  passwordHash          String     @map("password_hash") @db.VarChar(255)
-  fullName              String     @map("full_name") @db.VarChar(120)
-  phone                 String?    @db.VarChar(20)
-  telegramChatId        String?    @unique @map("telegram_chat_id") @db.VarChar(50)
-  status                UserStatus @default(ACTIVE)
+  id                 BigInt     @id @default(autoincrement())
+  passwordHash       String     @map("password_hash") @db.VarChar(255)
+  fullName           String     @map("full_name") @db.VarChar(120)
+  phone              String?    @db.VarChar(20)
+  telegramChatId     String?    @unique @map("telegram_chat_id") @db.VarChar(50)
+  status             UserStatus @default(ACTIVE)
   // Bước 36: quản trị đặt mật khẩu hộ thì bật; người dùng tự đổi mật khẩu (hoặc kích hoạt, đặt lại qua quên mật khẩu) thì tắt.
   // Khi bật, mọi API trừ /auth/me, /auth/change-password (và logout/refresh) trả 403 PASSWORD_CHANGE_REQUIRED.
-  mustChangePassword    Boolean    @default(false) @map("must_change_password")
-  // Bước 43 – email thông báo. Email đăng nhập (`email`) giữ nguyên vai trò (đăng nhập, quên mật khẩu); `notify_email` là
-  // địa chỉ nhận thông báo riêng (nhân sự: còn nhận thư mật khẩu, và đăng nhập được khi bật notify_login), không UNIQUE (anh chị em có thể dùng chung
-  // email gia đình). Chưa xác minh thì không bao giờ nhận thư. Hỏng nhiều lần thì tạm ngừng (`email_paused_at`).
-  emailVerifiedAt       DateTime?  @map("email_verified_at") @db.Timestamptz
-  notifyEmail           String?    @map("notify_email") @db.VarChar(150)
-  notifyEmailVerifiedAt DateTime?  @map("notify_email_verified_at") @db.Timestamptz
-  emailPausedAt         DateTime?  @map("email_paused_at") @db.Timestamptz
-  emailFailCount        Int        @default(0) @map("email_fail_count")
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
   // Cài đặt chung: nhận cả tin thường qua email dù đã liên kết Telegram; giờ yên lặng riêng (HH:mm, giờ VN).
-  notifyAlsoRegular     Boolean    @default(false) @map("notify_also_regular")
-  notifyQuietStart      String?    @map("notify_quiet_start") @db.VarChar(5)
-  notifyQuietEnd        String?    @map("notify_quiet_end") @db.VarChar(5)
-  // Bổ sung bước 43: nhân sự dùng email nhận thông báo ĐÃ XÁC MINH để đăng nhập (tài khoản cấp sẵn vẫn dùng được). Duy nhất
-  // trong các địa chỉ đang bật (index một phần ở migration), CHECK chỉ bật khi đã xác minh.
-  notifyLogin           Boolean    @default(false) @map("notify_login")
-  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt             DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  notifyAlsoRegular  Boolean    @default(false) @map("notify_also_regular")
+  notifyQuietStart   DateTime?  @map("quiet_start") @db.Time
+  notifyQuietEnd     DateTime?  @map("quiet_end") @db.Time
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
+  emails               UserEmail[]
   roles                UserRole[]
   authoredPosts        Post[]                   @relation("PostAuthor")
   reviewedPosts        Post[]                   @relation("PostReviewer")
@@ -194,6 +182,35 @@ model User {
   agentFeedback        AgentFeedback[] @relation("AgentFeedbackUser")
 
   @@map("users")
+}
+
+enum EmailPurpose {
+  LOGIN
+  NOTIFY
+
+  @@map("email_purpose")
+}
+
+// Email của người dùng: tối đa một email đăng nhập (học sinh có thể không có, đăng nhập bằng mã) và một email nhận thông báo.
+// - Địa chỉ dùng để đăng nhập (LOGIN, hoặc NOTIFY đã bật loginEnabled) là duy nhất, không phân biệt hoa thường (index một
+//   phần ở migration). Email nhận thông báo chưa bật đăng nhập không cần duy nhất (anh chị em dùng chung email gia đình).
+// - Chưa xác minh thì không bao giờ nhận thông báo; hỏng nhiều lần thì tạm ngừng (pausedAt). CHECK: loginEnabled chỉ khi
+//   NOTIFY đã xác minh.
+model UserEmail {
+  id           BigInt       @id @default(autoincrement())
+  userId       BigInt       @map("user_id")
+  purpose      EmailPurpose
+  address      String       @db.VarChar(150)
+  verifiedAt   DateTime?    @map("verified_at") @db.Timestamptz
+  loginEnabled Boolean      @default(false) @map("login_enabled")
+  pausedAt     DateTime?    @map("paused_at") @db.Timestamptz
+  failCount    Int          @default(0) @map("fail_count") @db.SmallInt
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, purpose])
+  @@map("user_emails")
 }
 
 model UserRole {

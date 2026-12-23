@@ -25,6 +25,7 @@ import { audienceRecipients } from './../src/features/notifications/audience-rec
 import { UsersService } from './../src/features/users/users.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -76,7 +77,7 @@ describe('Đang dạy lớp theo học kỳ, lớp thiếu chủ nhiệm hoạt 
     const fullName = `${role === 'TEACHER' ? 'GV' : 'HS'} ${code}`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },

@@ -16,6 +16,7 @@ import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.
 import { LocalPrivateStorageService } from './../src/infrastructure/storage/local-private-storage.service.js';
 import { PrivateStorageService } from './../src/infrastructure/storage/private-storage.service.js';
 import { StorageService } from './../src/infrastructure/storage/storage.service.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -65,7 +66,7 @@ describe('Thư viện số (bước 21, e2e)', () => {
     const email = `e21.${key}${RUN}@pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: `${role} ${key}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },
@@ -136,7 +137,7 @@ describe('Thư viện số (bước 21, e2e)', () => {
     for (const i of items) for (const key of [i.fileKey, i.pendingKey]) if (key) await files.delete(key);
     const media = await prisma.media.findMany({ where: { url: { in: items.map((i) => i.coverUrl).filter((u): u is string => !!u) } } });
     for (const m of media) await app.get(StorageService).delete(m.storageKey);
-    const librarianId = (await prisma.user.findUniqueOrThrow({ where: { email: LIBRARIAN } })).id;
+    const librarianId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(LIBRARIAN) } })).id;
     await prisma.auditLog.deleteMany({
       where: {
         OR: [
@@ -408,7 +409,7 @@ describe('Thư viện số (bước 21, e2e)', () => {
     });
 
     it('vượt giới hạn mở tài liệu trả 429', async () => {
-      const user = (await prisma.user.findUniqueOrThrow({ where: { email: emails.hs11 } })).id.toString();
+      const user = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(emails.hs11) } })).id.toString();
       await limits.reset('library-access', user);
       for (let i = 0; i < LIBRARY_ACCESS_PER_MINUTE; i++) await access(hs11, all.id).expect(200);
       await access(hs11, all.id).expect(429);

@@ -28,6 +28,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { SettingsService } from '../settings/settings.service.js';
 import { maskEmail, unsubscribeToken } from './email-crypto.js';
 import { renderNotificationEmail } from './email-template.js';
+import { USER_EMAILS, emailFields } from '../users/user-emails.js';
 
 const DAY_WINDOW_SEC = 26 * 60 * 60;
 const FAIL_RATE_MIN_SAMPLES = 10;
@@ -46,7 +47,7 @@ export interface SendRunResult {
 // - Trần: `mail.per_minute`, `mail.daily_max` (không vượt MAIL_PER_MINUTE/MAIL_DAILY_MAX). Trần ngày đếm LÚC GỬI THẬT (thư
 //   SKIPPED không tính); chạm trần → thư chờ sang hôm sau + cảnh báo `mail_quota`.
 // - Quá `expires_at` mà chưa gửi (dời vì trần/giờ yên lặng) → SKIPPED, không gửi nhắc sau khi sự kiện đã diễn ra.
-// - Lỗi tạm thời thử lại tối đa 3 lần (giãn cách tăng dần); lỗi vĩnh viễn (SMTP 5xx) tăng email_fail_count, đủ 3 lần thì tạm
+// - Lỗi tạm thời thử lại tối đa 3 lần (giãn cách tăng dần); lỗi vĩnh viễn (SMTP 5xx) tăng user_emails.fail_count, đủ 3 lần thì tạm
 //   ngừng gửi tới người đó và báo họ trên web. Tỉ lệ lỗi cao trong 1 giờ → cảnh báo `mail_failing`.
 // - Nhiều nhắc sự kiện của cùng một người tới giờ cùng lượt → MỘT thư liệt kê hết.
 // Không bao giờ ghi địa chỉ email hay nội dung thư vào log/audit.
@@ -201,12 +202,7 @@ export class EmailSenderService implements OnApplicationBootstrap, OnModuleDestr
         id: true,
         status: true,
         fullName: true,
-        email: true,
-        emailVerifiedAt: true,
-        notifyEmail: true,
-        notifyEmailVerifiedAt: true,
-        emailPausedAt: true,
-        emailFailCount: true,
+        emails: USER_EMAILS,
         roles: { select: { role: { select: { code: true } } } },
       },
     });
@@ -214,7 +210,7 @@ export class EmailSenderService implements OnApplicationBootstrap, OnModuleDestr
     const pref = category
       ? await this.prisma.notificationPreference.findUnique({ where: { userId_category: { userId: first.userId, category } } })
       : null;
-    const address = user && user.status === 'ACTIVE' ? notifyAddress(user) : null;
+    const address = user && user.status === 'ACTIVE' ? notifyAddress(emailFields(user)) : null;
     const optedOut = !!category && EMAIL_CATEGORIES[category].optOut && !EMAIL_CATEGORIES[category].managedByAgentPreferences && pref?.emailEnabled === false;
     if (!user || !address || !category || optedOut) {
       await this.prisma.emailDelivery.updateMany({
@@ -253,7 +249,7 @@ export class EmailSenderService implements OnApplicationBootstrap, OnModuleDestr
       await this.mail.send({ to: address, ...content, headers });
       await this.prisma.emailDelivery.updateMany({ where: { id: { in: ids } }, data: { status: 'SENT', sentAt: new Date(), lockedAt: null, error: null } });
       await this.limits.increment('mail-day', vnDay(new Date()), DAY_WINDOW_SEC);
-      if (user.emailFailCount > 0) await this.prisma.user.update({ where: { id: user.id }, data: { emailFailCount: 0 } });
+      await this.prisma.userEmail.updateMany({ where: { userId: user.id, address, failCount: { gt: 0 } }, data: { failCount: 0 } });
       return 'sent';
     } catch (err) {
       const kind = smtpFailureKind(err as { responseCode?: number });
@@ -274,9 +270,10 @@ export class EmailSenderService implements OnApplicationBootstrap, OnModuleDestr
 
   // Hộp thư hỏng (SMTP 5xx): đủ 3 lần thì tạm ngừng gửi tới người đó và báo họ trên web (địa chỉ đã che bớt).
   private async countPermanentFailure(userId: bigint, address: string): Promise<void> {
-    const updated = await this.prisma.user.update({ where: { id: userId }, data: { emailFailCount: { increment: 1 } }, select: { emailFailCount: true, emailPausedAt: true } });
-    if (updated.emailFailCount < EMAIL_PAUSE_AFTER_FAILURES || updated.emailPausedAt) return;
-    await this.prisma.user.update({ where: { id: userId }, data: { emailPausedAt: new Date() } });
+    const rows = await this.prisma.userEmail.updateManyAndReturn({ where: { userId, address }, data: { failCount: { increment: 1 } } });
+    const broken = rows.filter((r) => r.failCount >= EMAIL_PAUSE_AFTER_FAILURES && !r.pausedAt);
+    if (broken.length === 0) return;
+    await this.prisma.userEmail.updateMany({ where: { id: { in: broken.map((r) => r.id) } }, data: { pausedAt: new Date() } });
     await this.notifications.notify(
       [
         {

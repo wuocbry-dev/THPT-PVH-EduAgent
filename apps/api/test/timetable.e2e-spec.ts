@@ -13,6 +13,7 @@ import { hashPassword } from './../src/features/auth/password.js';
 import { addDays, vnToday, weekStart } from './../src/features/timetable/timetable-dates.js';
 import { TimetableAgentTools } from './../src/features/timetable/timetable.agent-tools.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -60,7 +61,7 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
     const email = `e17.${code.toLowerCase()}@pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: `Người ${code}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },
@@ -582,7 +583,7 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
     it('tool get_timetable chỉ đọc, trả đúng lịch và tôn trọng phạm vi quyền', async () => {
       const tools = app.get(TimetableAgentTools);
       const run = async (email: string, args: Record<string, unknown>) => {
-        const login = await prisma.user.findUniqueOrThrow({ where: { email } });
+        const login = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(email) } });
         const user = { id: login.id.toString(), email, fullName: login.fullName, roles: [] as never[], permissions: [] as never[], mustChangePassword: false };
         // Quyền thật của người dùng (đọc như JwtAuthGuard).
         const perms = await prisma.rolePermission.findMany({ where: { role: { users: { some: { userId: login.id } } } }, include: { permission: true } });

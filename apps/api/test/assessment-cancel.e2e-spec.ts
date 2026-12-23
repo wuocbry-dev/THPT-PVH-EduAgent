@@ -18,6 +18,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -52,7 +53,7 @@ describe('Huỷ đợt thi nhầm (bước 36, e2e)', () => {
     const r = await prisma.role.findUniqueOrThrow({ where: { code: role } });
     const user = await prisma.user.create({
       data: {
-        email: `e36c.${code.toLowerCase()}@pvh.edu.vn`,
+        emails: newLogin(`e36c.${code.toLowerCase()}@pvh.edu.vn`),
         fullName: `${role} ${code}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },

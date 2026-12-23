@@ -14,6 +14,7 @@ import { MediaService } from './../src/features/media/media.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RevalidateService } from './../src/infrastructure/revalidate/revalidate.service.js';
 import { PNG, uploadMedia } from './media-helper.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const EDITOR = 'bientap@pvh.edu.vn';
@@ -153,7 +154,7 @@ describe('Sửa bài người khác, bài đã đăng, phiên bản (bước 36,
 
   it('job dọn media coi media còn được phiên bản bài tham chiếu là đang dùng', async () => {
     const post = await published('job dọn');
-    const uploader = await prisma.user.findUniqueOrThrow({ where: { email: TEACHER } });
+    const uploader = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(TEACHER) } });
     const old = new Date(Date.now() - 3 * 60 * 60 * 1000);
     const mk = () => {
       const key = `${randomUUID()}.png`; // khoá đúng định dạng của kho

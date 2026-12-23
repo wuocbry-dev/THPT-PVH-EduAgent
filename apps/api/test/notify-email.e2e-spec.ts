@@ -17,6 +17,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { MailService } from './../src/infrastructure/mail/mail.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { resetLimits } from './reset-limits.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -68,7 +69,7 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
     const notify = `nhan.${code.toLowerCase()}@example.com`;
     const user = await prisma.user.create({
       data: {
-        email: role === 'TEACHER' ? email : null,
+        emails: newLogin(role === 'TEACHER' ? email : null),
         fullName: `${role === 'TEACHER' ? 'GV' : 'HS'} ${code}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },
@@ -110,11 +111,11 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
     subjectId = (await prisma.subject.create({ data: { code: tag('EM'), name: `Môn EM ${RUN}` } })).id;
     clsA = (await prisma.schoolClass.create({ data: { section: tag('EA'), gradeId, schoolYearId: yearId } })).id;
     clsB = (await prisma.schoolClass.create({ data: { section: tag('EB'), gradeId, schoolYearId: yearId } })).id;
-    teacher = await makeUser('TEACHER', tag('E43T'), undefined, { telegramChatId: `9${RUN}`, emailVerifiedAt: new Date() });
+    teacher = await makeUser('TEACHER', tag('E43T'), undefined, { telegramChatId: `9${RUN}`, emails: { create: { purpose: 'LOGIN', address: `e43.${tag('E43T').toLowerCase()}@pvh.edu.vn`, verifiedAt: new Date() } } });
     sa = await makeUser('STUDENT', tag('E43A'), clsA);
     sa2 = await makeUser('STUDENT', tag('E43C'), clsA);
     sb = await makeUser('STUDENT', tag('E43B'), clsB);
-    await prisma.user.update({ where: { id: BigInt(sb.id) }, data: { notifyEmail: sb.notify, notifyEmailVerifiedAt: new Date() } });
+    await prisma.userEmail.create({ data: { userId: BigInt(sb.id), purpose: 'NOTIFY', address: sb.notify, verifiedAt: new Date() } });
     await prisma.teachingAssignment.create({ data: { classId: clsA, subjectId, teacherId: BigInt(teacher.id), periodsPerWeek: 2 } });
 
     principal = await loginAs(PRINCIPAL);
@@ -333,9 +334,9 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
       for (let i = 0; i < 3; i++) await announce(principal, { audience: 'CLASS', classId: clsB.toString(), important: true }).expect(201);
       await sender.runOnce();
       spy.mockRestore();
-      const u = await prisma.user.findUniqueOrThrow({ where: { id: BigInt(sb.id) } });
-      expect(u.emailPausedAt).not.toBeNull();
-      expect(u.emailFailCount).toBe(3);
+      const u = await prisma.userEmail.findUniqueOrThrow({ where: { userId_purpose: { userId: BigInt(sb.id), purpose: 'NOTIFY' } } });
+      expect(u.pausedAt).not.toBeNull();
+      expect(u.failCount).toBe(3);
       const note = await prisma.notification.findFirst({ where: { userId: BigInt(sb.id), title: 'Email nhận thông báo đang tạm ngừng' } });
       expect(note?.channel).toBe('web');
       expect(note?.body).not.toContain(sb.notify);

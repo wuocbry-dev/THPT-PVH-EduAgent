@@ -37,6 +37,7 @@ import {
   type UpdateUserInput,
 } from './dto/users.dto.js';
 import { CLASS_NAME_SELECT, classNameOf } from '../academic/class-name.js';
+import { USER_EMAILS, emailFields, loginEmail, hasLogin, usedToLogin, newLogin } from './user-emails.js';
 
 // Có vai trò Giáo viên mà không có hồ sơ giáo viên, hoặc vai trò Học sinh mà không có hồ sơ học sinh (bước 48).
 const MISSING_PROFILE_WHERE: Prisma.UserWhereInput = {
@@ -47,6 +48,7 @@ const MISSING_PROFILE_WHERE: Prisma.UserWhereInput = {
 };
 
 const WITH_ROLES = {
+  emails: USER_EMAILS,
   roles: { include: { role: { select: { code: true } } } },
   studentProfile: { select: { studentCode: true } },
   teacherProfile: { select: { teacherCode: true } },
@@ -79,7 +81,7 @@ export class UsersAdminService {
       OR: query.q
         ? [
             { fullName: { contains: query.q, mode: 'insensitive' } },
-            { email: { contains: query.q, mode: 'insensitive' } },
+            { emails: hasLogin({ contains: query.q, mode: 'insensitive' }) },
             { studentProfile: { studentCode: { contains: query.q, mode: 'insensitive' } } },
             { teacherProfile: { teacherCode: { contains: query.q, mode: 'insensitive' } } },
           ]
@@ -113,10 +115,7 @@ export class UsersAdminService {
   ): Promise<CreateUserResultDto> {
     assertPermission(actor, 'user:manage');
     if (input.roles.includes('STUDENT')) throw new BadRequestException(STUDENT_ROLE_MESSAGE);
-    if (
-      (await this.prisma.user.findUnique({ where: { email: input.email } })) ||
-      (await this.prisma.user.findFirst({ where: { notifyEmail: input.email, notifyLogin: true }, select: { id: true } }))
-    ) {
+    if (await this.prisma.user.findFirst({ where: { emails: usedToLogin(input.email) }, select: { id: true } })) {
       throw new ConflictException('Email đã được sử dụng');
     }
     const roleIds = await this.roleIds(input.roles);
@@ -134,7 +133,7 @@ export class UsersAdminService {
       slip = await this.roster.inTransaction(async (tx) => {
         const created = await tx.user.create({
           data: {
-            email: input.email,
+            emails: newLogin(input.email),
             fullName: input.fullName,
             phone: input.phone ?? null,
             passwordHash: UNUSABLE_PASSWORD_HASH,
@@ -156,7 +155,7 @@ export class UsersAdminService {
     }
     const user = await this.findOrThrow(slip.userId);
     await this.record(actor, 'user.create', user.id, ip, {
-      email: user.email,
+      email: loginEmail(user),
       roles: input.roles,
       teacher: input.teacher ? slip.loginId : undefined,
     });
@@ -261,7 +260,7 @@ export class UsersAdminService {
             loginId: data.code,
             fullName: target.fullName,
             className: data.className,
-            email: target.email,
+            email: loginEmail(target),
             activationCode: issued.code,
             expiresAt: issued.expiresAt.toISOString(),
           }
@@ -313,7 +312,7 @@ export class UsersAdminService {
       status === 'LOCKED' ? 'user.lock' : 'user.unlock',
       user.id,
       ip,
-      { email: user.email, ...(affectedClasses.length ? { homeroomClasses: affectedClasses.map((c) => c.name) } : {}) },
+      { email: loginEmail(user), ...(affectedClasses.length ? { homeroomClasses: affectedClasses.map((c) => c.name) } : {}) },
     );
     return { user: toUserDto(user), affectedClasses };
   }
@@ -343,7 +342,7 @@ export class UsersAdminService {
     });
     await this.revokeSessions(target.id);
     await this.record(actor, 'user.reset_password', target.id, ip, {
-      email: target.email,
+      email: loginEmail(target),
     });
   }
 
@@ -352,7 +351,7 @@ export class UsersAdminService {
     if (!teacher) throw new BadRequestException('Thêm vai trò Giáo viên cho người chưa có hồ sơ cần nhập mã giáo viên và tổ chuyên môn');
     const { yearId, cells } = await this.roster.teacherCells(teacher, {
       fullName: fullName ?? target.fullName,
-      email: target.email,
+      email: loginEmail(target),
       phone: target.phone,
     });
     return this.roster.validateOne('TEACHER', yearId, cells, { profileOnly: true });
@@ -444,9 +443,10 @@ function missingOf(user: UserWithRoles) {
 }
 
 function toUserDto(user: UserWithRoles): UserDto {
+  const { notifyEmail, notifyEmailVerifiedAt, notifyLogin } = emailFields(user);
   return {
     id: user.id.toString(),
-    email: user.email,
+    email: loginEmail(user),
     fullName: user.fullName,
     phone: user.phone,
     status: user.status,
@@ -454,8 +454,8 @@ function toUserDto(user: UserWithRoles): UserDto {
     code: user.studentProfile?.studentCode ?? user.teacherProfile?.teacherCode ?? null,
     className: classNameOf(user.enrollments[0]?.class) ?? classNameOf(user.homeroomClasses[0]) ?? null,
     createdAt: user.createdAt.toISOString(),
-    personalEmail: user.notifyEmail && user.notifyEmailVerifiedAt ? maskEmail(user.notifyEmail) : null,
-    personalEmailLogin: user.notifyLogin,
+    personalEmail: notifyEmail && notifyEmailVerifiedAt ? maskEmail(notifyEmail) : null,
+    personalEmailLogin: notifyLogin,
     missingProfile: missingOf(user),
   };
 }

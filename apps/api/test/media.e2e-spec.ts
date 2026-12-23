@@ -14,6 +14,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { MediaService } from './../src/features/media/media.service.js';
 import type { AuthUser } from './../src/common/types/auth-user.js';
 import { MP4, PNG, WEBM, uploadMedia } from './media-helper.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const EDITOR = 'bientap@pvh.edu.vn';
@@ -43,21 +44,21 @@ describe('Ảnh và video: tải lên, kiểm tra, xoá (F13, e2e)', () => {
     storage = app.get(StorageService) as LocalStorageService;
     expect(storage.driver).toBe('local');
 
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: TEACHER } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(TEACHER) } });
     for (const [email, code] of [
       [OTHER, 'TEACHER'],
       [NOBODY, 'STUDENT'],
     ] as const) {
       const role = await prisma.role.findUniqueOrThrow({ where: { code } });
       await prisma.user.create({
-        data: { email, fullName: `${TAG} ${code}`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
+        data: { emails: newLogin(email), fullName: `${TAG} ${code}`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
       });
     }
   }, 60_000);
 
   afterAll(async () => {
     const owners = await prisma.user.findMany({
-      where: { email: { in: [TEACHER, EDITOR, OTHER, NOBODY] } },
+      where: { emails: hasLogin({ in: [TEACHER, EDITOR, OTHER, NOBODY] }) },
       select: { id: true },
     });
     await prisma.post.deleteMany({ where: { title: { startsWith: TAG } } });
@@ -65,7 +66,7 @@ describe('Ảnh và video: tải lên, kiểm tra, xoá (F13, e2e)', () => {
       where: { uploadedBy: { in: owners.map((o) => o.id) }, createdAt: { gte: STARTED } },
     });
     for (const email of [OTHER, NOBODY]) {
-      const user = await prisma.user.findUnique({ where: { email } });
+      const user = await prisma.user.findFirst({ where: { emails: hasLogin(email) } });
       if (!user) continue;
       await prisma.auditLog.deleteMany({ where: { userId: user.id } });
       await prisma.user.delete({ where: { id: user.id } });
@@ -260,7 +261,7 @@ describe('Ảnh và video: tải lên, kiểm tra, xoá (F13, e2e)', () => {
 
     it('giới hạn số yêu cầu chờ dở của mỗi người', async () => {
       const other = await loginAs(OTHER);
-      const me = await prisma.user.findUniqueOrThrow({ where: { email: OTHER } });
+      const me = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(OTHER) } });
       await prisma.media.deleteMany({ where: { uploadedBy: me.id, status: 'PENDING' } });
       for (let i = 0; i < 20; i++) await presign(other, 'image/png', PNG.length).expect(201);
       await presign(other, 'image/png', PNG.length).expect(409);

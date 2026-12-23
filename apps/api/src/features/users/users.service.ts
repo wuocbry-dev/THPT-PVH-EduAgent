@@ -3,9 +3,11 @@ import { securityAddresses, type Permission, type Role } from '@pvh/shared';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Prisma, UserStatus } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { USER_EMAILS, emailFields, loginEmail, hasLogin } from './user-emails.js';
 
 // users → user_roles → roles → role_permissions → permissions
 const WITH_PERMISSIONS = {
+  emails: USER_EMAILS,
   roles: {
     include: {
       role: { include: { permissions: { include: { permission: true } } } },
@@ -45,27 +47,16 @@ export interface ResetAccount {
 
 const RESET_SELECT = {
   id: true,
-  email: true,
+  emails: USER_EMAILS,
   fullName: true,
   telegramChatId: true,
   status: true,
-  notifyEmail: true,
-  notifyEmailVerifiedAt: true,
   roles: { select: { role: { select: { code: true } } } },
 } as const;
 
-function toResetAccount(u: {
-  id: bigint;
-  email: string | null;
-  fullName: string;
-  telegramChatId: string | null;
-  status: string;
-  notifyEmail: string | null;
-  notifyEmailVerifiedAt: Date | null;
-  roles: { role: { code: string } }[];
-}, purpose: 'reset' | 'notice', now = new Date()): ResetAccount {
+function toResetAccount(u: Prisma.UserGetPayload<{ select: typeof RESET_SELECT }>, purpose: 'reset' | 'notice', now = new Date()): ResetAccount {
   const student = !u.roles.some((r) => r.role.code !== 'STUDENT');
-  const addresses = securityAddresses({ email: u.email, notifyEmail: u.notifyEmail, notifyEmailVerifiedAt: u.notifyEmailVerifiedAt, student }, purpose, now);
+  const addresses = securityAddresses({ ...emailFields(u), student }, purpose, now);
   return { id: u.id.toString(), fullName: u.fullName, telegramChatId: u.telegramChatId, active: u.status === 'ACTIVE', student, addresses };
 }
 
@@ -75,8 +66,8 @@ export class UsersService {
 
   // Tài khoản đang hoạt động kèm vai trò và toàn bộ quyền.
   async findAuthUserByEmail(email: string): Promise<AuthUser | null> {
-    const user = await this.prisma.user.findUnique({
-      where: { email },
+    const user = await this.prisma.user.findFirst({
+      where: { emails: hasLogin(email) },
       include: WITH_PERMISSIONS,
     });
     return toAuthUser(user);
@@ -98,13 +89,13 @@ export class UsersService {
   }
 
   // Bước 43 (bổ sung): email gõ vào "Quên mật khẩu" là email đăng nhập, HOẶC email nhận thông báo ĐÃ XÁC MINH (email người
-  // dùng thật sự cầm). `notify_email` không UNIQUE (anh chị em dùng chung email gia đình) nên có thể ra vài tài khoản (tối
+  // dùng thật sự cầm). Email nhận thông báo không UNIQUE (anh chị em dùng chung email gia đình) nên có thể ra vài tài khoản (tối
   // đa 5). Học sinh chỉ được tra theo email nhận thông báo khi đã qua thời gian chờ sau xác minh (`securityAddresses`).
   async findForReset(email: string): Promise<ResetAccount[]> {
-    const byLogin = await this.prisma.user.findUnique({ where: { email }, select: RESET_SELECT });
+    const byLogin = await this.prisma.user.findFirst({ where: { emails: hasLogin(email) }, select: RESET_SELECT });
     if (byLogin) return [toResetAccount(byLogin, 'reset')];
     const byNotify = await this.prisma.user.findMany({
-      where: { notifyEmail: email, notifyEmailVerifiedAt: { not: null } },
+      where: { emails: { some: { purpose: 'NOTIFY', address: email, verifiedAt: { not: null } } } },
       select: RESET_SELECT,
       orderBy: { id: 'asc' },
       take: 5,
@@ -128,14 +119,14 @@ export class UsersService {
       (await this.findCredentialRow(where)) ??
       ('email' in where
         ? await this.prisma.user.findFirst({
-            where: { notifyEmail: where.email, notifyLogin: true, notifyEmailVerifiedAt: { not: null } },
-            select: { id: true, email: true, passwordHash: true, status: true },
+            where: { emails: { some: { purpose: 'NOTIFY', address: where.email, loginEnabled: true, verifiedAt: { not: null } } } },
+            select: { id: true, emails: USER_EMAILS, passwordHash: true, status: true },
           })
         : null);
     if (!user) return null;
     return {
       id: user.id.toString(),
-      email: user.email,
+      email: loginEmail(user),
       passwordHash: user.passwordHash,
       active: user.status === 'ACTIVE',
       status: user.status,
@@ -146,7 +137,7 @@ export class UsersService {
     return this.prisma.user.findFirst({
       where:
         'email' in where
-          ? { email: where.email }
+          ? { emails: hasLogin(where.email) }
           : 'id' in where
             ? { id: BigInt(where.id) }
             : {
@@ -155,7 +146,7 @@ export class UsersService {
                   { teacherProfile: { teacherCode: where.code } },
                 ],
               },
-      select: { id: true, email: true, passwordHash: true, status: true },
+      select: { id: true, emails: USER_EMAILS, passwordHash: true, status: true },
     });
   }
 
@@ -177,7 +168,7 @@ function toAuthUser(user: UserWithPermissions | null): AuthUser | null {
   );
   return {
     id: user.id.toString(),
-    email: user.email,
+    email: loginEmail(user),
     fullName: user.fullName,
     roles: roles.map((r) => r.code as Role),
     permissions: [...permissions] as Permission[],

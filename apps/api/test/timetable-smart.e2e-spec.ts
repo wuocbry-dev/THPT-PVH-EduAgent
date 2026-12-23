@@ -19,6 +19,7 @@ import { addDays, isoDay, vnToday } from './../src/features/timetable/timetable-
 import { UsersService } from './../src/features/users/users.service.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const YEAR = '2093-2094';
@@ -64,7 +65,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
     const email = `e40.${code.toLowerCase()}@pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: `Người ${code}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },
@@ -153,7 +154,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
       await prisma.timetableClassNotice.deleteMany({ where: { classId: { in: classIds } } });
       await prisma.teacherAbsence.deleteMany({ where: { teacherId: { in: userIds } } });
       await prisma.timetableSuggestion.deleteMany({ where: { semester: { schoolYear: { name: YEAR } } } });
-      await prisma.agentAction.deleteMany({ where: { user: { email: 'bgh@pvh.edu.vn' }, createdAt: { gte: new Date(Date.now() - 3600_000) }, toolName: 'propose_plan' } });
+      await prisma.agentAction.deleteMany({ where: { user: { emails: hasLogin('bgh@pvh.edu.vn') }, createdAt: { gte: new Date(Date.now() - 3600_000) }, toolName: 'propose_plan' } });
       await prisma.notification.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { title: { in: ['Gợi ý xếp lịch đã xong', 'Dạy thay bị ảnh hưởng bởi thời khoá biểu mới'] } }] } });
       await prisma.timetableSlot.deleteMany({ where: { classId: { in: classIds } } });
       await prisma.timetable.deleteMany({ where: { semester: { schoolYear: { name: YEAR } } } });

@@ -10,6 +10,7 @@ import { AppModule } from './../src/app.module.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const ADMIN = 'admin@pvh.edu.vn';
 const PASSWORD = 'Pvh@2026';
@@ -40,7 +41,7 @@ describe('Buộc đổi mật khẩu sau khi quản trị đặt hộ (bước 3
     const role = await prisma.role.findUniqueOrThrow({ where: { code: 'TEACHER' } });
     userId = (
       await prisma.user.create({
-        data: { email: EMAIL, fullName: `GV đặt hộ ${RUN}`, passwordHash: await hashPassword(PASSWORD), roles: { create: { roleId: role.id } } },
+        data: { emails: newLogin(EMAIL), fullName: `GV đặt hộ ${RUN}`, passwordHash: await hashPassword(PASSWORD), roles: { create: { roleId: role.id } } },
       })
     ).id;
   });

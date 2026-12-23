@@ -19,6 +19,7 @@ import { UsersService } from './../src/features/users/users.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -52,12 +53,12 @@ describe('Giám sát AI Agent (bước 27, e2e)', () => {
     settings = app.get(SettingsService);
     started = new Date(Date.now() - 1000);
 
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: 'gv.toan@pvh.edu.vn' } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('gv.toan@pvh.edu.vn') } });
     const role = await prisma.role.findUniqueOrThrow({ where: { code: 'TEACHER' } });
     const created = await prisma.user.create({
-      data: { email: `${TAG}.gv@test.pvh.edu.vn`, fullName: `${TAG} GV`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
+      data: { emails: newLogin(`${TAG}.gv@test.pvh.edu.vn`), fullName: `${TAG} GV`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
     });
-    teacher = { id: created.id, email: created.email!, fullName: created.fullName };
+    teacher = { id: created.id, email: `${TAG}.gv@test.pvh.edu.vn`, fullName: created.fullName };
     teacherAuth = (await app.get(UsersService).findAuthUserByEmail(teacher.email))!;
     // Bộ đếm theo ngày nằm trong Redis với tiền tố của e2e; đặt lại để test không phụ thuộc lần chạy trước.
     for (const [name, id] of [['agent-day', day()], ['agent-cost', day()], ['agent-day-user', `${day()}:${teacher.id}`]]) await limits.reset(name, id);

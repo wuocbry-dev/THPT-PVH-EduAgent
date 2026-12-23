@@ -13,6 +13,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { MailService } from './../src/infrastructure/mail/mail.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const TEACHER = 'gv.toan@pvh.edu.vn';
@@ -90,7 +91,7 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     await request(app.getHttpServer()).post('/auth/reset-password').send({ token, newPassword: 'MatKhauKhac@32' }).expect(400);
     await request(app.getHttpServer()).post('/auth/login').send({ email: TEACHER, password: 'MatKhauMoi@32' }).expect(200);
     // Trả lại mật khẩu seed cho các test khác.
-    const user = await prisma.user.findUniqueOrThrow({ where: { email: TEACHER } });
+    const user = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(TEACHER) } });
     await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(PASSWORD) } });
   });
 
@@ -120,7 +121,7 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     const telegram = app.get(TelegramBotService);
     const sendText = vi.spyOn(telegram, 'sendText').mockResolvedValue();
     const linked = await prisma.user.create({
-      data: { email: `${TAG}@pvh.edu.vn`, fullName: `${TAG} <b>Tên</b>`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', telegramChatId: `${Date.now()}` },
+      data: { emails: newLogin(`${TAG}@pvh.edu.vn`), fullName: `${TAG} <b>Tên</b>`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', telegramChatId: `${Date.now()}` },
     });
     tempUsers.push(linked.id);
     await forgot({ identifier: `${TAG}@pvh.edu.vn` }).expect(202);
@@ -148,22 +149,20 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     const personal = `${TAG}.canhan@example.com`;
     const staff = await prisma.user.create({
       data: {
-        email: login,
+        emails: { create: [{ purpose: 'LOGIN', address: login }, { purpose: 'NOTIFY', address: personal, verifiedAt: new Date() }] },
         fullName: `${TAG} GV`,
         passwordHash: await hashPassword(PASSWORD),
         status: 'ACTIVE',
-        notifyEmail: personal,
-        notifyEmailVerifiedAt: new Date(),
         roles: { create: { roleId: teacherRole.id } },
       },
     });
     const pending = `${TAG}.chuaxacminh@example.com`;
     const unverified = await prisma.user.create({
-      data: { email: `${TAG}.gv2@pvh.edu.vn`, fullName: `${TAG} GV2`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', notifyEmail: pending, roles: { create: { roleId: teacherRole.id } } },
+      data: { emails: { create: [{ purpose: 'LOGIN', address: `${TAG}.gv2@pvh.edu.vn` }, { purpose: 'NOTIFY', address: pending }] }, fullName: `${TAG} GV2`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', roles: { create: { roleId: teacherRole.id } } },
     });
     const parent = `${TAG}.phuhuynh@example.com`;
     const student = await prisma.user.create({
-      data: { fullName: `${TAG} HS`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', notifyEmail: parent, notifyEmailVerifiedAt: new Date(), roles: { create: { roleId: studentRole.id } } },
+      data: { emails: { create: [{ purpose: 'NOTIFY', address: parent, verifiedAt: new Date() }] }, fullName: `${TAG} HS`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', roles: { create: { roleId: studentRole.id } } },
     });
     tempUsers.push(staff.id, unverified.id, student.id);
     for (const id of [login, personal, pending, parent]) await limits.reset('forgot-id', id);
@@ -205,13 +204,13 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     const login = `${TAG}.dn@pvh.edu.vn`;
     const personal = `${TAG}.dncanhan@example.com`;
     const owner = await prisma.user.create({
-      data: { email: login, fullName: `${TAG} Chủ`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', notifyEmail: personal, notifyEmailVerifiedAt: new Date(), roles: { create: { roleId: teacherRole.id } } },
+      data: { emails: { create: [{ purpose: 'LOGIN', address: login }, { purpose: 'NOTIFY', address: personal, verifiedAt: new Date() }] }, fullName: `${TAG} Chủ`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', roles: { create: { roleId: teacherRole.id } } },
     });
     // Tài khoản khác đang dùng một địa chỉ làm email đăng nhập; người thứ ba xác minh đúng địa chỉ đó làm email cá nhân.
     const other = `${TAG}.khac@example.com`;
-    const holder = await prisma.user.create({ data: { email: other, fullName: `${TAG} Khác`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', roles: { create: { roleId: teacherRole.id } } } });
+    const holder = await prisma.user.create({ data: { emails: newLogin(other), fullName: `${TAG} Khác`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', roles: { create: { roleId: teacherRole.id } } } });
     const clash = await prisma.user.create({
-      data: { email: `${TAG}.trung@pvh.edu.vn`, fullName: `${TAG} Trùng`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', notifyEmail: other, notifyEmailVerifiedAt: new Date(), roles: { create: { roleId: teacherRole.id } } },
+      data: { emails: { create: [{ purpose: 'LOGIN', address: `${TAG}.trung@pvh.edu.vn` }, { purpose: 'NOTIFY', address: other, verifiedAt: new Date() }] }, fullName: `${TAG} Trùng`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', roles: { create: { roleId: teacherRole.id } } },
     });
     const student = await prisma.user.create({
       data: { fullName: `${TAG} HS2`, passwordHash: await hashPassword(PASSWORD), status: 'ACTIVE', studentProfile: { create: { studentCode: `${TAG}HS`.toUpperCase().slice(0, 20) } }, roles: { create: { roleId: studentRole.id } } },
@@ -273,12 +272,10 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     const school = `${TAG}.hs@truong.edu.vn`;
     const NEW_PASSWORD = 'MatKhauHs@43';
     const st = await prisma.user.create({
-      data: {
+      data: { emails: { create: [{ purpose: 'NOTIFY', address: personal, verifiedAt: new Date() }] },
         fullName: `${TAG} HS email`,
         passwordHash: await hashPassword(PASSWORD),
         status: 'ACTIVE',
-        notifyEmail: personal,
-        notifyEmailVerifiedAt: new Date(),
         studentProfile: { create: { studentCode: code } },
         roles: { create: { roleId: studentRole.id } },
       },
@@ -291,7 +288,7 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     expect(mail.sent).toHaveLength(0);
 
     // Qua 72 giờ: link tới đúng email đó, đặt lại được.
-    await prisma.user.update({ where: { id: st.id }, data: { notifyEmailVerifiedAt: new Date(Date.now() - 73 * 3600_000) } });
+    await prisma.userEmail.updateMany({ where: { userId: st.id, purpose: 'NOTIFY' }, data: { verifiedAt: new Date(Date.now() - 73 * 3600_000) } });
     await limits.reset('forgot-id', personal);
     await forgot({ identifier: personal }).expect(202);
     expect(mail.sent.map((m) => m.to)).toEqual([personal]);
@@ -332,7 +329,7 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
     expect(await prisma.notification.count({ where: { userId: st.id, channel: 'web', title: { startsWith: 'Email nhận thông báo vừa' } } })).toBe(2);
 
     // Học sinh được trường cấp email đăng nhập: nhận link quên mật khẩu ngay, xác minh được để nhận thông báo.
-    await prisma.user.update({ where: { id: st.id }, data: { email: school } });
+    await prisma.user.update({ where: { id: st.id }, data: { emails: newLogin(school) } });
     await forgot({ identifier: school }).expect(202);
     expect(mail.sent.map((m) => m.to)).toEqual([school]);
     mail.sent.length = 0;

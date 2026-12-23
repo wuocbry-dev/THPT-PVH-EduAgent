@@ -26,6 +26,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { makeDocx, makePdf, makeZip } from './fixtures/make-documents.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = Date.now() % 1_000_000;
@@ -76,7 +77,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
     users = app.get(UsersService);
     started = new Date(Date.now() - 1000);
 
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: 'gv.toan@pvh.edu.vn' } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('gv.toan@pvh.edu.vn') } });
     for (const [key, role] of [
       ['principal', 'PRINCIPAL'],
       ['principal2', 'PRINCIPAL'],
@@ -86,7 +87,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
     ] as const) {
       const r = await prisma.role.findUniqueOrThrow({ where: { code: role } });
       const u = await prisma.user.create({
-        data: { email: email(key), fullName: name(key), passwordHash: seed.passwordHash, roles: { create: { roleId: r.id } } },
+        data: { emails: newLogin(email(key)), fullName: name(key), passwordHash: seed.passwordHash, roles: { create: { roleId: r.id } } },
       });
       ids[key] = u.id;
     }

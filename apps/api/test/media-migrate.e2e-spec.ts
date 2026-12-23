@@ -7,6 +7,7 @@ import { migrateUploads } from './../src/features/media/migrate-uploads.js';
 import { PrismaClient } from './../src/generated/prisma/client.js';
 import { createPgAdapter } from './../src/infrastructure/database/pg-adapter.js';
 import { PNG } from './media-helper.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const TAG = `MIG-${Date.now()}`;
 const CDN = 'https://cdn.pvh.test';
@@ -31,7 +32,7 @@ describe('Chuyển ảnh cũ sang kho đích (bước 11, e2e)', () => {
   let thumbPostId: bigint;
 
   beforeAll(async () => {
-    userId = (await prisma.user.findUniqueOrThrow({ where: { email: 'gv.toan@pvh.edu.vn' } })).id;
+    userId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('gv.toan@pvh.edu.vn') } })).id;
     writeFileSync(join(dir, keyA), PNG);
     writeFileSync(join(dir, keyB), PNG);
     for (const key of [keyA, keyB, keyGone]) {

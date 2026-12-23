@@ -13,6 +13,7 @@ import { hashPassword } from './../src/features/auth/password.js';
 import { QuizzesService } from './../src/features/quizzes/quizzes.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { StorageService } from './../src/infrastructure/storage/storage.service.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = String(Date.now()).slice(-7);
@@ -47,7 +48,7 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
     const email = `e22.${key}${RUN}@pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: `${role} ${key}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },
@@ -123,7 +124,7 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
   afterAll(async () => {
     const quizzes = await prisma.quiz.findMany({ where: { title: { endsWith: RUN } }, select: { id: true } });
     const media = await prisma.media.findMany({ where: { uploadedBy: { in: userIds } } });
-    const librarianId = (await prisma.user.findUniqueOrThrow({ where: { email: 'thuthu@pvh.edu.vn' } })).id;
+    const librarianId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('thuthu@pvh.edu.vn') } })).id;
     const libMedia = await prisma.media.findMany({ where: { uploadedBy: librarianId, createdAt: { gte: new Date(Date.now() - 30 * 60_000) }, mimeType: 'image/png', size: PNG.length } });
     for (const m of [...media, ...libMedia]) await app.get(StorageService).delete(m.storageKey).catch(() => undefined);
     await prisma.auditLog.deleteMany({

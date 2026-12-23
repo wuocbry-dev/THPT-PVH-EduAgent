@@ -9,6 +9,7 @@ import {
 } from '@pvh/shared';
 import { assertPermission } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
+import { clockText, clockValue } from '../../common/utils/clock.js';
 import type { Env } from '../../config/env.validation.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
@@ -54,8 +55,8 @@ export class EmailPreferencesService {
         };
       }),
       alsoRegular: u.notifyAlsoRegular,
-      quietStart: u.notifyQuietStart,
-      quietEnd: u.notifyQuietEnd,
+      quietStart: clockText(u.notifyQuietStart),
+      quietEnd: clockText(u.notifyQuietEnd),
     };
   }
 
@@ -77,7 +78,7 @@ export class EmailPreferencesService {
         where: { id: uid },
         data: {
           ...(input.alsoRegular === undefined ? {} : { notifyAlsoRegular: input.alsoRegular }),
-          ...(input.quietStart === undefined ? {} : { notifyQuietStart: input.quietStart, notifyQuietEnd: input.quietEnd ?? null }),
+          ...(input.quietStart === undefined ? {} : { notifyQuietStart: clockValue(input.quietStart), notifyQuietEnd: clockValue(input.quietEnd ?? null) }),
         },
       }),
     ]);
@@ -124,13 +125,12 @@ export class EmailPreferencesService {
       this.prisma.emailDelivery.count({ where: { status: 'QUEUED', deferred: true } }),
       this.prisma.$queryRaw<{ role: string; verified: number; total: number }[]>`
         SELECT r.code AS role,
-               count(DISTINCT u.id) FILTER (WHERE (u.notify_email IS NOT NULL AND u.notify_email_verified_at IS NOT NULL)
-                 OR (u.email IS NOT NULL AND u.email_verified_at IS NOT NULL))::int AS verified,
+               count(DISTINCT u.id) FILTER (WHERE EXISTS (SELECT 1 FROM user_emails e WHERE e.user_id = u.id AND e.verified_at IS NOT NULL))::int AS verified,
                count(DISTINCT u.id)::int AS total
         FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
         WHERE u.status = 'ACTIVE'
         GROUP BY 1 ORDER BY 1`,
-      this.prisma.user.count({ where: { emailPausedAt: { not: null } } }),
+      this.prisma.user.count({ where: { emails: { some: { pausedAt: { not: null } } } } }),
       this.sender.limitsNow(),
     ]);
     const n = (s: string) => grouped.find((g) => g.status === s)?._count._all ?? 0;

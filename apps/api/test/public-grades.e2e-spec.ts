@@ -9,6 +9,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { ensureCombination } from '../src/features/academic/catalog.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const RUN = String(Date.now()).slice(-7);
 const LEVEL = 12;
@@ -63,7 +64,7 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
     expect(before.grades.map((g) => g.level)).toEqual([10, 11, 12]);
 
     const grade = await prisma.grade.findUniqueOrThrow({ where: { level: LEVEL } });
-    const homeroom = await prisma.user.findUniqueOrThrow({ where: { email: 'gv.toan@pvh.edu.vn' } });
+    const homeroom = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('gv.toan@pvh.edu.vn') } });
     // Hai lớp khối 12 năm hiện hành (tên để kiểm sắp tự nhiên), có chủ nhiệm – tên chủ nhiệm không được lọt ra.
     for (const [suffix, combo] of [['A10', null], ['A2', '  ']] as const) {
       const cls = await prisma.schoolClass.create({
@@ -105,7 +106,7 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
 
     // Tài liệu khối 12: chỉ loại khách xem được (ALL, đã đăng) được đếm.
     const category = await prisma.libraryCategory.findFirstOrThrow({ where: { parentId: null } });
-    const admin = await prisma.user.findUniqueOrThrow({ where: { email: 'admin@pvh.edu.vn' } });
+    const admin = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('admin@pvh.edu.vn') } });
     const item = async (key: string, data: { audience?: 'ALL' | 'GRADE' | 'CLASS' | 'TEACHERS_ONLY'; status?: 'PUBLISHED' | 'DRAFT'; gradeLevels?: number[] }) => {
       const row = await prisma.libraryItem.create({
         data: {

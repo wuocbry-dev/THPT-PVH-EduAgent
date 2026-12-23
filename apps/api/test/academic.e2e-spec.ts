@@ -7,6 +7,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -216,7 +217,7 @@ describe('Học vụ gốc (bước 14, e2e)', () => {
 
       const teachers = (await admin.get('/academic/teachers').expect(200)).body as { userId: string; teacherCode: string }[];
       const gv = teachers.find((t) => t.teacherCode === 'GVMAU01')!;
-      const principalId = (await prisma.user.findUniqueOrThrow({ where: { email: PRINCIPAL } })).id.toString();
+      const principalId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(PRINCIPAL) } })).id.toString();
       await admin.patch(`/academic/classes/${cls.id}`).send({ homeroomTeacherId: principalId }).expect(400); // không có hồ sơ giáo viên
       const set = (await admin.patch(`/academic/classes/${cls.id}`).send({ homeroomTeacherId: gv.userId, name: tag('10M') }).expect(200)).body;
       expect(set.homeroomTeacherId).toBe(gv.userId);

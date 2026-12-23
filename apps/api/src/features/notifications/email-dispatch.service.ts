@@ -12,10 +12,12 @@ import {
   type Role,
 } from '@pvh/shared';
 import { describeError } from '../../common/logging/log-format.js';
+import { clockText } from '../../common/utils/clock.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { JOB_MAIL_SEND, MAIL_QUEUE } from '../../infrastructure/queue/queue.constants.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { USER_EMAILS, emailFields } from '../users/user-emails.js';
 
 export interface EmailItem {
   userId: bigint | string;
@@ -39,11 +41,7 @@ export interface EmailItem {
 const USER_FIELDS = {
   id: true,
   status: true,
-  email: true,
-  emailVerifiedAt: true,
-  notifyEmail: true,
-  notifyEmailVerifiedAt: true,
-  emailPausedAt: true,
+  emails: USER_EMAILS,
   telegramChatId: true,
   notifyAlsoRegular: true,
   notifyQuietStart: true,
@@ -89,7 +87,7 @@ export class EmailDispatchService {
         if (!categoryAllowed(item.category, permissions)) continue;
         const info = EMAIL_CATEGORIES[item.category];
         const pref = prefs.find((p) => p.userId === u.id && p.category === item.category);
-        const address = notifyAddress(u);
+        const address = notifyAddress(emailFields(u));
         const important = !!item.important;
         const email = item.chosenEmail
           ? !!address
@@ -102,7 +100,8 @@ export class EmailDispatchService {
               alsoRegular: u.notifyAlsoRegular,
             }).email;
         if (!email) continue;
-        const quiet = u.notifyQuietStart && u.notifyQuietEnd ? { start: u.notifyQuietStart, end: u.notifyQuietEnd } : { start: quietStart, end: quietEnd };
+        const own = { start: clockText(u.notifyQuietStart), end: clockText(u.notifyQuietEnd) };
+        const quiet = own.start && own.end ? { start: own.start, end: own.end } : { start: quietStart, end: quietEnd };
         const sendAfter = quietHoursSendAt(now, quiet, item.latest ?? null);
         rows.push({
           userId: u.id,

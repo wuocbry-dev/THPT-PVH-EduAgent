@@ -14,6 +14,7 @@ import { SCORE_CHANGE_QUIET_MS, ScoreChangeNotifier } from './../src/features/sc
 import { SCORE_WRITES_PER_MIN } from './../src/features/scores/scores.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -59,7 +60,7 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
     const email = `e18.${code.toLowerCase()}@pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: role === 'TEACHER' ? `GV ${code}` : `Học Sinh ${code}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },

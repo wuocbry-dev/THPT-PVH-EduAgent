@@ -17,6 +17,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { LocalPrivateStorageService } from './../src/infrastructure/storage/local-private-storage.service.js';
 import { PrivateStorageService } from './../src/infrastructure/storage/private-storage.service.js';
 import { resetLimits } from './reset-limits.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -52,7 +53,7 @@ describe('Giao việc nhiều người, nộp kết quả (bước 37, e2e)', ()
     const email = `${TAG}.${key}@test.pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: `${TAG} ${key}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },

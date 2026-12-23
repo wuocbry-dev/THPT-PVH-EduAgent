@@ -23,6 +23,7 @@ import { AppModule } from './../src/app.module.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -74,7 +75,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
     const email = `e34.${code.toLowerCase()}@pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: name,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },

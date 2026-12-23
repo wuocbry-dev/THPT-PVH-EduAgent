@@ -27,6 +27,7 @@ import { renderAddressChangedNotice, renderLoginEmailNotice, renderVerifyEmail }
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { verifyPassword } from '../auth/password.js';
 import { isUniqueViolation } from '../../common/utils/prisma-errors.js';
+import { USER_EMAILS, emailFields, usedToLogin, withEmails } from '../users/user-emails.js';
 
 type Purpose = 'VERIFY_LOGIN' | 'VERIFY_NOTIFY';
 const INVALID_LINK = 'Link xác minh không hợp lệ hoặc đã hết hạn. Hãy gửi lại link trong phần "Nhận thông báo".';
@@ -34,10 +35,10 @@ const DAY_SEC = 24 * 3600;
 const BULK_MAX = 2000;
 
 // Bước 43 – địa chỉ nhận thông báo và xác minh email.
-// - Email đăng nhập (`users.email`) giữ nguyên vai trò. `notify_email` để nhận thông báo và thư mật khẩu (học sinh: link
+// - Email đăng nhập (`user_emails` loại LOGIN) giữ nguyên vai trò. Email loại NOTIFY để nhận thông báo và thư mật khẩu (học sinh: link
 //   quên mật khẩu chỉ sau STUDENT_RESET_WAIT_HOURS kể từ lúc xác minh); với nhân sự, khi chủ tài khoản (nhập lại mật khẩu)
-//   hoặc quản trị bật `notify_login`, còn dùng được để đăng nhập song song với tài khoản cấp sẵn.
-// - Đặt/đổi/xoá `notify_email` phải nhập lại mật khẩu hiện tại; địa chỉ cũ đã xác minh nhận thư báo, chủ tài khoản nhận
+//   hoặc quản trị bật `login_enabled`, còn dùng được để đăng nhập song song với tài khoản cấp sẵn.
+// - Đặt/đổi/xoá email nhận thông báo phải nhập lại mật khẩu hiện tại; địa chỉ cũ đã xác minh nhận thư báo, chủ tài khoản nhận
 //   thông báo trên cổng.
 // - Link xác minh một lần, hạn 24 giờ, token mờ (CSDL chỉ lưu hash); đổi địa chỉ thì link cũ hết dùng được; tối đa 5 link/ngày/
 //   người; mọi lỗi trả CÙNG một thông báo.
@@ -67,10 +68,10 @@ export class EmailAddressService implements OnModuleInit {
   }
 
   async status(user: AuthUser): Promise<NotifyEmailDto> {
-    const u = await this.prisma.user.findUniqueOrThrow({
+    const u = withEmails(await this.prisma.user.findUniqueOrThrow({
       where: { id: BigInt(user.id) },
-      select: { email: true, emailVerifiedAt: true, notifyEmail: true, notifyEmailVerifiedAt: true, emailPausedAt: true, telegramChatId: true, notifyLogin: true },
-    });
+      select: { emails: USER_EMAILS, telegramChatId: true },
+    }));
     const student = isStudentOnly(user);
     const current = notifyAddress(u);
     const pending = (u.notifyEmail && !u.notifyEmailVerifiedAt) || (u.email && !u.emailVerifiedAt && !u.notifyEmail);
@@ -99,13 +100,18 @@ export class EmailAddressService implements OnModuleInit {
   async setNotifyEmail(user: AuthUser, email: string, password: string, ip?: string): Promise<NotifyEmailDto> {
     await this.confirmPassword(user, password);
     const address = email.trim().toLowerCase();
-    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { fullName: true, notifyEmail: true, notifyEmailVerifiedAt: true } });
+    const u = withEmails(await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { fullName: true, emails: USER_EMAILS } }));
     if (u.notifyEmail === address && u.notifyEmailVerifiedAt) return this.status(user);
-    await this.prisma.user.update({
-      where: { id: BigInt(user.id) },
-      // Đổi địa chỉ: địa chỉ mới chưa xác minh nên thôi dùng để đăng nhập (bật lại sau khi xác minh).
-      data: { notifyEmail: address, notifyEmailVerifiedAt: null, notifyLogin: false, emailPausedAt: null, emailFailCount: 0 },
-    });
+    const userId = BigInt(user.id);
+    await this.prisma.$transaction([
+      this.prisma.userEmail.upsert({
+        where: { userId_purpose: { userId, purpose: 'NOTIFY' } },
+        create: { userId, purpose: 'NOTIFY', address },
+        // Đổi địa chỉ: địa chỉ mới chưa xác minh nên thôi dùng để đăng nhập (bật lại sau khi xác minh).
+        update: { address, verifiedAt: null, loginEnabled: false },
+      }),
+      this.prisma.userEmail.updateMany({ where: { userId }, data: { pausedAt: null, failCount: 0 } }),
+    ]);
     await this.record(user, 'email.notify_set', ip);
     if (u.notifyEmail !== address) await this.warnAddressChanged(user, u.fullName, u.notifyEmailVerifiedAt ? u.notifyEmail : null, address);
     await this.sendLink(BigInt(user.id), 'VERIFY_NOTIFY');
@@ -114,8 +120,11 @@ export class EmailAddressService implements OnModuleInit {
 
   async removeNotifyEmail(user: AuthUser, password: string, ip?: string): Promise<NotifyEmailDto> {
     await this.confirmPassword(user, password);
-    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { fullName: true, notifyEmail: true, notifyEmailVerifiedAt: true } });
-    await this.prisma.user.update({ where: { id: BigInt(user.id) }, data: { notifyEmail: null, notifyEmailVerifiedAt: null, notifyLogin: false, emailPausedAt: null, emailFailCount: 0 } });
+    const u = withEmails(await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { fullName: true, emails: USER_EMAILS } }));
+    await this.prisma.$transaction([
+      this.prisma.userEmail.deleteMany({ where: { userId: BigInt(user.id), purpose: 'NOTIFY' } }),
+      this.prisma.userEmail.updateMany({ where: { userId: BigInt(user.id) }, data: { pausedAt: null, failCount: 0 } }),
+    ]);
     if (u.notifyEmail) {
       await this.prisma.userToken.updateMany({
         where: { userId: BigInt(user.id), purpose: 'EMAIL_VERIFY', addressHash: addressHash(this.secret(), u.notifyEmail), usedAt: null },
@@ -175,20 +184,18 @@ export class EmailAddressService implements OnModuleInit {
   }
 
   private async applyLoginUse(userId: bigint, enabled: boolean, actor: AuthUser, ip?: string): Promise<void> {
-    const u = await this.prisma.user.findUniqueOrThrow({
+    const u = withEmails(await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { fullName: true, email: true, notifyEmail: true, notifyEmailVerifiedAt: true, notifyLogin: true },
-    });
+      select: { fullName: true, emails: USER_EMAILS },
+    }));
     if (u.notifyLogin === enabled) return;
     if (enabled) {
       if (!u.notifyEmail || !u.notifyEmailVerifiedAt) throw new BadRequestException('Email cá nhân chưa được xác minh, hãy xác minh trước');
-      const taken =
-        (await this.prisma.user.findFirst({ where: { email: u.notifyEmail, id: { not: userId } }, select: { id: true } })) ||
-        (await this.prisma.user.findFirst({ where: { notifyEmail: u.notifyEmail, notifyLogin: true, id: { not: userId } }, select: { id: true } }));
+      const taken = await this.prisma.user.findFirst({ where: { emails: usedToLogin(u.notifyEmail), id: { not: userId } }, select: { id: true } });
       if (taken) throw new ConflictException('Email này đang dùng để đăng nhập một tài khoản khác, không bật được');
     }
     try {
-      await this.prisma.user.update({ where: { id: userId }, data: { notifyLogin: enabled } });
+      await this.prisma.userEmail.updateMany({ where: { userId, purpose: 'NOTIFY' }, data: { loginEnabled: enabled } });
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('Email này đang dùng để đăng nhập một tài khoản khác, không bật được');
       throw err;
@@ -213,7 +220,7 @@ export class EmailAddressService implements OnModuleInit {
 
   // Gửi lại link cho địa chỉ đang chờ xác minh (email nhận thông báo, hoặc email đăng nhập do trường cấp).
   async resend(user: AuthUser): Promise<NotifyEmailDto> {
-    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { email: true, emailVerifiedAt: true, notifyEmail: true, notifyEmailVerifiedAt: true } });
+    const u = withEmails(await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { emails: USER_EMAILS } }));
     if (u.notifyEmail && !u.notifyEmailVerifiedAt) await this.sendLink(BigInt(user.id), 'VERIFY_NOTIFY');
     else if (u.email && !u.emailVerifiedAt) await this.sendLink(BigInt(user.id), 'VERIFY_LOGIN');
     else throw new BadRequestException('Không có địa chỉ nào đang chờ xác minh');
@@ -223,7 +230,7 @@ export class EmailAddressService implements OnModuleInit {
   // Xác minh email đăng nhập do trường cấp (nhân sự, hoặc học sinh được nhập kèm email) để nhận thông báo. Không đổi gì ở
   // đăng nhập/quên mật khẩu (email đăng nhập vốn đã nhận link quên mật khẩu).
   async verifyLogin(user: AuthUser): Promise<NotifyEmailDto> {
-    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { email: true, emailVerifiedAt: true } });
+    const u = withEmails(await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { emails: USER_EMAILS } }));
     if (!u.email) throw new BadRequestException('Tài khoản chưa có email đăng nhập');
     if (u.emailVerifiedAt) return this.status(user);
     await this.sendLink(BigInt(user.id), 'VERIFY_LOGIN');
@@ -232,7 +239,8 @@ export class EmailAddressService implements OnModuleInit {
 
   // Link một lần (token mờ, hạn 24 giờ). Tối đa 5 link/ngày/người (cả thư hàng loạt của ADMIN).
   private async sendLink(userId: bigint, purpose: Purpose, opts: { bulk?: boolean } = {}): Promise<void> {
-    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { fullName: true, status: true, email: true, notifyEmail: true } });
+    const row = await this.prisma.user.findUnique({ where: { id: userId }, select: { fullName: true, status: true, emails: USER_EMAILS } });
+    const u = row && withEmails(row);
     const address = purpose === 'VERIFY_LOGIN' ? u?.email : u?.notifyEmail;
     if (!u || u.status !== 'ACTIVE' || !address) return;
     const { count } = await this.limits.increment('email-verify-link', userId.toString(), DAY_SEC);
@@ -260,12 +268,13 @@ export class EmailAddressService implements OnModuleInit {
     if (count > 30) throw new HttpException('Thao tác quá nhiều lần, thử lại sau.', HttpStatus.TOO_MANY_REQUESTS);
     const row = await this.prisma.userToken.findUnique({
       where: { tokenHash: tokenHash(token), purpose: 'EMAIL_VERIFY' },
-      include: { user: { select: { id: true, status: true, email: true, notifyEmail: true } } },
+      include: { user: { select: { id: true, status: true, emails: USER_EMAILS } } },
     });
     // Link chứng minh quyền dùng ĐỊA CHỈ: khớp địa chỉ nào hiện có thì xác minh địa chỉ đó (cả hai nếu trùng nhau).
     const proves = (address: string | null | undefined) => !!row?.addressHash && !!address && addressHash(this.secret(), address) === row.addressHash;
-    const login = proves(row?.user.email);
-    const notify = proves(row?.user.notifyEmail);
+    const owned = row ? emailFields(row.user) : null;
+    const login = proves(owned?.email);
+    const notify = proves(owned?.notifyEmail);
     if (
       !row ||
       row.usedAt ||
@@ -278,10 +287,10 @@ export class EmailAddressService implements OnModuleInit {
     const { count: used } = await this.prisma.userToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
     if (used !== 1) throw new BadRequestException(INVALID_LINK);
     const now = new Date();
-    await this.prisma.user.update({
-      where: { id: row.userId },
-      data: { ...(login && { emailVerifiedAt: now }), ...(notify && { notifyEmailVerifiedAt: now }), emailPausedAt: null, emailFailCount: 0 },
-    });
+    await this.prisma.$transaction([
+      this.prisma.userEmail.updateMany({ where: { userId: row.userId, purpose: { in: [...(login ? (['LOGIN'] as const) : []), ...(notify ? (['NOTIFY'] as const) : [])] } }, data: { verifiedAt: now } }),
+      this.prisma.userEmail.updateMany({ where: { userId: row.userId }, data: { pausedAt: null, failCount: 0 } }),
+    ]);
     await this.audit.record({
       userId: row.userId.toString(),
       channel: 'web',
@@ -297,7 +306,7 @@ export class EmailAddressService implements OnModuleInit {
   async sendBulkVerification(actor: AuthUser, ip?: string): Promise<{ queued: number }> {
     assertPermission(actor, 'user:manage');
     const users = await this.prisma.user.findMany({
-      where: { status: 'ACTIVE', email: { not: null }, emailVerifiedAt: null },
+      where: { status: 'ACTIVE', emails: { some: { purpose: 'LOGIN', verifiedAt: null } } },
       select: { id: true },
       orderBy: { id: 'asc' },
       take: BULK_MAX,

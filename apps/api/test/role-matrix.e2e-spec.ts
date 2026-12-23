@@ -17,6 +17,7 @@ import { ZodValidationPipe } from './../src/common/pipes/zod-validation.pipe.js'
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
 import { ROUTES, type Access } from './routes.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const TAG = `e23-${Date.now()}`;
@@ -56,11 +57,11 @@ describe('Ma trận vai trò × endpoint (bước 23, e2e)', () => {
       return skipValidation ? (value as never) : original.call(this, value);
     });
 
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: 'gv.toan@pvh.edu.vn' } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('gv.toan@pvh.edu.vn') } });
     for (const role of ROLES) {
       const r = await prisma.role.findUniqueOrThrow({ where: { code: role } });
       await prisma.user.create({
-        data: { email: emailOf(role), fullName: `${TAG} ${role}`, passwordHash: seed.passwordHash, roles: { create: { roleId: r.id } } },
+        data: { emails: newLogin(emailOf(role)), fullName: `${TAG} ${role}`, passwordHash: seed.passwordHash, roles: { create: { roleId: r.id } } },
       });
       const agent = request.agent(app.getHttpServer());
       await agent.post('/auth/login').send({ email: emailOf(role), password: PASSWORD }).expect(200);
@@ -70,7 +71,7 @@ describe('Ma trận vai trò × endpoint (bước 23, e2e)', () => {
 
   afterAll(async () => {
     vi.restoreAllMocks();
-    const users = await prisma.user.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } });
+    const users = await prisma.user.findMany({ where: { emails: hasLogin({ startsWith: TAG }) }, select: { id: true } });
     const ids = users.map((u) => u.id);
     await prisma.auditLog.deleteMany({ where: { userId: { in: ids } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });

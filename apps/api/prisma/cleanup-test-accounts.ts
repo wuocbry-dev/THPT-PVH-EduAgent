@@ -7,6 +7,7 @@
 import 'dotenv/config';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createPgAdapter } from '../src/infrastructure/database/pg-adapter.js';
+import { USER_EMAILS, loginEmail, hasLogin } from '../src/features/users/user-emails.js';
 
 const dryRun = process.argv.includes('--dry-run');
 const PATTERN = /^f11\.[a-z0-9-]+\.\d+@pvh\.edu\.vn$/;
@@ -15,11 +16,11 @@ const SEED_EMAILS = new Set(['admin@pvh.edu.vn', 'bgh@pvh.edu.vn', 'bientap@pvh.
 const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
 
 try {
-  const candidates = await prisma.user.findMany({
-    where: { email: { startsWith: 'f11.', endsWith: '@pvh.edu.vn' } },
+  const rows = await prisma.user.findMany({
+    where: { emails: hasLogin({ startsWith: 'f11.', endsWith: '@pvh.edu.vn' }) },
     select: {
       id: true,
-      email: true,
+      emails: USER_EMAILS,
       _count: {
         select: {
           authoredPosts: true,
@@ -33,6 +34,7 @@ try {
       },
     },
   });
+  const candidates = rows.map((u) => ({ ...u, email: loginEmail(u) }));
   // Lọc lại bằng regex chặt và loại tài khoản seed (phòng khi mẫu LIKE khớp rộng hơn dự định).
   const matched = candidates.filter((u) => u.email && PATTERN.test(u.email) && !SEED_EMAILS.has(u.email));
   const blocked = matched.filter((u) => Object.values(u._count).some((n) => n > 0));

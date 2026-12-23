@@ -29,6 +29,7 @@ import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.
 import { PrivateStorageService } from './../src/infrastructure/storage/private-storage.service.js';
 import { makePdf } from './fixtures/make-documents.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = String(Date.now()).slice(-7);
@@ -139,11 +140,11 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
     const year = await prisma.schoolYear.findFirstOrThrow({ where: { isCurrent: true } });
     const grade10 = await prisma.grade.findUniqueOrThrow({ where: { level: 10 } });
     classId = (await prisma.schoolClass.create({ data: { section: `S41${RUN}`, gradeId: grade10.id, schoolYearId: year.id } })).id;
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: 'gv.toan@pvh.edu.vn' } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('gv.toan@pvh.edu.vn') } });
     const studentRole = await prisma.role.findUniqueOrThrow({ where: { code: 'STUDENT' } });
     const created = await prisma.user.create({
       data: {
-        email: `e41.hs${RUN}@pvh.edu.vn`,
+        emails: newLogin(`e41.hs${RUN}@pvh.edu.vn`),
         fullName: `Học sinh ${RUN}`,
         passwordHash: seed.passwordHash,
         roles: { create: { roleId: studentRole.id } },
@@ -152,13 +153,13 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
     });
     studentId = created.id;
     userIds.push(studentId);
-    studentAuth = (await app.get(UsersService).findAuthUserByEmail(created.email!))!;
-    principalId = (await prisma.user.findUniqueOrThrow({ where: { email: 'bgh@pvh.edu.vn' } })).id;
-    librarianId = (await prisma.user.findUniqueOrThrow({ where: { email: 'thuthu@pvh.edu.vn' } })).id;
+    studentAuth = (await app.get(UsersService).findAuthUserByEmail(`e41.hs${RUN}@pvh.edu.vn`))!;
+    principalId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('bgh@pvh.edu.vn') } })).id;
+    librarianId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('thuthu@pvh.edu.vn') } })).id;
     categoryId = (await prisma.libraryCategory.findUniqueOrThrow({ where: { slug: 'sach-tham-khao' } })).id;
     mathId = (await prisma.subject.findFirstOrThrow({ where: { name: 'Toán' } })).id;
 
-    student = await loginAs(created.email!);
+    student = await loginAs(`e41.hs${RUN}@pvh.edu.vn`);
     teacher = await loginAs('gv.toan@pvh.edu.vn');
     principal = await loginAs('bgh@pvh.edu.vn');
     librarian = await loginAs('thuthu@pvh.edu.vn');

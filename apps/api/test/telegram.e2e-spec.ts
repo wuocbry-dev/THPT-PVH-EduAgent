@@ -15,6 +15,7 @@ import { TelegramNotifierService } from './../src/features/telegram/telegram-not
 import { TelegramRateLimiter } from './../src/features/telegram/telegram-rate-limiter.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RedisService } from './../src/infrastructure/queue/redis.service.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -68,12 +69,12 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
     agent = app.get(AgentService, { strict: false });
 
     // Cùng mật khẩu với tài khoản seed (chép password_hash) để đăng nhập được.
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: SEED_TEACHER } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(SEED_TEACHER) } });
     for (const u of TEST_USERS) {
       const role = await prisma.role.findUniqueOrThrow({ where: { code: u.role } });
       await prisma.user.create({
         data: {
-          email: u.email,
+          emails: newLogin(u.email),
           fullName: `${TAG} ${u.role}`,
           passwordHash: seed.passwordHash,
           roles: { create: { roleId: role.id } },
@@ -116,7 +117,7 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
     const { createPgAdapter } = await import('./../src/infrastructure/database/pg-adapter.js');
     const db = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
     try {
-      const users = await db.user.findMany({ where: { email: { endsWith: `@test.pvh.edu.vn`, startsWith: tagLower } } });
+      const users = await db.user.findMany({ where: { emails: hasLogin({ endsWith: `@test.pvh.edu.vn`, startsWith: tagLower }) } });
       const ids = users.map((u) => u.id);
       await db.task.deleteMany({ where: { title: { startsWith: TAG } } });
       await db.auditLog.deleteMany({
@@ -138,7 +139,7 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
     return a;
   }
   const userId = async (email: string) =>
-    (await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })).id;
+    (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(email) }, select: { id: true } })).id;
 
   function textUpdate(chatId: number, text: string, chatType: 'private' | 'group' = 'private') {
     updateId++;
@@ -229,7 +230,7 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
 
       const ok = await say(chat, `/link ${code}`);
       expect(ok.join()).toContain('Liên kết thành công');
-      const user = await prisma.user.findUniqueOrThrow({ where: { email: TEACHER } });
+      const user = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(TEACHER) } });
       expect(user.telegramChatId).toBe(String(chat));
 
       const a = await loginAs(TEACHER);
@@ -269,7 +270,7 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
       for (let i = 0; i < 5; i++) await say(chat, `/link 99999${i}`);
       const code = await newCode(EDITOR);
       expect((await say(chat, `/link ${code}`)).join()).toContain('sai quá nhiều lần');
-      expect((await prisma.user.findUniqueOrThrow({ where: { email: EDITOR } })).telegramChatId).toBeNull();
+      expect((await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(EDITOR) } })).telegramChatId).toBeNull();
     });
 
     it('chat đã liên kết không liên kết thêm tài khoản khác; /unlink và nút huỷ trên web hoạt động', async () => {
@@ -278,7 +279,7 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
       expect((await say(chat, `/link ${other}`)).join()).toContain('đã liên kết với tài khoản');
 
       expect((await say(chat, '/unlink')).join()).toContain('Đã huỷ liên kết');
-      expect((await prisma.user.findUniqueOrThrow({ where: { email: TEACHER } })).telegramChatId).toBeNull();
+      expect((await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(TEACHER) } })).telegramChatId).toBeNull();
       expect((await say(chat, '/status')).join()).toContain('chưa liên kết');
 
       const chat2 = await linkChat(TEACHER);
@@ -504,13 +505,13 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
   describe('buộc đổi mật khẩu (bước 36)', () => {
     it('quản trị vừa đặt mật khẩu hộ: bot không xử lý lệnh, hướng dẫn đổi mật khẩu trên web', async () => {
       const chat = await linkChat(TEACHER);
-      await prisma.user.update({ where: { email: TEACHER }, data: { mustChangePassword: true } });
+      await prisma.user.updateMany({ where: { emails: hasLogin(TEACHER) }, data: { mustChangePassword: true } });
       try {
         const replies = await say(chat, '/start');
         expect(replies.join(' ')).toMatch(/đổi mật khẩu/);
         expect(await say(chat, 'Bài viết mới nhất là gì?')).toEqual([]); // báo một lần mỗi 10 phút, không xử lý lệnh
       } finally {
-        await prisma.user.update({ where: { email: TEACHER }, data: { mustChangePassword: false } });
+        await prisma.user.updateMany({ where: { emails: hasLogin(TEACHER) }, data: { mustChangePassword: false } });
       }
     });
   });

@@ -25,6 +25,7 @@ import {
   publishJobId,
 } from './../src/infrastructure/queue/queue.constants.js';
 import { QueueService } from './../src/infrastructure/queue/queue.service.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -82,12 +83,12 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
     telegram = app.get(TelegramBotService, { strict: false });
     agent = app.get(AgentService, { strict: false });
 
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: SEED_TEACHER } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(SEED_TEACHER) } });
     for (const u of TEST_USERS) {
       const role = await prisma.role.findUniqueOrThrow({ where: { code: u.role } });
       await prisma.user.create({
         data: {
-          email: u.email,
+          emails: newLogin(u.email),
           fullName: `${TAG} ${u.role}`,
           passwordHash: seed.passwordHash,
           roles: { create: { roleId: role.id } },
@@ -127,7 +128,7 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
     const { createPgAdapter } = await import('./../src/infrastructure/database/pg-adapter.js');
     const db = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
     try {
-      const found = await db.user.findMany({ where: { email: { startsWith: tagLower, endsWith: '@test.pvh.edu.vn' } } });
+      const found = await db.user.findMany({ where: { emails: hasLogin({ startsWith: tagLower, endsWith: '@test.pvh.edu.vn' }) } });
       const ids = found.map((u) => u.id);
       await db.task.deleteMany({ where: { title: { startsWith: TAG } } });
       await db.post.deleteMany({ where: { title: { startsWith: TAG } } });
@@ -150,7 +151,7 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
     await a.post('/auth/login').send({ email, password: PASSWORD }).expect(200);
     return a;
   }
-  const userId = async (email: string) => (await prisma.user.findUniqueOrThrow({ where: { email } })).id;
+  const userId = async (email: string) => (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(email) } })).id;
   const authUser = async (email: string) => (await users.findAuthUserByEmail(email))!;
 
   // Bài viết đang chờ duyệt (EDITOR tạo, gửi duyệt) hoặc đã hẹn giờ / đã đăng.
@@ -452,10 +453,10 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
 
     async function linkChat(email: string): Promise<number> {
       const chat = newChat();
-      await prisma.user.update({ where: { email }, data: { telegramChatId: String(chat) } });
+      await prisma.user.updateMany({ where: { emails: hasLogin(email) }, data: { telegramChatId: String(chat) } });
       return chat;
     }
-    const unlink = (email: string) => prisma.user.update({ where: { email }, data: { telegramChatId: null } });
+    const unlink = (email: string) => prisma.user.updateMany({ where: { emails: hasLogin(email) }, data: { telegramChatId: null } });
 
     // Giả lập agent: gọi thẳng tool thật như model sẽ làm, trả về pendingActions như AgentService.
     function fakeAgent(toolName: string, args: Record<string, unknown>) {

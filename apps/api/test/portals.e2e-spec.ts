@@ -8,6 +8,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -51,7 +52,7 @@ describe('Cổng theo vai trò (bước 15, e2e)', () => {
   });
 
   afterAll(async () => {
-    const user = await prisma.user.findUnique({ where: { email: TEMP_EMAIL } });
+    const user = await prisma.user.findFirst({ where: { emails: hasLogin(TEMP_EMAIL) } });
     if (user) {
       await prisma.auditLog.deleteMany({
         where: { OR: [{ userId: user.id }, { targetType: 'user', targetId: user.id }] },

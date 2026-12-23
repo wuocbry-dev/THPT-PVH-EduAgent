@@ -10,6 +10,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -53,7 +54,7 @@ describe('Phân công giảng dạy (bước 16, e2e)', () => {
     const email = `e16.${code.toLowerCase()}@pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: `GV ${code}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: role.id } },
@@ -230,7 +231,7 @@ describe('Phân công giảng dạy (bước 16, e2e)', () => {
       const student = await prisma.user.findFirstOrThrow({ where: { studentProfile: { studentCode: STUDENT } } });
       const body = { classId: cls1.id, subjectId: subjectA.id, periodsPerWeek: 2 };
       await assign({ ...body, teacherId: student.id.toString() }).expect(400);
-      const principalId = (await prisma.user.findUniqueOrThrow({ where: { email: PRINCIPAL } })).id.toString();
+      const principalId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(PRINCIPAL) } })).id.toString();
       await assign({ ...body, teacherId: principalId }).expect(400); // không có hồ sơ giáo viên
       await assign({ ...body, teacherId: t1.id, periodsPerWeek: 0 }).expect(400);
       await assign({ ...body, teacherId: t1.id, periodsPerWeek: 11 }).expect(400);

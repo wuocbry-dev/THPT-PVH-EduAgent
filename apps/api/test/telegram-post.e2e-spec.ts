@@ -12,6 +12,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { MP4, PNG } from './media-helper.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
 const SECRET = 'pvh-e2e-webhook-secret';
@@ -96,11 +97,11 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
     limiter = app.get(TelegramRateLimiter, { strict: false });
     usersService = app.get(UsersService);
 
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: SEED_TEACHER } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(SEED_TEACHER) } });
     for (const u of TEST_USERS) {
       const role = await prisma.role.findUniqueOrThrow({ where: { code: u.role } });
       await prisma.user.create({
-        data: { email: u.email, fullName: `${TAG} ${u.role}`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
+        data: { emails: newLogin(u.email), fullName: `${TAG} ${u.role}`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
       });
     }
 
@@ -132,7 +133,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
 
   afterAll(async () => {
     const { PrivateFilesService } = await import('./../src/features/private-files/private-files.service.js');
-    const owners = await prisma.user.findMany({ where: { email: { in: TEST_USERS.map((u) => u.email) } }, select: { id: true } });
+    const owners = await prisma.user.findMany({ where: { emails: hasLogin({ in: TEST_USERS.map((u) => u.email) }) }, select: { id: true } });
     const own = await prisma.privateFile.findMany({ where: { ownerId: { in: owners.map((o) => o.id) } }, select: { id: true } });
     await app.get(PrivateFilesService).purge(own.map((f) => f.id));
     await app.close();
@@ -140,7 +141,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
     const { createPgAdapter } = await import('./../src/infrastructure/database/pg-adapter.js');
     const db = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
     try {
-      const found = await db.user.findMany({ where: { email: { startsWith: tagLower, endsWith: '@test.pvh.edu.vn' } } });
+      const found = await db.user.findMany({ where: { emails: hasLogin({ startsWith: tagLower, endsWith: '@test.pvh.edu.vn' }) } });
       const ids = found.map((u) => u.id);
       await db.post.deleteMany({ where: { authorId: { in: ids } } });
       await db.media.deleteMany({ where: { uploadedBy: { in: ids } } });
@@ -172,7 +173,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
   afterEach(async () => {
     vi.restoreAllMocks();
     // Mỗi test bắt đầu với dữ liệu sạch cho các tài khoản tạm.
-    const ids = (await prisma.user.findMany({ where: { email: { in: TEST_USERS.map((u) => u.email) } }, select: { id: true } })).map((u) => u.id);
+    const ids = (await prisma.user.findMany({ where: { emails: hasLogin({ in: TEST_USERS.map((u) => u.email) }) }, select: { id: true } })).map((u) => u.id);
     await prisma.agentAction.deleteMany({ where: { userId: { in: ids } } });
     await prisma.post.deleteMany({ where: { authorId: { in: ids } } });
     await prisma.media.deleteMany({ where: { uploadedBy: { in: ids } } });
@@ -183,15 +184,15 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
   });
 
   // ── Hỗ trợ ────────────────────────────────────────────────────────────────────────────────────
-  const userId = async (email: string) => (await prisma.user.findUniqueOrThrow({ where: { email } })).id;
+  const userId = async (email: string) => (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(email) } })).id;
   const authUser = async (email: string) => (await usersService.findAuthUserByEmail(email))!;
   async function linkChat(email: string): Promise<number> {
     const chat = newChat();
-    await prisma.user.update({ where: { email }, data: { telegramChatId: String(chat) } });
+    await prisma.user.updateMany({ where: { emails: hasLogin(email) }, data: { telegramChatId: String(chat) } });
     return chat;
   }
   const unlinkAll = () =>
-    prisma.user.updateMany({ where: { email: { in: TEST_USERS.map((u) => u.email) } }, data: { telegramChatId: null } });
+    prisma.user.updateMany({ where: { emails: hasLogin({ in: TEST_USERS.map((u) => u.email) }) }, data: { telegramChatId: null } });
   const webhook = (body: object) =>
     request(app.getHttpServer()).post('/telegram/webhook').set('X-Telegram-Bot-Api-Secret-Token', SECRET).send(body).expect(200);
   const chatOf = (chatId: number) => ({ id: chatId, type: 'private', first_name: 'x' });

@@ -35,6 +35,7 @@ import {
 } from './roster-validate.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { CLASS_NAME_SELECT, className, classNameOf } from '../academic/class-name.js';
+import { USER_EMAILS, loginEmail } from '../users/user-emails.js';
 
 const PREVIEW_TTL_SEC = 30 * 60;
 
@@ -178,6 +179,7 @@ export class RosterService {
     const user = await this.prisma.user.findUnique({
       where: { id },
       include: {
+        emails: USER_EMAILS,
         studentProfile: true,
         teacherProfile: true,
         enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { include: { grade: true } } } },
@@ -194,7 +196,7 @@ export class RosterService {
       if (!allowed) assertPermission(actor, 'student:import');
     }
     if (user.status === 'LOCKED') throw new ConflictException('Tài khoản đang bị khóa, hãy mở khóa trước khi cấp lại mã');
-    const loginId = user.studentProfile?.studentCode ?? user.teacherProfile?.teacherCode ?? user.email;
+    const loginId = user.studentProfile?.studentCode ?? user.teacherProfile?.teacherCode ?? loginEmail(user);
     if (!loginId) throw new ConflictException('Tài khoản không có mã hay email để đăng nhập');
 
     const issued = await this.prisma.$transaction(async (tx) => {
@@ -217,7 +219,7 @@ export class RosterService {
       loginId,
       fullName: user.fullName,
       className: classNameOf(enrollment?.class) ?? null,
-      email: user.email,
+      email: loginEmail(user),
       activationCode: issued.code,
       expiresAt: issued.expiresAt.toISOString(),
     };
@@ -234,7 +236,7 @@ export class RosterService {
     if (!cls.schoolYear.isCurrent) throw new ConflictException('Chỉ in phiếu kích hoạt cho lớp của năm học hiện hành');
     const students = await this.prisma.classEnrollment.findMany({
       where: activeEnrollmentWhere({ classId: cls.id, student: { status: 'PENDING' } }),
-      include: { student: { include: { studentProfile: true } } },
+      include: { student: { include: { emails: USER_EMAILS, studentProfile: true } } },
     });
     const issued = await this.prisma.$transaction((tx) =>
       this.activation.issueMany(tx, students.map((s) => s.studentId), actor.id),
@@ -257,7 +259,7 @@ export class RosterService {
         loginId: s.student.studentProfile!.studentCode,
         fullName: s.student.fullName,
         className: className(cls),
-        email: s.student.email,
+        email: loginEmail(s.student),
         activationCode: codes.get(s.studentId.toString())!.code,
         expiresAt: codes.get(s.studentId.toString())!.expiresAt.toISOString(),
       }))
@@ -287,13 +289,13 @@ export class RosterService {
     await tx.user.createMany({
       data: rows.map((r, i) => ({
         id: userIds[i]!,
-        email: r.email,
         fullName: r.fullName,
         phone: r.phone,
         passwordHash: UNUSABLE_PASSWORD_HASH,
         status: 'PENDING' as const,
       })),
     });
+    await tx.userEmail.createMany({ data: rows.flatMap((r, i) => (r.email ? [{ userId: userIds[i]!, purpose: 'LOGIN' as const, address: r.email }] : [])) });
     await tx.userRole.createMany({ data: userIds.flatMap((userId) => roleIds.map((roleId) => ({ userId, roleId }))) });
     await this.createProfiles(tx, kind, rows, userIds, yearId);
 
@@ -430,9 +432,7 @@ export class RosterService {
       this.prisma.teacherProfile.findMany({ where: { teacherCode: { in: codes } }, select: { teacherCode: true } }),
       // Bổ sung bước 43: email cá nhân đang dùng để đăng nhập cũng coi như đã có (không cấp làm email đăng nhập mới).
       emails.length
-        ? this.prisma.user
-            .findMany({ where: { OR: [{ email: { in: emails } }, { notifyEmail: { in: emails }, notifyLogin: true }] }, select: { email: true, notifyEmail: true, notifyLogin: true } })
-            .then((rows) => rows.flatMap((r) => [{ email: r.email }, ...(r.notifyLogin && r.notifyEmail ? [{ email: r.notifyEmail }] : [])]))
+        ? this.prisma.userEmail.findMany({ where: { address: { in: emails }, OR: [{ purpose: 'LOGIN' }, { loginEnabled: true }] }, select: { address: true } })
         : [],
     ]);
     const graduated = (s: (typeof students)[number]) => s.user.enrollments.find((e) => e.status === 'GRADUATED');
@@ -444,7 +444,7 @@ export class RosterService {
       existingStudentCodes: new Set(students.map((s) => s.studentCode)),
       graduatedStudentCodes: new Map(students.flatMap((s) => { const g = graduated(s); return g ? [[s.studentCode, g.class.schoolYear.name] as const] : []; })),
       existingTeacherCodes: new Set(teachers.map((t) => t.teacherCode)),
-      existingEmails: new Set(users.flatMap((u) => (u.email ? [u.email] : []))),
+      existingEmails: new Set(users.map((u) => u.address)),
       existingStudents: new Map(
         students.map((s) => [
           s.studentCode,

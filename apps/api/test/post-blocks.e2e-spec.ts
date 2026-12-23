@@ -10,6 +10,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { PNG, uploadMedia } from './media-helper.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -55,18 +56,18 @@ describe('Soạn bài đầy đủ, web và AI như nhau (bước 30, e2e)', () 
     prisma = app.get(PrismaService);
     usersService = app.get(UsersService);
 
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: SEED_TEACHER } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(SEED_TEACHER) } });
     for (const u of TEST_USERS) {
       const role = await prisma.role.findUniqueOrThrow({ where: { code: u.role } });
       await prisma.user.create({
-        data: { email: u.email, fullName: `${TAG} ${u.role}`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
+        data: { emails: newLogin(u.email), fullName: `${TAG} ${u.role}`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
       });
     }
   }, 60_000);
 
   afterAll(async () => {
     try {
-      const ids = (await prisma.user.findMany({ where: { email: { in: TEST_USERS.map((u) => u.email) } }, select: { id: true } })).map((u) => u.id);
+      const ids = (await prisma.user.findMany({ where: { emails: hasLogin({ in: TEST_USERS.map((u) => u.email) }) }, select: { id: true } })).map((u) => u.id);
       await prisma.post.deleteMany({ where: { authorId: { in: ids } } });
       await prisma.media.deleteMany({ where: { uploadedBy: { in: ids } } });
       await prisma.notification.deleteMany({ where: { userId: { in: ids } } });

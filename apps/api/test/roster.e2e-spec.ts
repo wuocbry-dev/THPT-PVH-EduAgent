@@ -11,6 +11,7 @@ import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
 import { className } from '../src/features/academic/class-name.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const NEW_PASSWORD = 'MatKhau@Moi1';
@@ -177,9 +178,9 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
       // Tài khoản ở trạng thái chờ kích hoạt, không có email, vai trò STUDENT, đúng lớp.
       const user = await prisma.user.findFirstOrThrow({
         where: { studentProfile: { studentCode: code('1') } },
-        include: { roles: { include: { role: true } }, enrollments: { include: { class: { include: { grade: true } } } }, studentProfile: true },
+        include: { emails: true, roles: { include: { role: true } }, enrollments: { include: { class: { include: { grade: true } } } }, studentProfile: true },
       });
-      expect(user).toMatchObject({ status: 'PENDING', email: null, passwordHash: '!unusable' });
+      expect(user).toMatchObject({ status: 'PENDING', emails: [], passwordHash: '!unusable' });
       expect(user.roles.map((r) => r.role.code)).toEqual(['STUDENT']);
       expect(className(user.enrollments[0]!.class)).toBe(CLASS_A);
       expect(user.studentProfile!.birthDate!.toISOString().slice(0, 10)).toBe('2010-05-12');
@@ -422,7 +423,7 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
       expect(slip).toMatchObject({ loginId: code('G1'), email, className: CLASS_B });
 
       const teacher = await prisma.user.findFirstOrThrow({
-        where: { email },
+        where: { emails: hasLogin(email) },
         include: { teacherProfile: { include: { department: true } }, roles: { include: { role: true } }, homeroomClasses: { include: { grade: true } } },
       });
       expect(teacher).toMatchObject({ status: 'PENDING', phone: '0900000000' });

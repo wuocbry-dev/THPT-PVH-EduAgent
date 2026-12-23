@@ -20,6 +20,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { makePdf } from './fixtures/make-documents.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = String(Date.now()).slice(-7);
@@ -165,7 +166,7 @@ describe('Yêu cầu trợ lý thư viện đề xuất thêm (bước 45, e2e)'
     teacher = await loginAs('gv.toan@pvh.edu.vn');
     editor = await loginAs('bientap@pvh.edu.vn');
     admin = await loginAs('admin@pvh.edu.vn');
-    librarianId = (await prisma.user.findUniqueOrThrow({ where: { email: 'thuthu@pvh.edu.vn' } })).id.toString();
+    librarianId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('thuthu@pvh.edu.vn') } })).id.toString();
     // Chỉ dùng nguồn của test này: tắt tạm các nguồn mẫu (bật lại khi xong).
     await prisma.libraryAllowedSource.updateMany({ where: { id: { notIn: sourceIds } }, data: { enabled: false } });
     await resetCounters();

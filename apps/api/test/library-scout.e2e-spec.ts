@@ -23,6 +23,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { makePdf } from './fixtures/make-documents.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = String(Date.now()).slice(-7);
@@ -445,7 +446,7 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
     });
 
     it('văn bản chỉ đạo hết hiệu lực: code tải lại trang và kiểm câu trích rồi mới ẩn', async () => {
-      const lib = await prisma.user.findFirstOrThrow({ where: { email: 'thuthu@pvh.edu.vn' } });
+      const lib = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('thuthu@pvh.edu.vn') } });
       const guidance = await prisma.libraryItem.create({
         data: {
           title: `Công văn 12 ${RUN}`,

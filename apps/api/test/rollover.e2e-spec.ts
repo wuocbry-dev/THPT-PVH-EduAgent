@@ -29,6 +29,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { resetLimits } from './reset-limits.js';
 import { ensureCombination } from '../src/features/academic/catalog.js';
 import { classNameOf } from '../src/features/academic/class-name.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -73,7 +74,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     const email = `e35.${code.toLowerCase()}@pvh.edu.vn`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: `${role === 'TEACHER' ? 'GV' : 'HS'} ${code}`,
         passwordHash: await hashPassword(PASSWORD),
         status: extra.locked ? 'LOCKED' : 'ACTIVE',

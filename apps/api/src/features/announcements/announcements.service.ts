@@ -273,8 +273,14 @@ export class AnnouncementsService {
     return this.prisma.user.count({
       where: {
         id: { in: ids },
-        emailPausedAt: null,
-        OR: [{ notifyEmailVerifiedAt: { not: null } }, { email: { not: null }, emailVerifiedAt: { not: null }, roles: { some: { role: { code: { not: 'STUDENT' } } } } }],
+        // Địa chỉ dùng: email nhận thông báo đã xác minh; không có thì email đăng nhập đã xác minh (chỉ nhân sự).
+        OR: [
+          { emails: { some: { purpose: 'NOTIFY', verifiedAt: { not: null }, pausedAt: null } } },
+          {
+            emails: { some: { purpose: 'LOGIN', verifiedAt: { not: null }, pausedAt: null }, none: { purpose: 'NOTIFY', verifiedAt: { not: null } } },
+            roles: { some: { role: { code: { not: 'STUDENT' } } } },
+          },
+        ],
         notificationPrefs: { none: { category: 'important_announcement', emailEnabled: false } },
       },
     });

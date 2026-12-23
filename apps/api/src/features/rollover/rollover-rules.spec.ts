@@ -236,7 +236,7 @@ describe('checkPlan', () => {
     expect(text).toMatch(/Tên lớp 11A1 bị trùng/);
     // Tên lớp dựng từ số khối nên phải bắt đầu bằng đúng số khối; phần sau được có dấu và khoảng trắng.
     const renamed = base();
-    renamed.classes[0]!.name = 'Chuyên Toán';
+    renamed.classes = renamed.classes.map((c, i) => (i === 0 ? { ...c, name: 'Chuyên Toán' } : c));
     expect(checkPlan(renamed, facts, 0).errors.join(' ')).toMatch(/phải bắt đầu bằng số khối/);
     expect(text).toMatch(/HS2 không học lớp 12/);
     expect(text).toMatch(/HS5 đã nghỉ học/);

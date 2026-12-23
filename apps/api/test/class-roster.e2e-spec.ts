@@ -11,6 +11,7 @@ import { AppModule } from './../src/app.module.js';
 import { UNUSABLE_PASSWORD_HASH } from './../src/features/activation/activation.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const NEW_PASSWORD = 'MatKhau@Moi1';
@@ -92,7 +93,7 @@ describe('Thêm học sinh, giáo viên theo hồ sơ (bước 48, e2e)', () => 
     const users = await prisma.user.findMany({
       where: {
         OR: [
-          { email: { startsWith: 'c48.', endsWith: `.${RUN}@pvh.edu.vn` } },
+          { emails: hasLogin({ startsWith: 'c48.', endsWith: `.${RUN}@pvh.edu.vn` }) },
           { studentProfile: { studentCode: { startsWith: `C${RUN}` } } },
           { teacherProfile: { teacherCode: { startsWith: `C${RUN}` } } },
         ],
@@ -227,7 +228,7 @@ describe('Thêm học sinh, giáo viên theo hồ sơ (bước 48, e2e)', () => 
       const student = await admin.post('/users').send({ email: mail('x'), fullName: 'X', roles: ['STUDENT'] }).expect(400);
       expect(JSON.stringify(student.body)).toContain('Học sinh được thêm ở Học vụ');
       await admin.post('/users').send({ email: mail('x'), fullName: 'X', roles: ['TEACHER'] }).expect(400);
-      expect(await prisma.user.count({ where: { email: mail('x') } })).toBe(0);
+      expect(await prisma.user.count({ where: { emails: hasLogin(mail('x')) } })).toBe(0);
     });
 
     it('Giáo viên đủ hồ sơ: chủ nhiệm lớp, hiện trong danh sách giáo viên, có phiếu, kích hoạt bằng mã; ghi user.create kèm vai trò', async () => {
@@ -313,10 +314,10 @@ describe('Thêm học sinh, giáo viên theo hồ sơ (bước 48, e2e)', () => 
       const roles = await prisma.role.findMany({ where: { code: { in: ['TEACHER', 'STUDENT'] } } });
       const roleId = (c: string) => roles.find((r) => r.code === c)!.id;
       const t = await prisma.user.create({
-        data: { email: mail('m1'), fullName: 'Thiếu hồ sơ GV', passwordHash: UNUSABLE_PASSWORD_HASH, status: 'PENDING', roles: { create: { roleId: roleId('TEACHER') } } },
+        data: { emails: newLogin(mail('m1')), fullName: 'Thiếu hồ sơ GV', passwordHash: UNUSABLE_PASSWORD_HASH, status: 'PENDING', roles: { create: { roleId: roleId('TEACHER') } } },
       });
       const s = await prisma.user.create({
-        data: { email: mail('m2'), fullName: 'Thiếu hồ sơ HS', passwordHash: 'x', status: 'ACTIVE', roles: { create: { roleId: roleId('STUDENT') } } },
+        data: { emails: newLogin(mail('m2')), fullName: 'Thiếu hồ sơ HS', passwordHash: 'x', status: 'ACTIVE', roles: { create: { roleId: roleId('STUDENT') } } },
       });
 
       const missing = await admin.get('/users').query({ missingProfile: 'true', q: `c48.m` }).expect(200);

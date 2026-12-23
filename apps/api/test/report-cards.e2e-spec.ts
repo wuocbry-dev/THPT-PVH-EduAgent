@@ -10,6 +10,7 @@ import { AppModule } from './../src/app.module.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
+import { newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -57,7 +58,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     const name = `${role === 'TEACHER' ? 'GV' : 'HS'} ${code}`;
     const user = await prisma.user.create({
       data: {
-        email,
+        emails: newLogin(email),
         fullName: name,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },

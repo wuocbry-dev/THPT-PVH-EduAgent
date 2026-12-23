@@ -21,6 +21,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { RedisService } from './../src/infrastructure/queue/redis.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -94,13 +95,13 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
   }
 
   async function tempUser(role: 'ADMIN' | 'PRINCIPAL' | 'TEACHER', label: string) {
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: TEACHER } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(TEACHER) } });
     const r = await prisma.role.findUniqueOrThrow({ where: { code: role } });
     const user = await prisma.user.create({
-      data: { email: `${TAG}.${label}@test.pvh.edu.vn`, fullName: `${TAG} ${label}`, passwordHash: seed.passwordHash, roles: { create: { roleId: r.id } } },
+      data: { emails: newLogin(`${TAG}.${label}@test.pvh.edu.vn`), fullName: `${TAG} ${label}`, passwordHash: seed.passwordHash, roles: { create: { roleId: r.id } } },
     });
     tempUsers.push(user.id);
-    return user;
+    return { ...user, email: `${TAG}.${label}@test.pvh.edu.vn` };
   }
 
   async function waitForAlert(where: Prisma.SystemAlertWhereInput) {
@@ -233,7 +234,7 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
       } finally {
         await prisma.systemHealthCheck.deleteMany({ where: { checkedAt: at } });
       }
-      await app.get(RateLimitService).reset('monitor-check', (await prisma.user.findUniqueOrThrow({ where: { email: ADMIN } })).id.toString());
+      await app.get(RateLimitService).reset('monitor-check', (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(ADMIN) } })).id.toString());
     });
 
     it('đo dung lượng kho (local: không cảnh báo R2) và dọn dữ liệu giám sát cũ', async () => {
@@ -356,7 +357,7 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
       // Người là đối tượng của cảnh báo (có system:read) không nhận tin về chính mình; ADMIN thì nhận.
       await sleep(200);
       expect(await prisma.notification.count({ where: { userId: BigInt(created.id), title: { contains: TAG } } })).toBe(0);
-      const adminId = (await prisma.user.findUniqueOrThrow({ where: { email: ADMIN } })).id;
+      const adminId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(ADMIN) } })).id;
       expect(await prisma.notification.count({ where: { userId: adminId, title: { contains: `${TAG} BGH mới` } } })).toBe(1);
 
       await admin.patch(`/users/${created.id}`).send({ roles: ['EDITOR'] }).expect(200);
@@ -404,7 +405,7 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
       const agentA = await login(a.email!);
       await login(b.email!);
       const admin = await login(ADMIN);
-      const adminId = (await prisma.user.findUniqueOrThrow({ where: { email: ADMIN } })).id.toString();
+      const adminId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(ADMIN) } })).id.toString();
 
       const wrong = await admin.post('/users/bulk-action').send({ action: 'lock', userIds: [a.id.toString()], password: 'khong-dung' }).expect(400);
       expect(wrong.body.message).toBe('Mật khẩu xác nhận không đúng');

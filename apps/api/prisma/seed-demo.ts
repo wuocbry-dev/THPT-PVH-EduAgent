@@ -14,6 +14,7 @@ import { PrismaClient, type Prisma } from '../src/generated/prisma/client.js';
 import { createPgAdapter } from '../src/infrastructure/database/pg-adapter.js';
 import { ensureCombination } from '../src/features/academic/catalog.js';
 import { classSection } from '../src/features/academic/class-name.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
 const PASSWORD = process.env.SEED_PASSWORD ?? 'Pvh@2026';
@@ -90,7 +91,7 @@ async function main() {
 
 // Xoá đúng những gì seedAll tạo ra (theo thứ tự khoá ngoại). score_history chỉ thêm, phải bật cờ purge trong transaction.
 async function removeDemo(tx: Tx) {
-  const principal = await tx.user.findUniqueOrThrow({ where: { email: 'bgh@pvh.edu.vn' } });
+  const principal = await tx.user.findFirstOrThrow({ where: { emails: hasLogin('bgh@pvh.edu.vn') } });
   const teachers = (await tx.teacherProfile.findMany({ select: { userId: true, teacherCode: true } }))
     .filter((t) => TEACHER_CODE.test(t.teacherCode))
     .map((t) => t.userId);
@@ -132,8 +133,8 @@ async function removeDemo(tx: Tx) {
 async function seedAll(tx: Tx, passwordHash: string) {
   const year = await tx.schoolYear.findFirstOrThrow({ where: { isCurrent: true } });
   const hk1 = await tx.semester.findFirstOrThrow({ where: { schoolYearId: year.id, number: 1 } });
-  const principal = await tx.user.findUniqueOrThrow({ where: { email: 'bgh@pvh.edu.vn' } });
-  const editor = await tx.user.findUniqueOrThrow({ where: { email: 'bientap@pvh.edu.vn' } });
+  const principal = await tx.user.findFirstOrThrow({ where: { emails: hasLogin('bgh@pvh.edu.vn') } });
+  const editor = await tx.user.findFirstOrThrow({ where: { emails: hasLogin('bientap@pvh.edu.vn') } });
   const subjects = await tx.subject.findMany({ orderBy: { id: 'asc' } });
   const grades = new Map((await tx.grade.findMany()).map((g) => [g.level, g.id]));
   const rooms = new Map((await tx.room.findMany()).map((r) => [r.name, r.id]));
@@ -151,7 +152,7 @@ async function seedAll(tx: Tx, passwordHash: string) {
       const name = fullName(rand() < 0.6);
       const user = await tx.user.create({
         data: {
-          email: `gv.${s.code.toLowerCase()}${n}@pvh.edu.vn`,
+          emails: newLogin(`gv.${s.code.toLowerCase()}${n}@pvh.edu.vn`),
           fullName: name,
           phone: `09${String(10000000 + Math.floor(rand() * 89999999))}`,
           passwordHash,

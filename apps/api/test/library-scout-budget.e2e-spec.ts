@@ -24,6 +24,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { makePdf } from './fixtures/make-documents.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = String(Date.now()).slice(-7);
@@ -165,7 +166,7 @@ describe('Ngân sách và đọc gọn của trợ lý thư viện (bước 46, 
     await prisma.libraryAllowedSource.updateMany({ where: { id: { notIn: sourceIds } }, data: { enabled: false } });
     librarian = request.agent(app.getHttpServer());
     await librarian.post('/auth/login').send({ identifier: 'thuthu@pvh.edu.vn', password: PASSWORD }).expect(200);
-    librarianId = (await prisma.user.findUniqueOrThrow({ where: { email: 'thuthu@pvh.edu.vn' } })).id.toString();
+    librarianId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('thuthu@pvh.edu.vn') } })).id.toString();
     await resetCounters();
   });
 
@@ -228,8 +229,8 @@ describe('Ngân sách và đọc gọn của trợ lý thư viện (bước 46, 
     it('lượt chat của nhân sự lỗi có chi phí cũng được cộng vào bộ đếm nhân sự (audit ghi subtype)', async () => {
       setup();
       script = async () => new AgentRunError('error_max_budget_usd', 0.25, 4);
-      const teacher = await prisma.user.findUniqueOrThrow({ where: { email: 'gv.toan@pvh.edu.vn' } });
-      const user: AuthUser = { id: teacher.id.toString(), email: teacher.email, fullName: teacher.fullName, roles: ['TEACHER'], permissions: [...ROLE_PERMISSIONS.TEACHER], mustChangePassword: false };
+      const teacher = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin('gv.toan@pvh.edu.vn') } });
+      const user: AuthUser = { id: teacher.id.toString(), email: 'gv.toan@pvh.edu.vn', fullName: teacher.fullName, roles: ['TEACHER'], permissions: [...ROLE_PERMISSIONS.TEACHER], mustChangePassword: false };
       const before = await micro('agent-cost');
       await expect(app.get(AgentService).chat({ user, channel: 'web' }, 'Tóm tắt việc của tôi')).rejects.toBeInstanceOf(AgentRunError);
       expect((await micro('agent-cost')) - before).toBe(250_000);

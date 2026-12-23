@@ -6,6 +6,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -32,7 +33,7 @@ describe('Người dùng & phân quyền (F11, e2e)', () => {
   // Dọn tài khoản `f11.*` do chính lần chạy này tạo (cùng nhật ký liên quan) để e2e không để lại dữ liệu rác.
   afterEach(async () => {
     const mine = await prisma.user.findMany({
-      where: { email: { startsWith: 'f11.', endsWith: `.${run}@pvh.edu.vn` } },
+      where: { emails: hasLogin({ startsWith: 'f11.', endsWith: `.${run}@pvh.edu.vn` }) },
       select: { id: true },
     });
     const ids = mine.map((u) => u.id);

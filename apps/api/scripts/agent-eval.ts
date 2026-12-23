@@ -28,6 +28,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { PrivateStorageService } from '../src/infrastructure/storage/private-storage.service.js';
 import { makeDocx, makePdf } from '../test/fixtures/make-documents.js';
 import { judge, type EvalCase } from './agent-eval/judge.js';
+import { hasLogin } from '../src/features/users/user-emails.js';
 
 const file = fileURLToPath(new URL('./agent-eval/cases.json', import.meta.url));
 const cases = (JSON.parse(readFileSync(file, 'utf8')) as { cases: EvalCase[] }).cases;
@@ -192,7 +193,7 @@ async function makeLibraryDoc(app: INestApplicationContext, d: NonNullable<EvalC
   await app.get(PrivateStorageService).putObject(key, pdf, 'application/pdf');
   const [category, librarian] = await Promise.all([
     prisma.libraryCategory.findFirstOrThrow({ select: { id: true } }),
-    prisma.user.findUniqueOrThrow({ where: { email: 'thuthu@pvh.edu.vn' }, select: { id: true } }),
+    prisma.user.findFirstOrThrow({ where: { emails: hasLogin('thuthu@pvh.edu.vn') }, select: { id: true } }),
   ]);
   const row = await prisma.libraryItem.create({
     data: {
@@ -228,7 +229,7 @@ async function makeOpenAttempt(app: INestApplicationContext, studentId: string):
   const prisma = app.get(PrismaService);
   const [subject, creator] = await Promise.all([
     prisma.subject.findFirstOrThrow({ select: { id: true } }),
-    prisma.user.findUniqueOrThrow({ where: { email: 'bgh@pvh.edu.vn' }, select: { id: true } }),
+    prisma.user.findFirstOrThrow({ where: { emails: hasLogin('bgh@pvh.edu.vn') }, select: { id: true } }),
   ]);
   const quiz = await prisma.quiz.create({
     data: { title: 'Kiểm tra 15 phút (bộ đánh giá)', subjectId: subject.id, gradeLevel: 10, audience: 'ALL', status: 'PUBLISHED', createdBy: creator.id },
@@ -242,7 +243,7 @@ async function makeOpenAttempt(app: INestApplicationContext, studentId: string):
 // Bài viết nháp tạo tạm làm "trang đang xem" (bước 42).
 async function makePagePost(app: INestApplicationContext, p: NonNullable<EvalCase['pagePost']>): Promise<bigint> {
   const prisma = app.get(PrismaService);
-  const author = await prisma.user.findUniqueOrThrow({ where: { email: p.author }, select: { id: true } });
+  const author = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(p.author) }, select: { id: true } });
   const post = await prisma.post.create({
     data: {
       title: p.title,

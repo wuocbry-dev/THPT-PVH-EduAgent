@@ -12,6 +12,7 @@ import { hashPassword } from './../src/features/auth/password.js';
 import { RetentionService } from './../src/features/retention/retention.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -40,11 +41,11 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     await resetLimits(app, ['login']);
-    adminId = (await prisma.user.findUniqueOrThrow({ where: { email: ADMIN } })).id;
+    adminId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(ADMIN) } })).id;
     const role = await prisma.role.findUniqueOrThrow({ where: { code: 'STUDENT' } });
     studentId = (
       await prisma.user.create({
-        data: { email: `${TAG}.hs@test.pvh.edu.vn`, fullName: `${TAG} HS`, passwordHash: await hashPassword(PASSWORD), roles: { create: { roleId: role.id } } },
+        data: { emails: newLogin(`${TAG}.hs@test.pvh.edu.vn`), fullName: `${TAG} HS`, passwordHash: await hashPassword(PASSWORD), roles: { create: { roleId: role.id } } },
       })
     ).id;
   });

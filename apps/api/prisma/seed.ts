@@ -14,6 +14,7 @@ import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createPgAdapter } from '../src/infrastructure/database/pg-adapter.js';
 import { ensureCombination, ensureRoomKind } from '../src/features/academic/catalog.js';
 import { classSection } from '../src/features/academic/class-name.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const prisma = new PrismaClient({
   adapter: createPgAdapter(process.env.DATABASE_URL),
@@ -161,16 +162,11 @@ async function seedUsers() {
     const role = await prisma.role.findUniqueOrThrow({
       where: { code: u.role },
     });
-    const user = await prisma.user.upsert({
-      where: { email: u.email },
-      update: {},
-      create: {
-        email: u.email,
-        fullName: u.fullName,
-        passwordHash,
-        roles: { create: { roleId: role.id } },
-      },
-    });
+    const user =
+      (await prisma.user.findFirst({ where: { emails: hasLogin(u.email) } })) ??
+      (await prisma.user.create({
+        data: { emails: newLogin(u.email), fullName: u.fullName, passwordHash, roles: { create: { roleId: role.id } } },
+      }));
     ids.set(u.role, user.id);
   }
   return ids;

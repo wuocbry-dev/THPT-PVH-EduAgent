@@ -22,6 +22,7 @@ import { UsersService } from './../src/features/users/users.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
 import { ROUTES } from './routes.js';
+import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -54,10 +55,10 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
     webOrigin = new URL(process.env.WEB_ORIGIN ?? 'http://localhost:3000').origin;
     http = request(app.getHttpServer());
 
-    const seed = await prisma.user.findUniqueOrThrow({ where: { email: SEED_TEACHER } });
+    const seed = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(SEED_TEACHER) } });
     const role = await prisma.role.findUniqueOrThrow({ where: { code: 'STUDENT' } });
     await prisma.user.create({
-      data: { email: NOBODY, fullName: `${TAG} học sinh`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
+      data: { emails: newLogin(NOBODY), fullName: `${TAG} học sinh`, passwordHash: seed.passwordHash, roles: { create: { roleId: role.id } } },
     });
   });
 
@@ -67,7 +68,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
     const { createPgAdapter } = await import('./../src/infrastructure/database/pg-adapter.js');
     const db = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
     try {
-      const user = await db.user.findUnique({ where: { email: NOBODY } });
+      const user = await db.user.findFirst({ where: { emails: hasLogin(NOBODY) } });
       if (user) {
         await db.auditLog.deleteMany({ where: { userId: user.id } });
         await db.user.delete({ where: { id: user.id } });
@@ -185,14 +186,14 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
 
     it('CSRF: request ghi mang Origin lạ bị từ chối dù có cookie đăng nhập, Origin của web hoặc không có Origin thì qua', async () => {
       const user = await login(NOBODY);
-      const before = await prisma.user.findUniqueOrThrow({ where: { email: NOBODY } });
+      const before = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(NOBODY) } });
       for (const [method, path] of [['post', '/auth/change-password'], ['delete', '/telegram/link'], ['post', '/auth/logout']] as const) {
         const res = await user[method](path).set('Origin', EVIL).send({ currentPassword: PASSWORD, newPassword: 'Khac@12345' });
         expect(res.status, `${method} ${path}`).toBe(403);
         expect(res.body).toEqual({ statusCode: 403, message: 'Nguồn yêu cầu không hợp lệ' });
       }
       // Mật khẩu không bị đổi, phiên vẫn còn.
-      const after = await prisma.user.findUniqueOrThrow({ where: { email: NOBODY } });
+      const after = await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(NOBODY) } });
       expect(after.passwordHash).toBe(before.passwordHash);
       await user.get('/auth/me').expect(200);
       // Origin hợp lệ (trình duyệt của web) và không có Origin (server-side) đều được.
