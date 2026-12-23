@@ -67,7 +67,7 @@ export class LibraryIndexService implements OnApplicationBootstrap, OnModuleDest
   // Tài liệu PDF đã đăng chưa có chỉ mục, hoặc đang dở (máy chủ tắt giữa chừng).
   private async backfill(): Promise<void> {
     const rows = await this.prisma.libraryItem.findMany({
-      where: { status: 'PUBLISHED', kind: 'PDF', fileKey: { not: null }, indexStatus: { in: ['NONE', 'PENDING'] } },
+      where: { status: 'PUBLISHED', kind: 'PDF', fileId: { not: null }, indexStatus: { in: ['NONE', 'PENDING'] } },
       select: { id: true },
     });
     for (const row of rows) await this.schedule(row.id);
@@ -76,7 +76,7 @@ export class LibraryIndexService implements OnApplicationBootstrap, OnModuleDest
   // Đặt PENDING và xếp hàng (trùng mã job thì BullMQ bỏ qua; lần đang chạy tự chạy lại nếu tệp đổi giữa chừng).
   async schedule(itemId: bigint): Promise<void> {
     const { count } = await this.prisma.libraryItem.updateMany({
-      where: { id: itemId, kind: 'PDF', fileKey: { not: null } },
+      where: { id: itemId, kind: 'PDF', fileId: { not: null } },
       data: { indexStatus: 'PENDING' },
     });
     if (count === 0) return;
@@ -93,21 +93,21 @@ export class LibraryIndexService implements OnApplicationBootstrap, OnModuleDest
       for (let attempt = 0; attempt < 3; attempt++) {
         const item = await this.prisma.libraryItem.findUnique({
           where: { id: itemId },
-          select: { kind: true, fileKey: true, fileMime: true, fileSize: true },
+          select: { kind: true, file: { select: { id: true, key: true, mimeType: true, size: true } } },
         });
         if (!item) return 'NONE';
-        if (item.kind !== 'PDF' || !item.fileKey || item.fileMime !== PDF || !item.fileSize) {
+        if (item.kind !== 'PDF' || !item.file || item.file.mimeType !== PDF) {
           await this.prisma.$transaction([
             this.prisma.libraryItemChunk.deleteMany({ where: { libraryItemId: itemId } }),
             this.prisma.libraryItem.update({ where: { id: itemId }, data: { indexStatus: 'NONE', indexedAt: null, indexPages: null } }),
           ]);
           return 'NONE';
         }
-        const { status, chunks, pages } = await this.extract(item.fileKey, item.fileSize, id);
+        const { status, chunks, pages } = await this.extract(item.file.key, Number(item.file.size), id);
         const saved = await this.prisma.$transaction(
           async (tx) => {
             const { count } = await tx.libraryItem.updateMany({
-              where: { id: itemId, fileKey: item.fileKey },
+              where: { id: itemId, fileId: item.file!.id },
               data: { indexStatus: status, indexedAt: new Date(), indexPages: pages },
             });
             if (count === 0) return false;
@@ -120,7 +120,6 @@ export class LibraryIndexService implements OnApplicationBootstrap, OnModuleDest
                   page: c.page,
                   overlapChars: c.overlapChars,
                   text: c.text,
-                  searchText: c.searchText,
                 })),
               });
             }
@@ -152,9 +151,9 @@ export class LibraryIndexService implements OnApplicationBootstrap, OnModuleDest
   // Thủ thư/BGH bấm "Lập chỉ mục lại" (tệp lỗi, hoặc muốn đọc lại sau khi sửa lỗi hệ thống).
   async reindex(user: AuthUser, id: string, ip?: string): Promise<{ indexStatus: LibraryIndexStatus }> {
     assertPermission(user, 'library:manage');
-    const item = await this.prisma.libraryItem.findUnique({ where: { id: parseId(id) }, select: { id: true, title: true, kind: true, fileKey: true } });
+    const item = await this.prisma.libraryItem.findUnique({ where: { id: parseId(id) }, select: { id: true, title: true, kind: true, fileId: true } });
     if (!item) throw new NotFoundException('Không tìm thấy tài liệu');
-    if (item.kind !== 'PDF' || !item.fileKey) throw new BadRequestException('Chỉ lập chỉ mục được tài liệu PDF đã có tệp');
+    if (item.kind !== 'PDF' || !item.fileId) throw new BadRequestException('Chỉ lập chỉ mục được tài liệu PDF đã có tệp');
     await this.schedule(item.id);
     await this.audit.record({
       userId: user.id,
@@ -182,17 +181,20 @@ export class LibraryIndexService implements OnApplicationBootstrap, OnModuleDest
     if (items.length === 0) return [];
     const minScore = terms.some((t) => t.weight > 1) ? 2 : 1;
     const score = Prisma.join(
-      terms.map((t) => Prisma.sql`CASE WHEN (' ' || search_text || ' ') LIKE ${`% ${t.term} %`} THEN ${t.weight}::int ELSE 0 END`),
+      terms.map((t) => Prisma.sql`CASE WHEN (' ' || plain || ' ') LIKE ${`% ${t.term} %`} THEN ${t.weight}::int ELSE 0 END`),
       ' + ',
     );
+    // Lọc trước bằng chỉ mục (từng âm tiết), rồi chấm trên chữ đã bỏ dấu và chỉ còn a–z/số (cùng cách tách với searchTerms).
+    const syllables = [...new Set(terms.flatMap((t) => t.term.split(' ')))];
     const anyTerm = Prisma.join(
-      terms.map((t) => Prisma.sql`search_text LIKE ${`%${t.term}%`}`),
+      syllables.map((s) => Prisma.sql`f_unaccent(content) LIKE ${`%${s}%`}`),
       ' OR ',
     );
     const rows = await this.prisma.$queryRaw<{ library_item_id: bigint; page: number | null; text: string; score: number }[]>`
       SELECT library_item_id, page, text, score FROM (
         SELECT item_id AS library_item_id, page, content AS text, seq, (${score}) AS score
         FROM library_item_chunks
+        CROSS JOIN LATERAL (SELECT trim(regexp_replace(f_unaccent(content), '[^a-z0-9]+', ' ', 'g')) AS plain) x
         WHERE item_id IN (${Prisma.join(items.map((i) => i.id))}) AND (${anyTerm})
       ) ranked
       WHERE score >= ${minScore}

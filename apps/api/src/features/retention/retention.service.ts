@@ -81,11 +81,20 @@ export class RetentionService {
             LIMIT ${limit}) x
           WHERE r."announcement_id" = x."announcement_id" AND r."user_id" = x."user_id"`);
       case 'library_views':
-        // Tổng lượt đọc của từng tài liệu nằm ở library_items.view_count nên vẫn giữ.
+        // Tổng lượt đọc của tài liệu cộng từ bảng này nên không xoá hẳn: các ngày cũ của một tài liệu được dồn vào ngày cũ gần nhất.
         return this.prisma.$executeRaw(Prisma.sql`
-          DELETE FROM "library_views" v USING (
-            SELECT "item_id", "view_date" FROM "library_views" WHERE "view_date" < ${cutoff}::date LIMIT ${limit}) x
-          WHERE v."item_id" = x."item_id" AND v."view_date" = x."view_date"`);
+          WITH ranked AS (
+            SELECT "item_id", "view_date", "view_count", row_number() OVER (PARTITION BY "item_id" ORDER BY "view_date" DESC) AS rn
+            FROM "library_views" WHERE "view_date" < ${cutoff}::date
+          ), gone AS (
+            SELECT "item_id", "view_date", "view_count" FROM ranked WHERE rn > 1 LIMIT ${limit}
+          ), kept AS (
+            UPDATE "library_views" v SET "view_count" = v."view_count" + s.total
+            FROM (SELECT "item_id", sum("view_count")::int AS total FROM gone GROUP BY 1) s
+            JOIN ranked r ON r."item_id" = s."item_id" AND r.rn = 1
+            WHERE v."item_id" = r."item_id" AND v."view_date" = r."view_date"
+          )
+          DELETE FROM "library_views" v USING gone g WHERE v."item_id" = g."item_id" AND v."view_date" = g."view_date"`);
       case 'quiz_attempts':
         // Chỉ bài đã ẩn (ARCHIVED); câu trả lời (quiz_answers) xoá dây chuyền. Không đụng bảng điểm học tập.
         return this.prisma.$executeRaw(Prisma.sql`

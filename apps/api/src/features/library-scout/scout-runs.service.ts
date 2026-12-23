@@ -7,6 +7,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
 import { vnDateTime } from '../agent-plans/plan-rules.js';
 import { NotificationsService, vnDayMark } from '../notifications/notifications.service.js';
+import { GRADE_LEVEL, gradeIdOf, levelOf } from '../academic/grade.js';
 
 // Số lần bấm "Yêu cầu đề xuất thêm" của mỗi người mỗi ngày (giờ VN). Khoá `<userId>:<yyyy-MM-dd>`.
 export const SCOUT_REQUEST_COUNTER = 'library-scout-request';
@@ -17,8 +18,16 @@ const ACTIVE = ['QUEUED', 'RUNNING'] as const;
 const RUN_INCLUDE = {
   requester: { select: { fullName: true } },
   subject: { select: { name: true } },
+  grade: GRADE_LEVEL,
+  // Số đề xuất và số bị bỏ của lượt đếm từ chính các đề xuất, không lưu ở lượt.
+  candidates: { select: { status: true } },
 } satisfies Prisma.LibraryScoutRunInclude;
 export type ScoutRunRow = Prisma.LibraryScoutRunGetPayload<{ include: typeof RUN_INCLUDE }>;
+
+const countsOf = (row: { candidates: { status: string }[] }) => {
+  const discarded = row.candidates.filter((c) => c.status === 'DISCARDED').length;
+  return { proposed: row.candidates.length - discarded, discarded };
+};
 
 export interface RunOutcome {
   status: 'DONE' | 'FAILED';
@@ -73,9 +82,10 @@ export class ScoutRunsService {
   }
 
   async createManual(input: ManualRunInput): Promise<ScoutRunRow> {
+    const { gradeLevel, ...run } = input;
     try {
       return await this.prisma.libraryScoutRun.create({
-        data: { ...input, requestedBy: BigInt(input.requestedBy), trigger: 'MANUAL', status: 'QUEUED' },
+        data: { ...run, gradeId: await gradeIdOf(this.prisma, gradeLevel), requestedBy: BigInt(input.requestedBy), trigger: 'MANUAL', status: 'QUEUED' },
         include: RUN_INCLUDE,
       });
     } catch (err) {
@@ -101,7 +111,7 @@ export class ScoutRunsService {
   async recordSkipped(reason: string): Promise<void> {
     const now = new Date();
     await this.prisma.libraryScoutRun.create({
-      data: { trigger: 'AUTO', requested: 0, count: 0, status: 'SKIPPED', reason: reason.slice(0, 300), startedAt: now, finishedAt: now },
+      data: { trigger: 'AUTO', requested: 1, count: 0, status: 'SKIPPED', reason: reason.slice(0, 300), startedAt: now, finishedAt: now },
     });
   }
 
@@ -113,12 +123,13 @@ export class ScoutRunsService {
 
   // RUNNING → DONE/FAILED có điều kiện. false = lượt đã bị dọn trước đó (đã hoàn lượt và báo rồi).
   async finish(run: ScoutRunRow, outcome: RunOutcome): Promise<boolean> {
+    const { proposed, discarded: _discarded, ...saved } = outcome;
     const { count } = await this.prisma.libraryScoutRun.updateMany({
       where: { id: run.id, status: 'RUNNING' },
-      data: { ...outcome, reason: outcome.reason?.slice(0, 300) ?? null, finishedAt: new Date() },
+      data: { ...saved, reason: outcome.reason?.slice(0, 300) ?? null, finishedAt: new Date() },
     });
     if (count !== 1) return false;
-    await this.afterSettled({ ...run, ...outcome });
+    await this.afterSettled({ ...run, ...saved, proposed });
     return true;
   }
 
@@ -142,7 +153,7 @@ export class ScoutRunsService {
       });
       if (count !== 1) continue;
       failed++;
-      await this.afterSettled({ ...row, status: 'FAILED', reason });
+      await this.afterSettled({ ...row, proposed: countsOf(row).proposed, status: 'FAILED', reason });
     }
     if (failed > 0) this.logger.warn(`Đã dọn ${failed} lượt tìm tài liệu bị kẹt`);
     return failed;
@@ -169,7 +180,7 @@ export class ScoutRunsService {
 
   // Lượt tay vừa kết thúc: không ra đề xuất nào hoặc lỗi → hoàn lượt bấm; báo người bấm kênh web (chỉ số lượng + liên kết
   // trang qua loại tin, KHÔNG chép ghi chú).
-  private async afterSettled(run: Pick<ScoutRunRow, 'id' | 'trigger' | 'requestedBy' | 'createdAt' | 'proposed'> & { status: string; reason: string | null }) {
+  private async afterSettled(run: Pick<ScoutRunRow, 'id' | 'trigger' | 'requestedBy' | 'createdAt'> & { proposed: number; status: string; reason: string | null }) {
     if (run.trigger !== 'MANUAL' || !run.requestedBy) return;
     const refunded = run.status === 'FAILED' || run.proposed === 0;
     try {
@@ -207,10 +218,9 @@ export function toRunDto(row: ScoutRunRow, viewerId: string | null): ScoutRunDto
     count: row.count,
     type: row.type,
     subjectName: row.subject?.name ?? null,
-    gradeLevel: row.gradeLevel,
+    gradeLevel: levelOf(row),
     note: row.note,
-    proposed: row.proposed,
-    discarded: row.discarded,
+    ...countsOf(row),
     rejectedByRules: row.rejectedByRules,
     sourcesUsed: row.sourcesUsed,
     sourcesFailed: row.sourcesFailed,

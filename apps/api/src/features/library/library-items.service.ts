@@ -13,7 +13,6 @@ import {
   LIBRARY_STATUS_NAMES,
   LIBRARY_SUBMIT_PER_HOUR,
   MEDIA_IMAGE_MIME_TYPES,
-  normalizeSearch,
   type LibraryCategoryDto,
   type LibraryFormOptionsDto,
   type LibraryItemDto,
@@ -38,6 +37,8 @@ import { PrivateStorageService } from '../../infrastructure/storage/private-stor
 import { detectPrivateType, newPrivateKey, privateTypeByMime } from '../../infrastructure/storage/private-types.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { MediaService } from '../media/media.service.js';
+import { gradeIdOf, gradeIdsOf } from '../academic/grade.js';
+import { PrivateFilesService } from '../private-files/private-files.service.js';
 import {
   createItemSchema,
   type CategoryInput,
@@ -49,7 +50,8 @@ import {
   type UploadInput,
 } from './dto/library.dto.js';
 import { LibraryIndexService } from './library-index.service.js';
-import { ITEM_INCLUDE, toItem, type ItemRow } from './library-mappers.js';
+import { ITEM_INCLUDE, LibraryMapper, type ItemRow } from './library-mappers.js';
+import { matchingItemIds } from './library-search.js';
 import { CLASS_ORDER, className } from '../academic/class-name.js';
 
 // Trạng thái mà người gửi còn tự sửa/xoá/tải file được (đang chờ duyệt hay đã đăng thì chỉ người quản lý sửa).
@@ -71,6 +73,8 @@ export class LibraryItemsService {
     private readonly files: PrivateStorageService,
     private readonly media: MediaService,
     private readonly index: LibraryIndexService,
+    private readonly mapper: LibraryMapper,
+    private readonly privateFiles: PrivateFilesService,
   ) {}
 
   async formOptions(user: AuthUser): Promise<LibraryFormOptionsDto> {
@@ -100,7 +104,8 @@ export class LibraryItemsService {
     if (query.scope === 'mine') and.push({ submittedBy: BigInt(user.id) });
     if (query.status) and.push({ status: query.status });
     if (query.hidden === 'true') and.push({ hiddenReason: { not: null } });
-    for (const word of normalizeSearch(query.q ?? '').split(' ').filter(Boolean).slice(0, 8)) and.push({ searchText: { contains: word } });
+    const ids = await matchingItemIds(this.prisma, query.q);
+    if (ids) and.push({ id: { in: ids } });
     const rows = await this.prisma.libraryItem.findMany({
       where: { AND: and },
       include: ITEM_INCLUDE,
@@ -108,12 +113,12 @@ export class LibraryItemsService {
       orderBy: query.status === 'PENDING_REVIEW' ? [{ updatedAt: 'asc' }] : [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
-    return rows.map(toItem);
+    return this.mapper.items(rows);
   }
 
   async get(user: AuthUser, id: string): Promise<LibraryItemDto> {
     canSubmitOrManage(user);
-    return toItem(await this.ownedOrManaged(user, id));
+    return this.mapper.item(await this.ownedOrManaged(user, id));
   }
 
   async create(user: AuthUser, input: CreateItemInput, ip?: string): Promise<LibraryItemDto> {
@@ -130,17 +135,18 @@ export class LibraryItemsService {
         externalUrl: linkUrl(input),
         slug: await this.uniqueSlug(input.title),
         submittedBy: BigInt(user.id),
+        grades: { create: data.gradeIds.map((gradeId) => ({ gradeId })) },
         classes: { create: data.classIds.map((classId) => ({ classId })) },
       },
       include: ITEM_INCLUDE,
     });
     await this.record(user, 'library.create', row, ip);
-    return toItem(row);
+    return this.mapper.item(row);
   }
 
   async update(user: AuthUser, id: string, input: UpdateItemInput, ip?: string): Promise<LibraryItemDto> {
     const row = await this.editable(user, id);
-    if (input.kind !== row.kind && (row.fileKey || row.pendingKey)) throw new BadRequestException('Đã có file thì không đổi được loại tài liệu');
+    if (input.kind !== row.kind && (row.fileId || row.pendingFileId)) throw new BadRequestException('Đã có file thì không đổi được loại tài liệu');
     const data = await this.fields(input);
     const updated = await this.prisma.libraryItem.update({
       where: { id: row.id },
@@ -148,19 +154,20 @@ export class LibraryItemsService {
         ...data.scalars,
         kind: input.kind,
         externalUrl: linkUrl(input),
+        grades: { deleteMany: {}, create: data.gradeIds.map((gradeId) => ({ gradeId })) },
         classes: { deleteMany: {}, create: data.classIds.map((classId) => ({ classId })) },
       },
       include: ITEM_INCLUDE,
     });
     await this.record(user, 'library.update', updated, ip);
     if (updated.status === 'PUBLISHED') await this.revalidate.revalidate('library');
-    return toItem(updated);
+    return this.mapper.item(updated);
   }
 
   async remove(user: AuthUser, id: string, ip?: string): Promise<void> {
     const row = await this.editable(user, id);
     await this.prisma.libraryItem.delete({ where: { id: row.id } });
-    for (const key of [row.fileKey, row.pendingKey]) if (key) await this.files.delete(key).catch(() => undefined);
+    await this.privateFiles.purge([row.fileId, row.pendingFileId].filter((f) => f !== null));
     await this.record(user, 'library.delete', row, ip);
     if (row.status === 'PUBLISHED') await this.revalidate.revalidate('library');
   }
@@ -185,13 +192,17 @@ export class LibraryItemsService {
     if (input.size > LIBRARY_MAX_BYTES[row.kind]) {
       throw new BadRequestException(`File quá lớn (tối đa ${LIBRARY_MAX_BYTES[row.kind] / 1024 / 1024} MB)`);
     }
-    // Lần tải trước còn dở thì bỏ object cũ.
-    if (row.pendingKey) await this.files.delete(row.pendingKey).catch(() => undefined);
     const key = newPrivateKey(type);
     await this.prisma.libraryItem.update({
       where: { id: row.id },
-      data: { pendingKey: key, pendingMime: type.mime, pendingSize: input.size },
+      data: {
+        pendingFile: {
+          create: { key, purpose: 'LIBRARY', ownerId: BigInt(user.id), filename: `${row.title.slice(0, 80)}.${type.ext}`, mimeType: type.mime, size: BigInt(input.size) },
+        },
+      },
     });
+    // Lần tải trước còn dở thì bỏ tệp cũ.
+    if (row.pendingFileId) await this.privateFiles.purge([row.pendingFileId]);
     const upload = await this.files.presignPut({ id: row.id.toString(), key, mimeType: type.mime, size: input.size });
     return { uploadId: row.id.toString(), uploadUrl: upload.uploadUrl, headers: upload.headers, expiresAt: upload.expiresAt.toISOString() };
   }
@@ -204,7 +215,7 @@ export class LibraryItemsService {
     if (req.get('content-type')?.split(';')[0].trim().toLowerCase() !== claims.mimeType) {
       throw new BadRequestException('Content-Type không khớp với khai báo');
     }
-    const row = await this.prisma.libraryItem.findFirst({ where: { id: parseId(id), pendingKey: claims.key } });
+    const row = await this.prisma.libraryItem.findFirst({ where: { id: parseId(id), pendingFile: { key: claims.key } } });
     if (!row) throw new NotFoundException('Không tìm thấy yêu cầu tải lên');
     const body = await readLimitedBody(req, res, claims.size);
     if (body.length !== claims.size) throw new BadRequestException('File nhỏ hơn kích thước đã khai báo');
@@ -218,47 +229,48 @@ export class LibraryItemsService {
       if (!input.uploadId) throw new BadRequestException('Thiếu mã ảnh bìa');
       const media = await this.media.complete(user, input.uploadId, { ip }, canSubmitOrManage);
       if (media.kind !== 'IMAGE') throw new BadRequestException('Ảnh bìa phải là ảnh');
-      const updated = await this.prisma.libraryItem.update({ where: { id: row.id }, data: { coverUrl: media.url }, include: ITEM_INCLUDE });
+      const updated = await this.prisma.libraryItem.update({ where: { id: row.id }, data: { coverMediaId: BigInt(media.id) }, include: ITEM_INCLUDE });
       if (updated.status === 'PUBLISHED') await this.revalidate.revalidate('library');
-      return toItem(updated);
+      return this.mapper.item(updated);
     }
 
-    if (!row.pendingKey || !row.pendingMime || !row.pendingSize) throw new BadRequestException('Chưa có yêu cầu tải file');
-    const key = row.pendingKey;
+    const pending = row.pendingFile;
+    if (!pending) throw new BadRequestException('Chưa có yêu cầu tải file');
+    const key = pending.key;
     const reject = async (message: string, reason: string): Promise<never> => {
-      await this.files.delete(key).catch(() => undefined);
-      await this.prisma.libraryItem.update({ where: { id: row.id }, data: { pendingKey: null, pendingMime: null, pendingSize: null } });
+      await this.privateFiles.purge([pending.id]);
       await this.record(user, 'library.file_reject', row, ip, { reason }, false);
       throw new BadRequestException(message);
     };
     const head = await this.files.head(key);
     if (!head) throw new BadRequestException('Chưa thấy file được tải lên');
-    if (head.size !== row.pendingSize) return reject('Kích thước file không khớp với khai báo', 'size_mismatch');
+    if (head.size !== Number(pending.size)) return reject('Kích thước file không khớp với khai báo', 'size_mismatch');
     const bytes = await this.files.readHead(key, SNIFF_BYTES);
     const detected = bytes ? detectPrivateType(bytes) : undefined;
-    if (!detected || detected.mime !== row.pendingMime || detected.kind !== row.kind) {
+    if (!detected || detected.mime !== pending.mimeType || detected.kind !== row.kind) {
       return reject('Nội dung file không đúng loại đã chọn (PDF, MP3, MP4 hoặc WebM)', 'content_mismatch');
     }
-    const { count } = await this.prisma.libraryItem.updateMany({
-      where: { id: row.id, pendingKey: key },
-      data: { fileKey: key, fileMime: detected.mime, fileSize: head.size, pendingKey: null, pendingMime: null, pendingSize: null },
+    const count = await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.libraryItem.updateMany({ where: { id: row.id, pendingFileId: pending.id }, data: { fileId: pending.id, pendingFileId: null } });
+      if (moved.count === 1) await tx.privateFile.update({ where: { id: pending.id }, data: { status: 'READY' } });
+      return moved.count;
     });
-    if (count === 1 && row.fileKey) await this.files.delete(row.fileKey).catch(() => undefined);
+    if (count === 1 && row.fileId) await this.privateFiles.purge([row.fileId]);
     // Bước 41: thay tệp của tài liệu đang đăng → lập chỉ mục lại (đoạn cũ giữ tới khi bản mới xong).
     if (count === 1 && row.status === 'PUBLISHED') await this.index.schedule(row.id);
     const updated = await this.prisma.libraryItem.findUniqueOrThrow({ where: { id: row.id }, include: ITEM_INCLUDE });
     if (count === 1) await this.record(user, 'library.file_upload', updated, ip, { mimeType: detected.mime, size: head.size });
-    return toItem(updated);
+    return this.mapper.item(updated);
   }
 
   // Gửi duyệt: chỉ người gửi, từ nháp/bị từ chối, phải có file.
   async submit(user: AuthUser, id: string, ip?: string): Promise<LibraryItemDto> {
     const row = await this.editable(user, id);
     if (row.submittedBy.toString() !== user.id) throw new ForbiddenException('Chỉ người soạn mới gửi duyệt được');
-    if (!row.fileKey && row.kind !== 'LINK') throw new BadRequestException('Chưa tải file tài liệu lên');
+    if (!row.fileId && row.kind !== 'LINK') throw new BadRequestException('Chưa tải file tài liệu lên');
     const updated = await this.transition(row, ['DRAFT', 'REJECTED'], { status: 'PENDING_REVIEW', rejectReason: null });
     await this.record(user, 'library.submit', updated, ip);
-    return toItem(updated);
+    return this.mapper.item(updated);
   }
 
   // Duyệt đăng / từ chối (kèm lý do) / ẩn / hiện lại – chỉ thủ thư và BGH.
@@ -269,7 +281,7 @@ export class LibraryItemsService {
     let updated: ItemRow;
     switch (input.action) {
       case 'approve':
-        if (!row.fileKey && row.kind !== 'LINK') throw new BadRequestException('Tài liệu chưa có file');
+        if (!row.fileId && row.kind !== 'LINK') throw new BadRequestException('Tài liệu chưa có file');
         updated = await this.transition(row, ['PENDING_REVIEW'], { status: 'PUBLISHED', publishedAt: row.publishedAt ?? new Date(), rejectReason: null, ...reviewer });
         break;
       case 'reject':
@@ -315,23 +327,23 @@ export class LibraryItemsService {
         },
       });
     }
-    return toItem(updated);
+    return this.mapper.item(updated);
   }
 
   // Bước 44: dựng ảnh bìa từ trang 1 của PDF đã tải lên (ảnh đi luồng media công khai như ảnh bìa tải tay).
   async coverFromPdf(user: AuthUser, id: string, ip?: string): Promise<LibraryItemDto> {
     const row = await this.editable(user, id);
-    if (row.kind !== 'PDF' || !row.fileKey || !row.fileSize || row.fileMime !== 'application/pdf') {
+    if (row.kind !== 'PDF' || row.file?.mimeType !== 'application/pdf') {
       throw new BadRequestException('Chỉ dựng bìa được từ tài liệu PDF đã tải tệp lên');
     }
-    const buffer = await this.files.readHead(row.fileKey, row.fileSize);
+    const buffer = await this.files.readHead(row.file.key, Number(row.file.size));
     const image = buffer ? await renderPdfCover(buffer) : null;
     if (!image) throw new BadRequestException('Không dựng được ảnh bìa từ trang đầu của tệp này (tệp lỗi hoặc quá phức tạp)');
     const media = await this.media.createFromBuffer(user, image, { ip }, canSubmitOrManage);
-    const updated = await this.prisma.libraryItem.update({ where: { id: row.id }, data: { coverUrl: media.url }, include: ITEM_INCLUDE });
+    const updated = await this.prisma.libraryItem.update({ where: { id: row.id }, data: { coverMediaId: BigInt(media.id) }, include: ITEM_INCLUDE });
     await this.record(user, 'library.cover_from_pdf', updated, ip);
     if (updated.status === 'PUBLISHED') await this.revalidate.revalidate('library');
-    return toItem(updated);
+    return this.mapper.item(updated);
   }
 
   // Bước 44: tài liệu từ đề xuất của trợ lý tìm tài liệu, khi thủ thư/BGH duyệt. Đi qua ĐÚNG zod và kiểm tra dữ liệu như form
@@ -341,12 +353,9 @@ export class LibraryItemsService {
     user: AuthUser,
     raw: unknown,
     origin: {
-      fileKey: string | null;
-      fileMime: string | null;
-      fileSize: number | null;
-      coverUrl: string | null;
+      fileId: bigint | null;
+      coverMediaId: bigint | null;
       scoutSourceId: bigint;
-      scoutType: 'EXAM' | 'READING' | 'LEARNING' | 'GUIDANCE';
       sourceUrl: string;
       sourcePageUrl: string;
       sourceSha256: string | null;
@@ -369,17 +378,15 @@ export class LibraryItemsService {
         reviewedAt: now,
         status: 'PUBLISHED',
         publishedAt: now,
-        fileKey: input.kind === 'LINK' ? null : origin.fileKey,
-        fileMime: input.kind === 'LINK' ? null : origin.fileMime,
-        fileSize: input.kind === 'LINK' ? null : origin.fileSize,
-        coverUrl: origin.coverUrl,
+        fileId: input.kind === 'LINK' ? null : origin.fileId,
+        coverMediaId: origin.coverMediaId,
         origin: 'AI_SCOUT',
         scoutSourceId: origin.scoutSourceId,
-        scoutType: origin.scoutType,
         sourceUrl: origin.sourceUrl,
         sourcePageUrl: origin.sourcePageUrl,
         sourceSha256: origin.sourceSha256,
         sourceCheckedAt: origin.sourceCheckedAt,
+        grades: { create: data.gradeIds.map((gradeId) => ({ gradeId })) },
         classes: { create: data.classIds.map((classId) => ({ classId })) },
       },
       include: ITEM_INCLUDE,
@@ -500,15 +507,13 @@ export class LibraryItemsService {
       description: input.description,
       categoryId,
       subjectId,
-      gradeLevel: input.gradeLevel ?? null,
+      gradeId: await gradeIdOf(this.prisma, input.gradeLevel),
       source: input.source,
       license: input.license,
       allowDownload: input.allowDownload,
       audience: input.audience,
-      gradeLevels,
-      searchText: normalizeSearch([input.title, input.author, input.publisher, input.description].filter(Boolean).join(' ')),
     };
-    return { scalars, classIds };
+    return { scalars, classIds, gradeIds: await gradeIdsOf(this.prisma, gradeLevels) };
   }
 
   private async find(id: string): Promise<ItemRow> {

@@ -13,7 +13,6 @@ import { Worker, type Job } from 'bullmq';
 import { describeError } from '../../common/logging/log-format.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
 import type { Env } from '../../config/env.validation.js';
-import type { LibraryAllowedSource } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import {
   JOB_LIBRARY_SCOUT,
@@ -36,7 +35,7 @@ import { vnDayMark } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { LibraryCandidatesService } from './library-candidates.service.js';
 import { LibraryScoutTools } from './library-scout.tools.js';
-import { LibrarySourcesService } from './library-sources.service.js';
+import { LibrarySourcesService, type SourceRow } from './library-sources.service.js';
 import { LibraryWatchService } from './library-watch.service.js';
 import { SCOUT_REQUEST_START_MESSAGE, SCOUT_START_MESSAGE, scoutSystemPrompt, type ScoutPromptRequest } from './scout-prompt.js';
 import { newScoutRun, ScoutProposalsService, type ScoutRun } from './scout-proposals.service.js';
@@ -220,8 +219,8 @@ export class LibraryScoutService implements OnApplicationBootstrap, OnModuleDest
     return rows.map((s) => ({ id: s.id.toString(), name: s.name, code: s.code }));
   }
 
-  private async execute(run: ScoutRunRow, sources: LibraryAllowedSource[], budgetUsd: number): Promise<ScoutRunResult> {
-    const filters: ScoutFilters = { type: run.type, subjectId: run.subjectId?.toString() ?? null, subjectName: run.subject?.name ?? null, gradeLevel: run.gradeLevel };
+  private async execute(run: ScoutRunRow, sources: SourceRow[], budgetUsd: number): Promise<ScoutRunResult> {
+    const filters: ScoutFilters = { type: run.type, subjectId: run.subjectId?.toString() ?? null, subjectName: run.subject?.name ?? null, gradeLevel: run.grade?.level ?? null };
     let request: ScoutPromptRequest | null = null;
     if (run.trigger === 'MANUAL') {
       // Nguyên văn ghi chú KHÔNG vào prompt: chỉ năm, kỳ thi, từ khoá đã tách (định hướng cứng đã lưu ở lượt).

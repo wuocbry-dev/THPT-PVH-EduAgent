@@ -24,12 +24,21 @@ import { MediaService } from '../media/media.service.js';
 import { NotificationsService, vnDayMark } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import type { ApproveInput, CandidatesQuery, PreviewInput, RejectInput } from './dto/library-scout.dto.js';
+import { GRADE_LEVEL, levelOf } from '../academic/grade.js';
+import { gradeLevelsOf } from '../library/library-mappers.js';
+import { PrivateFilesService } from '../private-files/private-files.service.js';
 
 const INCLUDE = {
   source: { select: { name: true, domain: true } },
   subject: { select: { name: true } },
   reviewer: { select: { fullName: true } },
-  libraryItem: { select: { slug: true } },
+  libraryItem: { select: { slug: true, file: { select: { size: true } } } },
+  grade: GRADE_LEVEL,
+  grades: { select: { grade: GRADE_LEVEL } },
+  points: { orderBy: { seq: 'asc' } },
+  file: true,
+  coverFile: true,
+  answerFile: true,
   // Bước 45: lượt bấm tay → nhãn "Theo yêu cầu của …: <ghi chú>" (chỉ người có library:manage thấy).
   run: { select: { trigger: true, note: true, requester: { select: { fullName: true } } } },
 } satisfies Prisma.LibraryCandidateInclude;
@@ -60,6 +69,7 @@ export class LibraryCandidatesService {
     private readonly notifications: NotificationsService,
     private readonly hide: LibraryHideService,
     private readonly settings: SettingsService,
+    private readonly privateFiles: PrivateFilesService,
   ) {}
 
   async list(user: AuthUser, query: CandidatesQuery): Promise<LibraryCandidateListDto> {
@@ -87,29 +97,25 @@ export class LibraryCandidatesService {
   async preview(user: AuthUser, id: string, input: PreviewInput): Promise<CandidatePreviewDto> {
     manageCheck(user);
     const row = await this.find(id);
-    const target =
-      input.part === 'file'
-        ? { key: row.fileKey, mime: row.fileMime }
-        : input.part === 'cover'
-          ? { key: row.coverKey, mime: 'image/jpeg' }
-          : { key: row.answerFileKey, mime: 'application/pdf' };
-    if (!target.key || !target.mime) throw new NotFoundException('Đề xuất này không có phần đó để xem');
+    // Đề xuất đã xử lý thì tệp thật không còn thuộc về nó (đã sang tài liệu hoặc đã xoá).
+    const target = row.status !== 'PENDING' ? null : input.part === 'file' ? row.file : input.part === 'cover' ? row.coverFile : row.answerFile;
+    if (!target) throw new NotFoundException('Đề xuất này không có phần đó để xem');
     const signed = await this.files.presignGet({
       id: row.id.toString(),
       key: target.key,
-      mimeType: target.mime,
+      mimeType: target.mimeType,
       download: false,
       filename: `de-xuat-${row.id}`,
       route: 'candidate',
     });
-    return { url: signed.url, expiresAt: signed.expiresAt.toISOString(), mimeType: target.mime };
+    return { url: signed.url, expiresAt: signed.expiresAt.toISOString(), mimeType: target.mimeType };
   }
 
   async approve(user: AuthUser, id: string, input: ApproveInput, ip?: string): Promise<LibraryCandidateDto> {
     manageCheck(user);
     const row = await this.find(id);
     if (row.status !== 'PENDING') throw new ConflictException('Đề xuất này đã được xử lý');
-    if (row.level === 'FILE' && (!row.fileKey || !row.fileMime || !KIND_OF_MIME[row.fileMime])) throw new BadRequestException('Đề xuất thiếu tệp');
+    if (row.level === 'FILE' && (!row.file || !KIND_OF_MIME[row.file.mimeType])) throw new BadRequestException('Đề xuất thiếu tệp');
     // Chuyển trạng thái có điều kiện TRƯỚC khi tạo tài liệu: bấm hai lần / hai người cùng duyệt chỉ một lần qua.
     const claimed = await this.prisma.libraryCandidate.updateMany({
       where: { id: row.id, status: 'PENDING' },
@@ -117,16 +123,17 @@ export class LibraryCandidatesService {
     });
     if (claimed.count !== 1) throw new ConflictException('Đề xuất vừa được người khác xử lý');
 
-    let coverMediaUrl: string | null = null;
+    let coverMediaId: bigint | null = null;
     try {
       // Ảnh bìa dựng từ trang đầu: CHỈ lúc duyệt mới đưa sang kho công khai (qua luồng media).
-      if (row.coverKey) {
-        const head = await this.files.head(row.coverKey);
-        const buffer = head ? await this.files.readHead(row.coverKey, head.size) : null;
-        if (buffer) coverMediaUrl = (await this.media.createFromBuffer(user, buffer, { ip }, manageCheck)).url;
+      if (row.coverFile) {
+        // Dung lượng hỏi thẳng kho: dòng chuyển từ dữ liệu cũ không biết dung lượng thật của ảnh bìa.
+        const head = await this.files.head(row.coverFile.key);
+        const buffer = head ? await this.files.readHead(row.coverFile.key, head.size) : null;
+        if (buffer) coverMediaId = BigInt((await this.media.createFromBuffer(user, buffer, { ip }, manageCheck)).id);
       }
-      const kind = row.level === 'LINK' ? 'LINK' : KIND_OF_MIME[row.fileMime!];
-      const description = input.description ?? describePoints(row.points as unknown as CandidatePointDto[], row);
+      const kind = row.level === 'LINK' ? 'LINK' : KIND_OF_MIME[row.file!.mimeType];
+      const description = input.description ?? describePoints(row.points, row);
       const item = await this.items.createFromCandidate(
         user,
         {
@@ -148,21 +155,18 @@ export class LibraryCandidatesService {
           externalUrl: kind === 'LINK' ? row.pageUrl : null,
         },
         {
-          fileKey: row.fileKey,
-          fileMime: row.fileMime,
-          fileSize: row.fileSize,
-          coverUrl: coverMediaUrl,
+          fileId: row.fileId,
+          coverMediaId,
           scoutSourceId: row.sourceId,
-          scoutType: row.type,
           sourceUrl: row.sourceUrl,
           sourcePageUrl: row.pageUrl,
-          sourceSha256: row.sha256,
+          sourceSha256: row.file?.sha256 ?? null,
           sourceCheckedAt: row.fetchedAt,
         },
         ip,
       );
       // Đáp án chính thức đi kèm: thêm một tài liệu PDF riêng, cùng đối tượng xem.
-      if (row.answerKey === 'OFFICIAL' && row.answerFileKey && row.answerUrl) {
+      if (row.answerKey === 'OFFICIAL' && row.answerFile && row.answerUrl) {
         await this.items.createFromCandidate(
           user,
           {
@@ -184,26 +188,27 @@ export class LibraryCandidatesService {
             externalUrl: null,
           },
           {
-            fileKey: row.answerFileKey,
-            fileMime: 'application/pdf',
-            fileSize: (await this.files.head(row.answerFileKey))?.size ?? null,
-            coverUrl: null,
+            fileId: row.answerFileId,
+            coverMediaId: null,
             scoutSourceId: row.sourceId,
-            scoutType: row.type,
             sourceUrl: row.answerUrl,
             sourcePageUrl: row.pageUrl,
-            sourceSha256: row.answerSha256,
+            sourceSha256: row.answerFile.sha256,
             sourceCheckedAt: row.fetchedAt,
           },
           ip,
         );
       }
-      // Tệp đã thuộc tài liệu: đề xuất không còn giữ khoá (dọn đề xuất cũ không xoá nhầm tệp của tài liệu).
-      if (row.coverKey) await this.files.delete(row.coverKey).catch(() => undefined);
-      await this.prisma.libraryCandidate.update({
-        where: { id: row.id },
-        data: { libraryItemId: item.id, fileKey: null, coverKey: null, answerFileKey: null },
-      });
+      // Tệp và đáp án đã thuộc tài liệu: đề xuất nhả ra (đáp án chính thức vẫn nhận biết được qua answer_url), bỏ ảnh bìa dự kiến.
+      const moved = [row.fileId, row.answerFileId].filter((f) => f !== null);
+      await this.prisma.$transaction([
+        this.prisma.libraryCandidate.update({
+          where: { id: row.id },
+          data: { libraryItemId: item.id, fileId: null, coverFileId: null, answerFileId: null, answerKey: 'NONE' },
+        }),
+        this.prisma.privateFile.updateMany({ where: { id: { in: moved } }, data: { purpose: 'LIBRARY' } }),
+      ]);
+      if (row.coverFileId) await this.privateFiles.purge([row.coverFileId]);
     } catch (err) {
       // Tạo tài liệu lỗi (vd. danh mục không còn): trả đề xuất về hàng chờ.
       await this.prisma.libraryCandidate.updateMany({ where: { id: row.id, status: 'APPROVED', libraryItemId: null }, data: { status: 'PENDING', reviewedBy: null, reviewedAt: null } });
@@ -218,7 +223,7 @@ export class LibraryCandidatesService {
     const row = await this.find(id);
     const { count } = await this.prisma.libraryCandidate.updateMany({
       where: { id: row.id, status: 'PENDING' },
-      data: { status: 'REJECTED', rejectReason: input.reason, reviewedBy: BigInt(user.id), reviewedAt: new Date(), fileKey: null, coverKey: null, answerFileKey: null },
+      data: { status: 'REJECTED', rejectReason: input.reason, reviewedBy: BigInt(user.id), reviewedAt: new Date() },
     });
     if (count !== 1) throw new ConflictException('Đề xuất này đã được xử lý');
     await this.purgeFiles(row);
@@ -237,7 +242,7 @@ export class LibraryCandidatesService {
     for (const row of rows) {
       const { count } = await this.prisma.libraryCandidate.updateMany({
         where: { id: row.id, status: 'PENDING' },
-        data: { status: 'EXPIRED', fileKey: null, coverKey: null, answerFileKey: null },
+        data: { status: 'EXPIRED' },
       });
       if (count !== 1) continue;
       expired++;
@@ -283,7 +288,7 @@ export class LibraryCandidatesService {
     const claims = this.files.verifyToken(token, 'get', PRIVATE_KEY) ?? this.files.verifyToken(token, 'get', ATTACHMENT_KEY);
     if (!claims || claims.id !== id) throw new ForbiddenException('Liên kết đọc không hợp lệ hoặc đã hết hạn');
     const exists = await this.prisma.libraryCandidate.count({
-      where: { id: parseId(id), OR: [{ fileKey: claims.key }, { coverKey: claims.key }, { answerFileKey: claims.key }] },
+      where: { id: parseId(id), status: 'PENDING', OR: [{ file: { key: claims.key } }, { coverFile: { key: claims.key } }, { answerFile: { key: claims.key } }] },
     });
     if (!exists) throw new NotFoundException('Không tìm thấy file');
     return { root: this.files.dir, name: claims.key, mime: claims.mimeType, disposition: contentDisposition(false, claims.filename ?? 'de-xuat') };
@@ -299,8 +304,11 @@ export class LibraryCandidatesService {
     return row;
   }
 
-  private async purgeFiles(row: { fileKey: string | null; coverKey: string | null; answerFileKey: string | null }): Promise<void> {
-    for (const key of [row.fileKey, row.coverKey, row.answerFileKey]) if (key) await this.files.delete(key).catch(() => undefined);
+  // Bị từ chối hoặc hết hạn: xoá tệp thật trong kho, giữ dòng ghi băm SHA-256 của tệp để không đề xuất lại đúng tệp đó
+  // (dòng này được dọn cùng đề xuất). Ảnh bìa dự kiến thì bỏ hẳn.
+  private async purgeFiles(row: Row): Promise<void> {
+    for (const file of [row.file, row.answerFile]) if (file) await this.files.delete(file.key).catch(() => undefined);
+    if (row.coverFileId) await this.privateFiles.purge([row.coverFileId]);
   }
 
   private record(user: AuthUser, action: string, row: Row, ip?: string) {
@@ -318,13 +326,15 @@ export class LibraryCandidatesService {
 }
 
 // Mô tả mặc định khi người duyệt không sửa: các ý (kèm trang) + trạng thái đáp án của đề thi.
-function describePoints(points: CandidatePointDto[], row: { type: string; answerKey: string }): string {
+function describePoints(points: Pick<CandidatePointDto, 'text' | 'page'>[], row: { type: string; answerKey: string }): string {
   const lines = points.map((p) => `• ${p.text}${p.page ? ` (trang ${p.page})` : ''}`);
   if (row.type === 'EXAM') lines.push(row.answerKey === 'OFFICIAL' ? '• Có đáp án chính thức đi kèm (tài liệu riêng).' : '• Chưa có đáp án chính thức.');
   return lines.join('\n').slice(0, 5000);
 }
 
 function toDto(row: Row): LibraryCandidateDto {
+  const pending = row.status === 'PENDING';
+  const size = row.file?.size ?? row.libraryItem?.file?.size;
   return {
     id: row.id.toString(),
     status: row.status,
@@ -341,22 +351,22 @@ function toDto(row: Row): LibraryCandidateDto {
     type: row.type,
     subjectId: row.subjectId?.toString() ?? null,
     subjectName: row.subject?.name ?? null,
-    gradeLevel: row.gradeLevel,
+    gradeLevel: levelOf(row),
     audience: row.audience,
-    gradeLevels: row.gradeLevels,
+    gradeLevels: gradeLevelsOf(row),
     license: row.license,
-    points: (row.points as unknown as CandidatePointDto[]) ?? [],
+    points: row.points.map((p) => ({ text: p.text, page: p.page, quote: p.quote ?? '' })),
     ageScore: row.ageScore,
     ageReason: row.ageReason,
     examName: row.examName,
     examYear: row.examYear,
-    answerKey: row.answerKey,
-    hasFile: !!row.fileKey,
-    fileSize: row.fileSize,
+    answerKey: row.answerUrl ? 'OFFICIAL' : row.answerKey,
+    hasFile: pending && !!row.file,
+    fileSize: size === undefined ? null : Number(size),
     pages: row.pages,
     scanned: row.scanned,
-    hasCover: !!row.coverKey,
-    hasAnswerFile: !!row.answerFileKey,
+    hasCover: pending && !!row.coverFile,
+    hasAnswerFile: pending && !!row.answerFile,
     rejectReason: row.rejectReason,
     reviewedByName: row.reviewer?.fullName ?? null,
     reviewedAt: row.reviewedAt?.toISOString() ?? null,

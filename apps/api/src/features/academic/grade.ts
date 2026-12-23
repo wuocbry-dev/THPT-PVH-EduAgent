@@ -14,3 +14,9 @@ export async function gradeIdOf(db: GradeDb, level: number | null | undefined): 
   if (level === null || level === undefined) return null;
   return (await db.grade.findUniqueOrThrow({ where: { level }, select: { id: true } })).id;
 }
+
+// Mã của nhiều khối (bỏ trùng); khối không có trong danh mục thì bị bỏ qua.
+export async function gradeIdsOf(db: GradeDb, levels: readonly number[]): Promise<bigint[]> {
+  if (levels.length === 0) return [];
+  return (await db.grade.findMany({ where: { level: { in: [...levels] } }, select: { id: true }, orderBy: { level: 'asc' } })).map((g) => g.id);
+}

@@ -12,6 +12,11 @@ import type { SourceTally } from './scout-fetch.service.js';
 import { hostMatches, normalizeDomain } from './source-rules.js';
 
 // Bước 44 – danh sách nguồn được phép của trợ lý tìm tài liệu. Xem/sửa: library:manage (thủ thư, BGH). Audit chỉ tên miền.
+// Nguồn kèm danh sách địa chỉ trang danh mục (bảng con library_source_catalog_urls).
+export type SourceRow = LibraryAllowedSource & { catalogUrls: string[] };
+const CATALOG = { catalogUrls: { select: { url: true }, orderBy: { url: 'asc' } } } as const;
+const withCatalog = <T extends { catalogUrls: { url: string }[] }>(row: T) => ({ ...row, catalogUrls: row.catalogUrls.map((c) => c.url) });
+
 @Injectable()
 export class LibrarySourcesService {
   constructor(
@@ -23,10 +28,10 @@ export class LibrarySourcesService {
     assertPermission(user, 'library:manage');
     const rows = await this.prisma.libraryAllowedSource.findMany({
       orderBy: [{ enabled: 'desc' }, { name: 'asc' }],
-      include: { _count: { select: { candidates: true } } },
+      include: { ...CATALOG, _count: { select: { candidates: true } } },
     });
     const stats = await this.stats30d();
-    return rows.map((r) => toDto(r, r._count.candidates, stats.get(r.id.toString())));
+    return rows.map((r) => toDto(withCatalog(r), r._count.candidates, stats.get(r.id.toString())));
   }
 
   // Bước 45 – số đề xuất 30 ngày (không tính bị bỏ) và số đã duyệt/bị từ chối, theo nguồn.
@@ -89,8 +94,8 @@ export class LibrarySourcesService {
   }
 
   // Nguồn đang bật (cho scout và hàm tải).
-  enabled(): Promise<LibraryAllowedSource[]> {
-    return this.prisma.libraryAllowedSource.findMany({ where: { enabled: true }, orderBy: { id: 'asc' } });
+  async enabled(): Promise<SourceRow[]> {
+    return (await this.prisma.libraryAllowedSource.findMany({ where: { enabled: true }, include: CATALOG, orderBy: { id: 'asc' } })).map(withCatalog);
   }
 
   // Mọi nguồn (kể cả đang tắt): sourceFor báo đúng "nguồn đang tắt" thay vì "không có trong danh sách".
@@ -115,13 +120,14 @@ export class LibrarySourcesService {
       url.hash = '';
       return url.toString();
     });
-    const data = { ...input, domain, catalogUrls };
+    const data = { ...input, domain };
+    const urls = catalogUrls.map((url) => ({ url }));
     try {
       const row = id
-        ? await this.prisma.libraryAllowedSource.update({ where: { id: parseId(id) }, data })
-        : await this.prisma.libraryAllowedSource.create({ data });
+        ? await this.prisma.libraryAllowedSource.update({ where: { id: parseId(id) }, data: { ...data, catalogUrls: { deleteMany: {}, create: urls } }, include: CATALOG })
+        : await this.prisma.libraryAllowedSource.create({ data: { ...data, catalogUrls: { create: urls } }, include: CATALOG });
       await this.record(user, id ? 'library.source_update' : 'library.source_create', row, ip, { enabled: row.enabled, maxLevel: row.maxLevel });
-      return toDto(row, 0, (await this.stats30d()).get(row.id.toString()));
+      return toDto(withCatalog(row), 0, (await this.stats30d()).get(row.id.toString()));
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('Tên miền này đã có trong danh sách nguồn');
       if ((err as { code?: string }).code === 'P2025') throw new NotFoundException('Không tìm thấy nguồn');
@@ -182,7 +188,7 @@ export function sourceHealth(
   };
 }
 
-function toDto(row: LibraryAllowedSource, candidates: number, stats: SourceStats | undefined): LibrarySourceDto {
+function toDto(row: SourceRow, candidates: number, stats: SourceStats | undefined): LibrarySourceDto {
   return {
     id: row.id.toString(),
     domain: row.domain,

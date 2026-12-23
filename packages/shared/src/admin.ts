@@ -676,7 +676,7 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
   },
   'retention.library_views_days': {
     label: 'Lượt đọc thư viện theo ngày (ngày)',
-    description: 'Xoá số lượt đọc chi tiết theo ngày cũ hơn số ngày này; tổng lượt đọc của từng tài liệu vẫn giữ. Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
+    description: 'Gộp số lượt đọc chi tiết theo ngày cũ hơn số ngày này thành một dòng cho mỗi tài liệu; tổng lượt đọc của từng tài liệu vẫn giữ. Đối chiếu quy định lưu trữ hồ sơ của trường trước khi đổi.',
     defaultValue: '365',
     optional: false,
     input: 'number',

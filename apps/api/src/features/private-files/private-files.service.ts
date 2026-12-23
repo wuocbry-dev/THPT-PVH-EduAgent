@@ -261,6 +261,12 @@ export class PrivateFilesService {
             purpose: { not: 'AGENT_SOURCE' },
             submissionFiles: { none: {} },
             announcementFiles: { none: {} },
+            // Tệp thư viện: của tài liệu, hoặc của đề xuất (đề xuất bị từ chối/hết hạn chỉ còn dòng ghi băm, tệp thật đã xoá).
+            libraryItem: { is: null },
+            pendingLibraryItem: { is: null },
+            candidate: { is: null },
+            candidateCover: { is: null },
+            candidateAnswer: { is: null },
           },
           { createdAt: { lt: new Date(now.getTime() - SOURCE_RETENTION_MS) }, purpose: 'AGENT_SOURCE' },
         ],

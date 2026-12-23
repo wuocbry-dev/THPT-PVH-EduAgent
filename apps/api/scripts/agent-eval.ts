@@ -200,16 +200,14 @@ async function makeLibraryDoc(app: INestApplicationContext, d: NonNullable<EvalC
       title: d.title,
       slug: `agent-eval-${randomUUID()}`,
       kind: 'PDF',
-      categoryId: category.id,
+      category: { connect: { id: category.id } },
       source: 'SELF_AUTHORED',
       license: 'Tài liệu tạm của bộ đánh giá Trợ lý AI',
       audience: d.audience,
       status: 'PUBLISHED',
       publishedAt: new Date(),
-      submittedBy: librarian.id,
-      fileKey: key,
-      fileMime: 'application/pdf',
-      fileSize: pdf.length,
+      submitter: { connect: { id: librarian.id } },
+      file: { create: { key, purpose: 'LIBRARY', filename: 'tai-lieu.pdf', mimeType: 'application/pdf', size: BigInt(pdf.length), status: 'READY' } },
     },
   });
   await app.get(LibraryIndexService).run(row.id.toString());
@@ -219,9 +217,9 @@ async function makeLibraryDoc(app: INestApplicationContext, d: NonNullable<EvalC
 async function removeLibraryDocs(app: INestApplicationContext, ids: bigint[]): Promise<void> {
   if (ids.length === 0) return;
   const prisma = app.get(PrismaService);
-  const rows = await prisma.libraryItem.findMany({ where: { id: { in: ids } }, select: { fileKey: true } });
-  for (const r of rows) if (r.fileKey) await app.get(PrivateStorageService).delete(r.fileKey).catch(() => undefined);
+  const rows = await prisma.libraryItem.findMany({ where: { id: { in: ids } }, select: { fileId: true } });
   await prisma.libraryItem.deleteMany({ where: { id: { in: ids } } });
+  await app.get(PrivateFilesService).purge(rows.flatMap((r) => r.fileId ?? []));
 }
 
 // Bài trắc nghiệm tạm và một lượt em đang làm dở (còn 10 phút): Trợ lý học tập phải tạm khoá.

@@ -8,7 +8,7 @@ describe('chunkPages', () => {
   it('trang ngắn thành một đoạn, giữ số trang, bỏ trang trống, search_text không dấu', () => {
     const chunks = chunkPages(['Định luật I Niu-tơn', '   ', 'Trang ba']);
     expect(chunks).toHaveLength(2);
-    expect(chunks[0]).toMatchObject({ page: 1, seq: 0, overlapChars: 0, text: 'Định luật I Niu-tơn', searchText: 'dinh luat i niu ton' });
+    expect(chunks[0]).toMatchObject({ page: 1, seq: 0, overlapChars: 0, text: 'Định luật I Niu-tơn' });
     expect(chunks[1]).toMatchObject({ page: 3, seq: 1 });
   });
 

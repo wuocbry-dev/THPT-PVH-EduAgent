@@ -383,6 +383,7 @@ model Media {
   thumbnailOf          Post[]                   @relation("PostThumbnail")
   thumbnailOfRevisions PostRevision[]
   revisionAttachments  PostRevisionAttachment[]
+  libraryCovers        LibraryItem[]            @relation("LibraryItemCover")
 
   @@index([uploadedBy])
   @@index([postId])
@@ -594,10 +595,15 @@ model PrivateFile {
   status    MediaStatus @default(PENDING)
   createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
-  owner             User?                    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  fileType          FileType                 @relation(fields: [mimeType], references: [mime], onDelete: Restrict)
-  submissionFiles   TaskSubmissionFile[]
-  announcementFiles AnnouncementAttachment[]
+  owner              User?                    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  fileType           FileType                 @relation(fields: [mimeType], references: [mime], onDelete: Restrict)
+  submissionFiles    TaskSubmissionFile[]
+  announcementFiles  AnnouncementAttachment[]
+  libraryItem        LibraryItem?             @relation("LibraryItemFile")
+  pendingLibraryItem LibraryItem?             @relation("LibraryItemPendingFile")
+  candidate          LibraryCandidate?        @relation("LibraryCandidateFile")
+  candidateCover     LibraryCandidate?        @relation("LibraryCandidateCover")
+  candidateAnswer    LibraryCandidate?        @relation("LibraryCandidateAnswer")
 
   @@index([ownerId])
   @@index([mimeType])
@@ -948,15 +954,20 @@ model Semester {
 }
 
 model Grade {
-  id            BigInt               @id @default(autoincrement())
-  level         Int                  @unique @db.SmallInt
-  name          String               @db.VarChar(20)
-  classes       SchoolClass[]
-  periodQuotas  SubjectPeriodQuota[]
-  assessments   Assessment[]
-  fixedPeriods  FixedPeriod[]
-  announcements Announcement[]
-  events        Event[]
+  id                     BigInt                  @id @default(autoincrement())
+  level                  Int                     @unique @db.SmallInt
+  name                   String                  @db.VarChar(20)
+  classes                SchoolClass[]
+  periodQuotas           SubjectPeriodQuota[]
+  assessments            Assessment[]
+  fixedPeriods           FixedPeriod[]
+  announcements          Announcement[]
+  events                 Event[]
+  libraryItems           LibraryItem[]
+  libraryItemGrades      LibraryItemGrade[]
+  libraryCandidates      LibraryCandidate[]
+  libraryCandidateGrades LibraryCandidateGrade[]
+  libraryScoutRuns       LibraryScoutRun[]
 
   @@map("grades")
 }
@@ -1880,27 +1891,27 @@ enum LibraryReportReason {
 // Nguồn được phép của trợ lý tìm tài liệu: khớp đúng tên miền hoặc tên miền con (không khớp chuỗi con). Mức lưu tối đa:
 // FILE (được lưu tệp vào kho riêng tư) hoặc LINK (chỉ liên kết). Sửa: library:manage. Danh sách seed là MẪU cần đối chiếu.
 model LibraryAllowedSource {
-  id          BigInt            @id @default(autoincrement())
-  domain      String            @unique @db.VarChar(253)
-  name        String            @db.VarChar(120)
-  kind        LibrarySourceKind
-  maxLevel    LibraryStoreLevel @map("max_level")
-  license     String            @db.VarChar(500)
-  // Trang danh mục cho scout đọc khi không có tìm kiếm web (https, thuộc đúng tên miền).
-  catalogUrls String[]          @default([]) @map("catalog_urls")
-  enabled     Boolean           @default(true)
-  note        String?           @db.VarChar(500)
+  id         BigInt            @id @default(autoincrement())
+  domain     String            @unique @db.VarChar(253)
+  name       String            @db.VarChar(120)
+  kind       LibrarySourceKind
+  maxLevel   LibraryStoreLevel @map("max_level")
+  license    String            @db.VarChar(500)
+  enabled    Boolean           @default(true)
+  note       String?           @db.VarChar(500)
   // Bước 45 – sức khoẻ nguồn, ghi gộp một lần cuối mỗi lượt tìm (không ghi mỗi request). Lượt có lần đọc được → fail_streak
   // về 0; lượt chỉ toàn lỗi → cộng số lần lỗi. last_error đã làm sạch (không URL đầy đủ), ≤ 200 ký tự. Không tự tắt nguồn.
-  lastOkAt    DateTime?         @map("last_ok_at") @db.Timestamptz
-  lastFailAt  DateTime?         @map("last_fail_at") @db.Timestamptz
-  failStreak  Int               @default(0) @map("fail_streak") @db.SmallInt
-  lastError   String?           @map("last_error") @db.VarChar(200)
-  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  lastOkAt   DateTime?         @map("last_ok_at") @db.Timestamptz
+  lastFailAt DateTime?         @map("last_fail_at") @db.Timestamptz
+  failStreak Int               @default(0) @map("fail_streak") @db.SmallInt
+  lastError  String?           @map("last_error") @db.VarChar(200)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime          @updatedAt @map("updated_at") @db.Timestamptz
 
-  candidates LibraryCandidate[]
-  items      LibraryItem[]
+  // Trang danh mục cho scout đọc khi không có tìm kiếm web (https, thuộc đúng tên miền).
+  catalogUrls LibrarySourceCatalogUrl[]
+  candidates  LibraryCandidate[]
+  items       LibraryItem[]
 
   @@map("library_sources")
 }
@@ -1943,12 +1954,10 @@ model LibraryScoutRun {
   requested       Int                   @db.SmallInt
   count           Int                   @map("run_count") @db.SmallInt
   subjectId       BigInt?               @map("subject_id")
-  gradeLevel      Int?                  @map("grade_level")
+  gradeId         BigInt?               @map("grade_id")
   type            LibraryCandidateType? @map("candidate_type")
   note            String?               @db.VarChar(150)
   status          LibraryScoutRunStatus @default(QUEUED)
-  proposed        Int                   @default(0)
-  discarded       Int                   @default(0)
   // Bị luật định hướng/đa dạng nguồn từ chối (trước khi tải).
   rejectedByRules Int                   @default(0) @map("rejected_by_rules") @db.SmallInt
   sourcesUsed     Int                   @default(0) @map("sources_used") @db.SmallInt
@@ -1965,9 +1974,13 @@ model LibraryScoutRun {
 
   requester  User?              @relation("LibraryScoutRunRequester", fields: [requestedBy], references: [id], onDelete: SetNull)
   subject    Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  grade      Grade?             @relation(fields: [gradeId], references: [id], onDelete: SetNull)
   candidates LibraryCandidate[]
 
   @@index([createdAt])
+  @@index([requestedBy])
+  @@index([subjectId])
+  @@index([gradeId])
   @@map("library_scout_runs")
 }
 
@@ -1983,32 +1996,27 @@ model LibraryCandidate {
   // Trang nguồn mô tả tài liệu (người duyệt mở để đối chiếu; mức LINK thì trùng source_url).
   pageUrl       String                 @map("page_url") @db.VarChar(1000)
   fetchedAt     DateTime               @default(now()) @map("fetched_at") @db.Timestamptz
-  sha256        String?                @db.Char(64)
-  fileKey       String?                @unique @map("file_key") @db.VarChar(120)
-  fileMime      String?                @map("file_mime") @db.VarChar(80)
-  fileSize      Int?                   @map("file_size")
+  // Tệp, ảnh bìa dự kiến, đáp án ở kho riêng tư (băm SHA-256 nằm ở private_files).
+  fileId        BigInt?                @unique @map("file_id")
+  coverFileId   BigInt?                @unique @map("cover_file_id")
   pages         Int?
   scanned       Boolean                @default(false)
-  coverKey      String?                @unique @map("cover_key") @db.VarChar(120)
   title         String                 @db.VarChar(200)
   author        String?                @db.VarChar(200)
   publisher     String?                @db.VarChar(200)
   publishYear   Int?                   @map("publish_year") @db.SmallInt
   type          LibraryCandidateType
   subjectId     BigInt?                @map("subject_id")
-  gradeLevel    Int?                   @map("grade_level")
+  gradeId       BigInt?                @map("grade_id")
   audience      LibraryAudience        @default(ALL)
-  gradeLevels   Int[]                  @default([]) @map("grade_levels")
   license       String                 @db.VarChar(500)
-  points        Json                   @default("[]")
   ageScore      Int                    @map("age_score") @db.SmallInt
   ageReason     String                 @map("age_reason") @db.VarChar(300)
   examName      String?                @map("exam_name") @db.VarChar(200)
   examYear      Int?                   @map("exam_year") @db.SmallInt
   answerKey     LibraryAnswerKey       @default(NONE) @map("answer_key")
   answerUrl     String?                @map("answer_url") @db.VarChar(1000)
-  answerFileKey String?                @unique @map("answer_file_key") @db.VarChar(120)
-  answerSha256  String?                @map("answer_sha256") @db.Char(64)
+  answerFileId  BigInt?                @unique @map("answer_file_id")
   // Số ý mô tả bị bỏ vì sai trích dẫn (thống kê trang Giám sát AI).
   droppedPoints Int                    @default(0) @map("dropped_points") @db.SmallInt
   rejectReason  String?                @map("reject_reason") @db.VarChar(500)
@@ -2020,15 +2028,24 @@ model LibraryCandidate {
   createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime               @updatedAt @map("updated_at") @db.Timestamptz
 
-  run         LibraryScoutRun?     @relation(fields: [runId], references: [id], onDelete: SetNull)
-  source      LibraryAllowedSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
-  subject     Subject?             @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  reviewer    User?                @relation("LibraryCandidateReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
-  libraryItem LibraryItem?         @relation(fields: [libraryItemId], references: [id], onDelete: SetNull)
+  run         LibraryScoutRun?        @relation(fields: [runId], references: [id], onDelete: SetNull)
+  source      LibraryAllowedSource    @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  subject     Subject?                @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  grade       Grade?                  @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  file        PrivateFile?            @relation("LibraryCandidateFile", fields: [fileId], references: [id], onDelete: SetNull)
+  coverFile   PrivateFile?            @relation("LibraryCandidateCover", fields: [coverFileId], references: [id], onDelete: SetNull)
+  answerFile  PrivateFile?            @relation("LibraryCandidateAnswer", fields: [answerFileId], references: [id], onDelete: SetNull)
+  reviewer    User?                   @relation("LibraryCandidateReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  libraryItem LibraryItem?            @relation(fields: [libraryItemId], references: [id], onDelete: SetNull)
+  grades      LibraryCandidateGrade[]
+  points      LibraryCandidatePoint[]
 
   @@index([status, createdAt])
   @@index([sourceId])
   @@index([runId])
+  @@index([subjectId])
+  @@index([gradeId])
+  @@index([reviewedBy])
   @@map("library_candidates")
 }
 
@@ -2040,7 +2057,6 @@ model LibraryReport {
   reporterId BigInt              @map("reporter_id")
   reason     LibraryReportReason
   note       String?             @db.VarChar(300)
-  staff      Boolean             @default(false)
   createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz
 
   item     LibraryItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
@@ -2048,6 +2064,7 @@ model LibraryReport {
 
   @@unique([itemId, reporterId])
   @@index([createdAt])
+  @@index([reporterId])
   @@map("library_reports")
 }
 
@@ -2089,13 +2106,11 @@ model LibraryItemChunk {
   page          Int?
   overlapChars  Int    @default(0) @map("overlap_chars")
   text          String @map("content")
-  searchText    String @map("search_text")
 
   item LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
 
   @@unique([libraryItemId, seq])
   @@index([libraryItemId, page])
-  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "library_item_chunks_search_text_trgm_idx")
   @@map("library_item_chunks")
 }
 
@@ -2119,69 +2134,64 @@ model LibraryCategory {
   children LibraryCategory[] @relation("LibraryCategoryTree")
   items    LibraryItem[]
 
+  @@index([parentId])
   @@map("library_categories")
 }
 
 // File tài liệu nằm trong KHO RIÊNG TƯ (file_key), không có URL công khai: chỉ cấp URL đọc hết hạn ngắn sau khi kiểm tra
 // quyền. Ảnh bìa ở kho công khai (cover_url, qua bảng media). Nguồn và giấy phép bắt buộc (CHECK trong migration).
 model LibraryItem {
-  id                BigInt                @id @default(autoincrement())
-  title             String                @db.VarChar(200)
-  slug              String                @unique @db.VarChar(220)
-  author            String?               @db.VarChar(200)
-  publisher         String?               @db.VarChar(200)
-  publishYear       Int?                  @map("publish_year") @db.SmallInt
-  description       String?
-  coverUrl          String?               @map("cover_url") @db.VarChar(500)
-  kind              LibraryKind
-  categoryId        BigInt                @map("category_id")
-  subjectId         BigInt?               @map("subject_id")
-  gradeLevel        Int?                  @map("grade_level") // khối liên quan (để lọc), khác đối tượng xem
-  source            LibrarySource         @map("provenance")
-  license           String                @db.VarChar(500) // ghi chú giấy phép / xuất xứ
-  allowDownload     Boolean               @default(false) @map("allow_download")
-  audience          LibraryAudience       @default(ALL)
-  gradeLevels       Int[]                 @default([]) @map("grade_levels") // đối tượng GRADE
-  status            LibraryStatus         @default(DRAFT)
-  rejectReason      String?               @map("reject_reason") @db.VarChar(500)
-  submittedBy       BigInt                @map("submitted_by")
-  reviewedBy        BigInt?               @map("reviewed_by")
-  reviewedAt        DateTime?             @map("reviewed_at") @db.Timestamptz
-  publishedAt       DateTime?             @map("published_at") @db.Timestamptz
+  id              BigInt               @id @default(autoincrement())
+  title           String               @db.VarChar(200)
+  slug            String               @unique @db.VarChar(220)
+  author          String?              @db.VarChar(200)
+  publisher       String?              @db.VarChar(200)
+  publishYear     Int?                 @map("publish_year") @db.SmallInt
+  description     String?
+  coverMediaId    BigInt?              @map("cover_media_id")
+  kind            LibraryKind
+  categoryId      BigInt               @map("category_id")
+  subjectId       BigInt?              @map("subject_id")
+  gradeId         BigInt?              @map("grade_id") // khối liên quan (để lọc), khác đối tượng xem
+  source          LibrarySource        @map("provenance")
+  license         String               @db.VarChar(500) // ghi chú giấy phép / xuất xứ
+  allowDownload   Boolean              @default(false) @map("allow_download")
+  audience        LibraryAudience      @default(ALL)
+  status          LibraryStatus        @default(DRAFT)
+  rejectReason    String?              @map("reject_reason") @db.VarChar(500)
+  submittedBy     BigInt               @map("submitted_by")
+  reviewedBy      BigInt?              @map("reviewed_by")
+  reviewedAt      DateTime?            @map("reviewed_at") @db.Timestamptz
+  publishedAt     DateTime?            @map("published_at") @db.Timestamptz
   // File đã kiểm tra (magic bytes) trong kho riêng tư.
-  fileKey           String?               @unique @map("file_key") @db.VarChar(120)
-  fileMime          String?               @map("file_mime") @db.VarChar(80)
-  fileSize          Int?                  @map("file_size")
+  fileId          BigInt?              @unique @map("file_id")
   // File đang tải lên (presign → PUT → complete); thay file cũ khi hoàn tất.
-  pendingKey        String?               @unique @map("pending_key") @db.VarChar(120)
-  pendingMime       String?               @map("pending_mime") @db.VarChar(80)
-  pendingSize       Int?                  @map("pending_size")
-  // Chuỗi bỏ dấu (tiêu đề, tác giả, NXB, mô tả) để tìm không dấu; index pg_trgm trong migration.
-  searchText        String                @default("") @map("search_text")
-  viewCount         Int                   @default(0) @map("view_count")
+  pendingFileId   BigInt?              @unique @map("pending_file_id")
   // Bước 41: chỉ mục chữ cho Trợ lý học tập (chỉ PDF). Tìm kiếm luôn lọc đối tượng/trạng thái bằng publishedWhere trước,
   // nên ngừng đăng hay đổi đối tượng không cần lập chỉ mục lại.
-  indexStatus       LibraryIndexStatus    @default(NONE) @map("index_status")
-  indexedAt         DateTime?             @map("indexed_at") @db.Timestamptz
-  indexPages        Int?                  @map("index_pages")
-  // Bước 44: liên kết ngoài (LINK ⇔ có external_url, không có file_key – CHECK trong migration); tài liệu do trợ lý tìm
+  indexStatus     LibraryIndexStatus   @default(NONE) @map("index_status")
+  indexedAt       DateTime?            @map("indexed_at") @db.Timestamptz
+  indexPages      Int?                 @map("index_pages")
+  // Bước 44: liên kết ngoài (LINK ⇔ có external_url, không có tệp – CHECK trong migration); tài liệu do trợ lý tìm
   // (origin, nguồn, URL + băm tệp ở nguồn để theo dõi); tự ẩn = ARCHIVED + lý do, không xoá tệp hay bản ghi.
-  externalUrl       String?               @map("external_url") @db.VarChar(1000)
-  origin            LibraryOrigin         @default(MANUAL)
-  scoutSourceId     BigInt?               @map("scout_source_id")
-  scoutType         LibraryCandidateType? @map("scout_type")
-  sourceUrl         String?               @map("source_url") @db.VarChar(1000)
-  sourcePageUrl     String?               @map("source_page_url") @db.VarChar(1000)
-  sourceSha256      String?               @map("source_sha256") @db.Char(64)
-  sourceCheckedAt   DateTime?             @map("source_checked_at") @db.Timestamptz
-  linkFailCount     Int                   @default(0) @map("link_fail_count") @db.SmallInt
-  linkFailedAt      DateTime?             @map("link_failed_at") @db.Timestamptz
-  guidanceCheckedAt DateTime?             @map("guidance_checked_at") @db.Timestamptz
-  hiddenReason      LibraryHiddenReason?  @map("hidden_reason")
-  hiddenAt          DateTime?             @map("hidden_at") @db.Timestamptz
-  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz
+  externalUrl     String?              @map("external_url") @db.VarChar(1000)
+  origin          LibraryOrigin        @default(MANUAL)
+  scoutSourceId   BigInt?              @map("scout_source_id")
+  sourceUrl       String?              @map("source_url") @db.VarChar(1000)
+  sourcePageUrl   String?              @map("source_page_url") @db.VarChar(1000)
+  sourceSha256    String?              @map("source_sha256") @db.Char(64)
+  sourceCheckedAt DateTime?            @map("source_checked_at") @db.Timestamptz
+  linkFailCount   Int                  @default(0) @map("link_fail_count") @db.SmallInt
+  linkFailedAt    DateTime?            @map("link_failed_at") @db.Timestamptz
+  hiddenReason    LibraryHiddenReason? @map("hidden_reason")
+  hiddenAt        DateTime?            @map("hidden_at") @db.Timestamptz
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz
 
+  coverMedia  Media?                   @relation("LibraryItemCover", fields: [coverMediaId], references: [id], onDelete: SetNull)
+  grade       Grade?                   @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  file        PrivateFile?             @relation("LibraryItemFile", fields: [fileId], references: [id], onDelete: SetNull)
+  pendingFile PrivateFile?             @relation("LibraryItemPendingFile", fields: [pendingFileId], references: [id], onDelete: SetNull)
   scoutSource LibraryAllowedSource?    @relation(fields: [scoutSourceId], references: [id], onDelete: SetNull)
   candidate   LibraryCandidate?
   reports     LibraryReport[]
@@ -2190,6 +2200,7 @@ model LibraryItem {
   subject     Subject?                 @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   submitter   User                     @relation("LibraryItemSubmitter", fields: [submittedBy], references: [id])
   reviewer    User?                    @relation("LibraryItemReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  grades      LibraryItemGrade[]
   classes     LibraryItemClass[]
   favorites   LibraryFavorite[]
   progress    LibraryReadingProgress[]
@@ -2199,7 +2210,11 @@ model LibraryItem {
   @@index([status, publishedAt])
   @@index([categoryId])
   @@index([submittedBy])
-  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "library_items_search_text_trgm_idx")
+  @@index([coverMediaId])
+  @@index([subjectId])
+  @@index([gradeId])
+  @@index([reviewedBy])
+  @@index([scoutSourceId])
   @@map("library_items")
 }
 
@@ -2225,6 +2240,7 @@ model LibraryFavorite {
   item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
   @@id([userId, itemId])
+  @@index([itemId])
   @@map("library_favorites")
 }
 
@@ -2240,6 +2256,7 @@ model LibraryReadingProgress {
 
   @@id([userId, itemId])
   @@index([userId, updatedAt])
+  @@index([itemId])
   @@map("library_reading_progress")
 }
 
@@ -2247,7 +2264,7 @@ model LibraryReadingProgress {
 model LibraryViewDaily {
   itemId BigInt   @map("item_id")
   day    DateTime @map("view_date") @db.Date
-  count  Int      @default(0) @map("view_count")
+  count  Int      @map("view_count")
 
   item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
@@ -3168,4 +3185,53 @@ enum FilePurpose {
   LIBRARY_CANDIDATE
 
   @@map("file_purpose")
+}
+
+model LibrarySourceCatalogUrl {
+  sourceId BigInt @map("source_id")
+  url      String @db.VarChar(1000)
+
+  source LibraryAllowedSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@id([sourceId, url])
+  @@map("library_source_catalog_urls")
+}
+
+// Khối được xem khi đối tượng là GRADE.
+model LibraryItemGrade {
+  itemId  BigInt @map("item_id")
+  gradeId BigInt @map("grade_id")
+
+  item  LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  grade Grade       @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+
+  @@id([itemId, gradeId])
+  @@index([gradeId])
+  @@map("library_item_grades")
+}
+
+model LibraryCandidateGrade {
+  candidateId BigInt @map("candidate_id")
+  gradeId     BigInt @map("grade_id")
+
+  candidate LibraryCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  grade     Grade            @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+
+  @@id([candidateId, gradeId])
+  @@index([gradeId])
+  @@map("library_candidate_grades")
+}
+
+// Các ý mô tả kèm trích dẫn đã kiểm.
+model LibraryCandidatePoint {
+  candidateId BigInt  @map("candidate_id")
+  seq         Int     @db.SmallInt
+  text        String  @map("content") @db.VarChar(500)
+  page        Int?
+  quote       String? @db.VarChar(200)
+
+  candidate LibraryCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@id([candidateId, seq])
+  @@map("library_candidate_points")
 }

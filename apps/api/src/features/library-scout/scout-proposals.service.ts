@@ -44,10 +44,14 @@ import {
   type ScoutFilters,
 } from './scout-rules.js';
 import { ScoutFetchService, SourceTally, type PageCache, type SourceFile } from './scout-fetch.service.js';
+import { gradeIdOf, gradeIdsOf } from '../academic/grade.js';
+import { itemIdsWithPhrase } from '../library/library-search.js';
 
 const DAY_SEC = 26 * 60 * 60;
 // Đọc chữ PDF của đề xuất: như chỉ mục thư viện nhưng ít trang hơn (đủ để kiểm trích dẫn).
 const PROPOSE_PDF_LIMITS = { ...INDEX_LIMITS, maxPages: 300, maxChars: 1_000_000 };
+// Mỗi văn bản chỉ đạo được đưa cho scout đọc lại một lần trong khoảng này (nhớ bằng bộ đếm Redis).
+const GUIDANCE_RECHECK_SEC = 30 * 24 * 60 * 60;
 // Điểm phù hợp lứa tuổi thấp hơn ngần này thì không nhận đề xuất.
 export const AGE_SCORE_MIN = 60;
 const COVER_KEY = () => `att-${randomUUID()}.jpg`;
@@ -155,9 +159,10 @@ export class ScoutProposalsService {
 
   // ── list_library_gaps ──
   async gaps() {
-    const [subjects, counts, pending, rejected, guidance, sourceStats] = await Promise.all([
+    const [subjects, grades, counts, pending, rejected, guidance, sourceStats] = await Promise.all([
       this.prisma.subject.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-      this.prisma.libraryItem.groupBy({ by: ['subjectId', 'gradeLevel', 'kind'], where: { status: 'PUBLISHED' }, _count: { _all: true } }),
+      this.prisma.grade.findMany({ select: { id: true, level: true } }),
+      this.prisma.libraryItem.groupBy({ by: ['subjectId', 'gradeId', 'kind'], where: { status: 'PUBLISHED' }, _count: { _all: true } }),
       this.prisma.libraryCandidate.groupBy({ by: ['subjectId'], where: { status: 'PENDING' }, _count: { _all: true } }),
       this.prisma.libraryCandidate.findMany({
         where: { status: 'REJECTED', reviewedAt: { gte: new Date(Date.now() - 90 * 24 * 3600 * 1000) } },
@@ -168,11 +173,12 @@ export class ScoutProposalsService {
       this.guidanceToRecheck(),
       this.sources.scoutStats(),
     ]);
+    const level = new Map<bigint | null, number>(grades.map((g) => [g.id, g.level]));
     const name = new Map(subjects.map((s) => [s.id.toString(), s.name]));
     return {
       published: counts.map((c) => ({
         subject: c.subjectId ? (name.get(c.subjectId.toString()) ?? null) : null,
-        gradeLevel: c.gradeLevel,
+        gradeLevel: level.get(c.gradeId) ?? null,
         kind: LIBRARY_KIND_NAMES[c.kind],
         count: c._count._all,
       })),
@@ -197,24 +203,26 @@ export class ScoutProposalsService {
       where: {
         status: 'PUBLISHED',
         origin: 'AI_SCOUT',
-        scoutType: 'GUIDANCE',
+        candidate: { type: 'GUIDANCE' },
         sourcePageUrl: { not: null },
-        OR: [{ guidanceCheckedAt: null }, { guidanceCheckedAt: { lt: new Date(Date.now() - 30 * 24 * 3600 * 1000) } }],
       },
       select: { id: true, title: true, sourcePageUrl: true },
-      orderBy: { guidanceCheckedAt: { sort: 'asc', nulls: 'first' } },
-      take: 3,
+      orderBy: { publishedAt: 'asc' },
     });
-    if (rows.length > 0) {
-      await this.prisma.libraryItem.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { guidanceCheckedAt: new Date() } });
+    const due: typeof rows = [];
+    for (const row of rows) {
+      if (due.length === 3) break;
+      const { count } = await this.limits.increment('library-guidance', row.id.toString(), GUIDANCE_RECHECK_SEC);
+      if (count === 1) due.push(row);
     }
-    return rows.map((r) => ({ itemId: r.id.toString(), title: r.title, pageUrl: r.sourcePageUrl }));
+    return due.map((r) => ({ itemId: r.id.toString(), title: r.title, pageUrl: r.sourcePageUrl }));
   }
 
   // ── check_duplicate ──
   async duplicate(query: { url?: string | null; title?: string | null }) {
     const url = query.url?.trim() || null;
     const title = query.title?.trim() || null;
+    const sameTitle = title ? await itemIdsWithPhrase(this.prisma, title) : [];
     const [candidates, items] = await Promise.all([
       this.prisma.libraryCandidate.findMany({
         where: {
@@ -230,7 +238,7 @@ export class ScoutProposalsService {
         where: {
           OR: [
             ...(url ? [{ sourceUrl: url }, { sourcePageUrl: url }, { externalUrl: url }] : []),
-            ...(title ? [{ searchText: { contains: normalizeSearch(title) } }] : []),
+            { id: { in: sameTitle } },
           ],
         },
         select: { title: true, status: true },
@@ -329,9 +337,10 @@ export class ScoutProposalsService {
       publishYear: input.publishYear ?? null,
       type: input.type,
       subjectId: subject?.id ?? null,
-      gradeLevel: input.gradeLevel ?? null,
+      gradeId: await gradeIdOf(this.prisma, input.gradeLevel),
       audience: input.audience,
-      gradeLevels,
+      grades: { create: (await gradeIdsOf(this.prisma, gradeLevels)).map((gradeId) => ({ gradeId })) },
+      points: { create: valid.map((p, i) => ({ seq: i + 1, text: p.text.slice(0, 500), page: p.page ?? null, quote: p.quote })) },
       runId: run.runId,
       license: input.license.slice(0, 500),
       ageScore: Math.round(input.ageScore),
@@ -342,7 +351,7 @@ export class ScoutProposalsService {
     };
     if (!enoughCitations(valid)) {
       // Bị bỏ: chỉ ghi số lượng, không lưu tệp, không báo ai, không tính vào 5 đề xuất/ngày.
-      await this.prisma.libraryCandidate.create({ data: { ...base, level, status: 'DISCARDED', points: valid as object[] } }).catch((err) => {
+      await this.prisma.libraryCandidate.create({ data: { ...base, level, status: 'DISCARDED' } }).catch((err) => {
         if (!isUniqueViolation(err)) throw err;
       });
       run.discarded++;
@@ -376,28 +385,35 @@ export class ScoutProposalsService {
       return key;
     };
     try {
+      const official = answer && answerKey === 'OFFICIAL' ? answer : null;
       const fileKey = file ? await put(newPrivateKey(file.type), file.body, file.type.mime) : null;
-      const answerFileKey = answer && answerKey === 'OFFICIAL' ? await put(newPrivateKey(answer.type), answer.body, answer.type.mime) : null;
+      const answerFileKey = official ? await put(newPrivateKey(official.type), official.body, official.type.mime) : null;
       const cover = file?.type.mime === 'application/pdf' && !scanned ? await renderPdfCover(file.body) : null;
       const coverKey = cover ? await put(COVER_KEY(), cover, 'image/jpeg') : null;
-      const row = await this.prisma.libraryCandidate.create({
-        data: {
-          ...base,
-          level,
-          status: 'PENDING',
-          points: valid as object[],
-          sha256: file?.sha256 ?? null,
-          fileKey,
-          fileMime: file?.type.mime ?? null,
-          fileSize: file?.body.length ?? null,
-          pages: pdfPages,
-          scanned,
-          coverKey,
-          answerKey,
-          answerUrl: answerKey === 'OFFICIAL' ? answer!.url : null,
-          answerFileKey,
-          answerSha256: answerKey === 'OFFICIAL' ? answer!.sha256 : null,
-        },
+      const row = await this.prisma.$transaction(async (tx) => {
+        const record = async (key: string | null, body: Buffer | undefined, mimeType: string, sha256: string | null) =>
+          key && body
+            ? (
+                await tx.privateFile.create({
+                  data: { key, purpose: 'LIBRARY_CANDIDATE', filename: `de-xuat.${key.split('.').pop()}`, mimeType, size: BigInt(body.length), sha256, status: 'READY' },
+                  select: { id: true },
+                })
+              ).id
+            : null;
+        return tx.libraryCandidate.create({
+          data: {
+            ...base,
+            level,
+            status: 'PENDING',
+            fileId: await record(fileKey, file?.body, file?.type.mime ?? '', file?.sha256 ?? null),
+            coverFileId: await record(coverKey, cover ?? undefined, 'image/jpeg', null),
+            answerFileId: await record(answerFileKey, official?.body, 'application/pdf', official?.sha256 ?? null),
+            pages: pdfPages,
+            scanned,
+            answerKey,
+            answerUrl: official?.url ?? null,
+          },
+        });
       });
       await this.limits.increment(SCOUT_DAY_COUNTER[run.trigger], vnDayMark(), DAY_SEC);
       run.proposed++;
@@ -424,7 +440,7 @@ export class ScoutProposalsService {
   async reportSuperseded(itemId: string, quote: string, tally?: SourceTally, cache?: PageCache): Promise<{ hidden: boolean; reason: string }> {
     if (!/^\d{1,18}$/.test(itemId)) return { hidden: false, reason: 'Mã tài liệu không hợp lệ' };
     const item = await this.prisma.libraryItem.findFirst({
-      where: { id: BigInt(itemId), status: 'PUBLISHED', origin: 'AI_SCOUT', scoutType: 'GUIDANCE', sourcePageUrl: { not: null } },
+      where: { id: BigInt(itemId), status: 'PUBLISHED', origin: 'AI_SCOUT', candidate: { type: 'GUIDANCE' }, sourcePageUrl: { not: null } },
       select: { id: true, sourcePageUrl: true },
     });
     if (!item?.sourcePageUrl) return { hidden: false, reason: 'Không có văn bản chỉ đạo này trong danh sách cần đọc lại' };
@@ -443,7 +459,7 @@ export class ScoutProposalsService {
 
   private async shaTaken(sha: string): Promise<boolean> {
     const [c, i] = await Promise.all([
-      this.prisma.libraryCandidate.count({ where: { sha256: sha, status: { not: 'DISCARDED' } } }),
+      this.prisma.libraryCandidate.count({ where: { file: { sha256: sha }, status: { not: 'DISCARDED' } } }),
       this.prisma.libraryItem.count({ where: { sourceSha256: sha } }),
     ]);
     return c + i > 0;

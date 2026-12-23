@@ -48,7 +48,7 @@ export function audienceWhere(viewer: LibraryViewer): Prisma.LibraryItemWhereInp
   const or: Prisma.LibraryItemWhereInput[] = [{ audience: 'ALL' }];
   if (viewer.student) {
     or.push(
-      { audience: 'GRADE', gradeLevels: { has: viewer.student.gradeLevel } },
+      { audience: 'GRADE', grades: { some: { grade: { level: viewer.student.gradeLevel } } } },
       { audience: 'CLASS', classes: { some: { classId: viewer.student.classId } } },
     );
   }

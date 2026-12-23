@@ -282,7 +282,7 @@ export class PublicSiteService {
   async grades(): Promise<PublicGradesDto> {
     const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true, name: true } });
     const libraryCounts = await Promise.all(
-      PUBLIC_GRADE_LEVELS.map((level) => this.prisma.libraryItem.count({ where: { AND: [publishedWhere(GUEST), { gradeLevel: level }] } })),
+      PUBLIC_GRADE_LEVELS.map((level) => this.prisma.libraryItem.count({ where: { AND: [publishedWhere(GUEST), { grade: { level } }] } })),
     );
     const empty = (level: PublicGradeLevel, i: number): PublicGradeDto => ({
       level,

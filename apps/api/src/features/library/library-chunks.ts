@@ -1,16 +1,10 @@
 import { normalizeSearch } from '@pvh/shared';
 
 // Bước 41 – hàm thuần cho chỉ mục chữ của Thư viện số (Trợ lý học tập, nháp câu hỏi trắc nghiệm). Không dùng embedding:
-// chia đoạn theo trang, tìm không dấu bằng LIKE trên `search_text` (index pg_trgm), xếp hạng theo số cụm từ khớp.
+// chia đoạn theo trang, tìm không dấu bằng LIKE trên f_unaccent(content) (index pg_trgm), xếp hạng theo số cụm từ khớp.
 
 export const CHUNK_SIZE = 1200;
 export const CHUNK_OVERLAP = 150;
-
-// Chuỗi tìm của một đoạn: bỏ dấu, chỉ giữ a–z/số, mọi ký tự khác thành một khoảng trắng (cùng cách tách với searchTerms).
-export const chunkSearchText = (text: string): string =>
-  normalizeSearch(text)
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
 
 export interface PageChunk {
   page: number;
@@ -18,7 +12,6 @@ export interface PageChunk {
   text: string;
   // Số ký tự đầu đoạn lặp lại từ đoạn trước (cùng trang): ghép lại trang = nối text.slice(overlapChars).
   overlapChars: number;
-  searchText: string;
 }
 
 // Vị trí cắt trong `text` (≤ size): ưu tiên hết đoạn văn, rồi hết câu, xuống dòng, khoảng trắng; không cắt quá sớm (< 60%).
@@ -56,7 +49,7 @@ export function chunkPages(pages: readonly string[], size = CHUNK_SIZE, overlap 
     while (pos < text.length) {
       const end = pos + cutAt(text.slice(pos), size - carried);
       const chunk = text.slice(pos - carried, end);
-      out.push({ page: i + 1, seq: out.length, text: chunk, overlapChars: carried, searchText: chunkSearchText(chunk) });
+      out.push({ page: i + 1, seq: out.length, text: chunk, overlapChars: carried });
       if (end >= text.length) break;
       carried = end - overlapStart(text, end, overlap);
       if (carried >= size) carried = 0;

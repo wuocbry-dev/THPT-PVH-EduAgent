@@ -465,7 +465,7 @@ async function seedLibrary() {
     await prisma.libraryAllowedSource.upsert({
       where: { domain: s.domain },
       update: {},
-      create: { ...s, catalogUrls: [`https://${s.domain}/`], note: SAMPLE_NOTE },
+      create: { ...s, catalogUrls: { create: { url: `https://${s.domain}/` } }, note: SAMPLE_NOTE },
     });
   }
 }

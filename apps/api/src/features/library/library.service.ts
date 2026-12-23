@@ -3,7 +3,6 @@ import {
   LIBRARY_ACCESS_PER_MINUTE,
   LIBRARY_REPORTS_PER_HOUR,
   type LibraryReportDto,
-  normalizeSearch,
   type LibraryAccessDto,
   type LibraryCardDto,
   type LibraryCategoryDto,
@@ -30,11 +29,16 @@ import { addDays, vnToday } from '../timetable/timetable-dates.js';
 import type { ListQuery, ReportInput } from './dto/library.dto.js';
 import { LibraryHideService } from './library-hide.service.js';
 import { canRead, libraryViewer, publishedWhere, type LibraryViewer } from './library-audience.js';
-import { ITEM_INCLUDE, toCard, toItem, type ItemRow } from './library-mappers.js';
+import { gradeLevelsOf, ITEM_INCLUDE, LibraryMapper, type ItemRow } from './library-mappers.js';
+import { matchingItemIds } from './library-search.js';
 
 const HOME_LIMIT = 8;
 // Mở lại cùng tài liệu trong khoảng này chỉ tính một lượt đọc.
 const VIEW_DEDUPE_SEC = 30 * 60;
+
+// Người báo là nhân sự (có vai trò khác Học sinh) hay học sinh: suy từ vai trò hiện tại của họ.
+const REPORTER_ROLES = { select: { roles: { select: { role: { select: { code: true } } } } } } as const;
+const byStaff = (r: { reporter: { roles: { role: { code: string } }[] } }) => r.reporter.roles.some((x) => x.role.code !== 'STUDENT');
 
 const dateOf = (day: string) => new Date(`${day}T00:00:00Z`);
 
@@ -49,6 +53,7 @@ export class LibraryService {
     private readonly files: PrivateStorageService,
     private readonly hide: LibraryHideService,
     private readonly settings: SettingsService,
+    private readonly mapper: LibraryMapper,
   ) {}
 
   viewer(user: AuthUser | null): Promise<LibraryViewer> {
@@ -62,12 +67,7 @@ export class LibraryService {
       this.prisma.libraryCategory.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       this.prisma.libraryItem.groupBy({ by: ['categoryId'], where, _count: { _all: true } }),
       this.prisma.libraryItem.findMany({ where, include: ITEM_INCLUDE, orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }], take: HOME_LIMIT }),
-      this.prisma.libraryItem.findMany({
-        where: { AND: [where, { viewCount: { gt: 0 } }] },
-        include: ITEM_INCLUDE,
-        orderBy: [{ viewCount: 'desc' }, { id: 'desc' }],
-        take: HOME_LIMIT,
-      }),
+      this.mostRead(where, HOME_LIMIT),
     ]);
     const countOf = new Map(counts.map((c) => [c.categoryId.toString(), c._count._all]));
     return {
@@ -81,17 +81,16 @@ export class LibraryService {
           itemCount: countOf.get(c.id.toString()) ?? 0,
         }),
       ),
-      newest: newest.map(toCard),
-      mostRead: mostRead.map(toCard),
+      newest: await this.mapper.cards(newest),
+      mostRead: await this.mapper.cards(mostRead),
     };
   }
 
   async list(user: AuthUser | null, query: ListQuery): Promise<LibraryListDto> {
     const viewer = await this.viewer(user);
     const and: Prisma.LibraryItemWhereInput[] = [publishedWhere(viewer)];
-    const q = query.q ? normalizeSearch(query.q) : '';
-    // Tìm không dấu: so với cột search_text đã bỏ dấu (index pg_trgm); mỗi từ phải có mặt.
-    for (const word of q.split(' ').filter(Boolean).slice(0, 8)) and.push({ searchText: { contains: word } });
+    const ids = await matchingItemIds(this.prisma, query.q);
+    if (ids) and.push({ id: { in: ids } });
     if (query.category) {
       const category = await this.prisma.libraryCategory.findUnique({ where: { slug: query.category }, include: { children: true } });
       if (!category) return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
@@ -99,19 +98,16 @@ export class LibraryService {
     }
     if (query.kind) and.push({ kind: query.kind });
     if (query.subjectId) and.push({ subjectId: BigInt(query.subjectId) });
-    if (query.gradeLevel) and.push({ gradeLevel: query.gradeLevel });
+    if (query.gradeLevel) and.push({ grade: { level: query.gradeLevel } });
     const where = { AND: and };
+    const page = { skip: (query.page - 1) * query.pageSize, take: query.pageSize };
     const [total, rows] = await Promise.all([
       this.prisma.libraryItem.count({ where }),
-      this.prisma.libraryItem.findMany({
-        where,
-        include: ITEM_INCLUDE,
-        orderBy: query.sort === 'popular' ? [{ viewCount: 'desc' }, { id: 'desc' }] : [{ publishedAt: 'desc' }, { id: 'desc' }],
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
-      }),
+      query.sort === 'popular'
+        ? this.byViews(where, page)
+        : this.prisma.libraryItem.findMany({ where, include: ITEM_INCLUDE, orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }], ...page }),
     ]);
-    return { items: rows.map(toCard), total, page: query.page, pageSize: query.pageSize };
+    return { items: await this.mapper.cards(rows), total, page: query.page, pageSize: query.pageSize };
   }
 
   // Trang tài liệu: chỉ tài liệu đã đăng và đúng đối tượng (không đúng thì 404, không lộ là có tồn tại).
@@ -120,7 +116,7 @@ export class LibraryService {
     const row = await this.prisma.libraryItem.findFirst({ where: { AND: [{ slug }, publishedWhere(viewer)] }, include: ITEM_INCLUDE });
     if (!row) throw new NotFoundException('Không tìm thấy tài liệu');
     // Bước 44: số báo cáo có vấn đề chỉ người quản lý thấy.
-    const dto = { ...toItem(row), reportCount: viewer.manage ? row._count.reports : 0 };
+    const dto = { ...(await this.mapper.item(row)), reportCount: viewer.manage ? row._count.reports : 0 };
     // Khách không cần biết ai gửi/duyệt; dữ liệu này cũng nằm trong cache công khai của web.
     if (!user) return { ...dto, submittedById: '', submittedByName: '', reviewedByName: null, rejectReason: null };
     const uid = BigInt(user.id);
@@ -134,18 +130,19 @@ export class LibraryService {
   // Cấp URL đọc/tải hết hạn ngắn, sau khi kiểm tra lại quyền xem. URL không được ghi vào log hay audit.
   async access(user: AuthUser, id: string, download: boolean, ip?: string): Promise<LibraryAccessDto> {
     const row = await this.readable(user, id);
-    if (!row.fileKey || !row.fileMime) throw new NotFoundException('Tài liệu chưa có file');
+    const file = row.file;
+    if (!file) throw new NotFoundException('Tài liệu chưa có file');
     if (download && !row.allowDownload) throw new ForbiddenException('Tài liệu này không cho phép tải về');
 
     const { count, retryAfterSec } = await this.limits.increment('library-access', user.id, 60);
     if (count > LIBRARY_ACCESS_PER_MINUTE) {
       throw new HttpException(`Bạn mở tài liệu quá nhanh, vui lòng thử lại sau ${retryAfterSec} giây`, HttpStatus.TOO_MANY_REQUESTS);
     }
-    const ext = row.fileMime === 'application/pdf' ? 'pdf' : row.fileMime === 'audio/mpeg' ? 'mp3' : row.fileMime.split('/')[1];
+    const ext = file.mimeType === 'application/pdf' ? 'pdf' : file.mimeType === 'audio/mpeg' ? 'mp3' : file.mimeType.split('/')[1];
     const signed = await this.files.presignGet({
       id: row.id.toString(),
-      key: row.fileKey,
-      mimeType: row.fileMime,
+      key: file.key,
+      mimeType: file.mimeType,
       download,
       filename: `${row.title.slice(0, 80)}.${ext}`,
     });
@@ -165,7 +162,7 @@ export class LibraryService {
         ip,
       });
     }
-    return { url: signed.url, expiresAt: signed.expiresAt.toISOString(), mimeType: row.fileMime, kind: row.kind, position: progress?.position ?? null };
+    return { url: signed.url, expiresAt: signed.expiresAt.toISOString(), mimeType: file.mimeType, kind: row.kind, position: progress?.position ?? null };
   }
 
   // Bước 44: báo tài liệu có vấn đề – ai đọc được tài liệu (canRead) thì báo được, mỗi người một lần mỗi tài liệu, giới hạn
@@ -177,10 +174,9 @@ export class LibraryService {
     if (count > LIBRARY_REPORTS_PER_HOUR) {
       throw new HttpException(`Bạn đã báo nhiều tài liệu, vui lòng thử lại sau ${Math.ceil(retryAfterSec / 60)} phút`, HttpStatus.TOO_MANY_REQUESTS);
     }
-    const staff = user.roles.some((r) => r !== 'STUDENT');
     try {
       await this.prisma.libraryReport.create({
-        data: { itemId: row.id, reporterId: BigInt(user.id), reason: input.reason, note: input.note, staff },
+        data: { itemId: row.id, reporterId: BigInt(user.id), reason: input.reason, note: input.note },
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('Bạn đã báo tài liệu này rồi. Cảm ơn bạn, thư viện sẽ kiểm tra.');
@@ -198,10 +194,10 @@ export class LibraryService {
     });
     if (row.status !== 'PUBLISHED') return { hidden: false };
     const [reports, threshold] = await Promise.all([
-      this.prisma.libraryReport.findMany({ where: { itemId: row.id }, select: { reporterId: true, reason: true, staff: true } }),
+      this.prisma.libraryReport.findMany({ where: { itemId: row.id }, select: { reporterId: true, reason: true, reporter: REPORTER_ROLES } }),
       this.settings.effective('library.report_hide_threshold').then(Number),
     ]);
-    const list = reports.map((r) => ({ reporterId: r.reporterId.toString(), reason: r.reason, staff: r.staff }));
+    const list = reports.map((r) => ({ reporterId: r.reporterId.toString(), reason: r.reason, staff: byStaff(r) }));
     if (!reportsHide(list, threshold)) return { hidden: false };
     return { hidden: await this.hide.hide(row.id, 'REPORTS', { reports: list.length }) };
   }
@@ -209,8 +205,8 @@ export class LibraryService {
   // Báo cáo của một tài liệu (kèm ghi chú): chỉ thủ thư, BGH. Không có tên người báo.
   async reports(user: AuthUser, id: string): Promise<LibraryReportDto[]> {
     assertPermission(user, 'library:manage');
-    const rows = await this.prisma.libraryReport.findMany({ where: { itemId: parseId(id) }, orderBy: { createdAt: 'desc' }, take: 200 });
-    return rows.map((r) => ({ id: r.id.toString(), reason: r.reason, note: r.note, staff: r.staff, createdAt: r.createdAt.toISOString() }));
+    const rows = await this.prisma.libraryReport.findMany({ where: { itemId: parseId(id) }, include: { reporter: REPORTER_ROLES }, orderBy: { createdAt: 'desc' }, take: 200 });
+    return rows.map((r) => ({ id: r.id.toString(), reason: r.reason, note: r.note, staff: byStaff(r), createdAt: r.createdAt.toISOString() }));
   }
 
   async saveProgress(user: AuthUser, id: string, position: number): Promise<void> {
@@ -245,9 +241,10 @@ export class LibraryService {
         take: 50,
       }),
     ]);
+    const [favoriteCards, historyCards] = await Promise.all([this.mapper.cards(favorites.map((f) => f.item)), this.mapper.cards(history.map((p) => p.item))]);
     return {
-      favorites: favorites.map((f) => shelf(f.item, f.item.progress[0] ?? null, true)),
-      history: history.map((p) => shelf(p.item, p, p.item.favorites.length > 0)),
+      favorites: favorites.map((f, i) => shelf(favoriteCards[i], f.item.progress[0] ?? null, true)),
+      history: history.map((p, i) => shelf(historyCards[i], p, p.item.favorites.length > 0)),
     };
   }
 
@@ -268,17 +265,12 @@ export class LibraryService {
       this.prisma.libraryItem.count({ where: { status: 'PUBLISHED' } }),
       this.prisma.libraryItem.count({ where: { status: 'PENDING_REVIEW' } }),
       this.prisma.libraryItem.count(),
-      this.prisma.libraryItem.findMany({
-        where: { viewCount: { gt: 0 } },
-        orderBy: [{ viewCount: 'desc' }, { id: 'desc' }],
-        take: 10,
-        select: { id: true, slug: true, title: true, viewCount: true },
-      }),
+      this.mostRead({}, 10).then((rows) => this.mapper.cards(rows)),
     ]);
     return {
       views: { today: todayCount, yesterday, thisMonth, lastMonth, total },
       items: { published, pending, total: all },
-      top: top.map((t) => ({ id: t.id.toString(), slug: t.slug, title: t.title, views: t.viewCount })),
+      top: top.map((t) => ({ id: t.id, slug: t.slug, title: t.title, views: t.viewCount })),
     };
   }
 
@@ -307,7 +299,7 @@ export class LibraryService {
     if (!(this.files instanceof LocalPrivateStorageService)) throw new NotFoundException('Không tìm thấy file');
     const claims = this.files.verifyToken(token, 'get');
     if (!claims || claims.id !== id) throw new ForbiddenException('Liên kết đọc không hợp lệ hoặc đã hết hạn');
-    const exists = await this.prisma.libraryItem.count({ where: { id: parseId(id), fileKey: claims.key } });
+    const exists = await this.prisma.libraryItem.count({ where: { id: parseId(id), file: { key: claims.key } } });
     if (!exists) throw new NotFoundException('Không tìm thấy file');
     return {
       root: this.files.dir,
@@ -317,11 +309,39 @@ export class LibraryService {
     };
   }
 
+  // Tài liệu đọc nhiều nhất trong phạm vi `where` (chỉ tài liệu đã có lượt đọc), cộng từ library_views.
+  private async mostRead(where: Prisma.LibraryItemWhereInput, take: number): Promise<ItemRow[]> {
+    const top = await this.prisma.libraryViewDaily.groupBy({
+      by: ['itemId'],
+      where: { item: where },
+      _sum: { count: true },
+      orderBy: [{ _sum: { count: 'desc' } }, { itemId: 'desc' }],
+      take,
+    });
+    return this.inOrder(top.map((t) => t.itemId));
+  }
+
+  // Mọi tài liệu trong phạm vi, xếp theo tổng lượt đọc (chưa ai đọc = 0, xếp cuối).
+  private async byViews(where: Prisma.LibraryItemWhereInput, page: { skip: number; take: number }): Promise<ItemRow[]> {
+    const [all, sums] = await Promise.all([
+      this.prisma.libraryItem.findMany({ where, select: { id: true }, orderBy: { id: 'desc' } }),
+      this.prisma.libraryViewDaily.groupBy({ by: ['itemId'], where: { item: where }, _sum: { count: true } }),
+    ]);
+    const views = new Map(sums.map((s) => [s.itemId, s._sum.count ?? 0]));
+    const ids = all.map((i) => i.id).sort((a, b) => (views.get(b) ?? 0) - (views.get(a) ?? 0));
+    return this.inOrder(ids.slice(page.skip, page.skip + page.take));
+  }
+
+  private async inOrder(ids: bigint[]): Promise<ItemRow[]> {
+    const rows = new Map((await this.prisma.libraryItem.findMany({ where: { id: { in: ids } }, include: ITEM_INCLUDE })).map((r) => [r.id, r]));
+    return ids.flatMap((id) => rows.get(id) ?? []);
+  }
+
   // Tài liệu người này được đọc; không được thì 404 (không lộ tài liệu có tồn tại hay không).
   private async readable(user: AuthUser, id: string): Promise<ItemRow> {
     const row = await this.prisma.libraryItem.findUnique({ where: { id: parseId(id) }, include: ITEM_INCLUDE });
     const viewer = await this.viewer(user);
-    if (!row || !canRead(viewer, { ...row, classIds: row.classes.map((c) => c.classId) })) {
+    if (!row || !canRead(viewer, { ...row, gradeLevels: gradeLevelsOf(row), classIds: row.classes.map((c) => c.classId) })) {
       throw new NotFoundException('Không tìm thấy tài liệu');
     }
     return row;
@@ -332,22 +352,18 @@ export class LibraryService {
     const { count } = await this.limits.increment('library-view', `${user.id}:${itemId}`, VIEW_DEDUPE_SEC);
     if (count > 1) return;
     const day = dateOf(vnToday());
-    await this.prisma.$transaction([
-      this.prisma.libraryViewDaily.upsert({
-        where: { itemId_day: { itemId, day } },
-        update: { count: { increment: 1 } },
-        create: { itemId, day, count: 1 },
-      }),
-      this.prisma.libraryItem.update({ where: { id: itemId }, data: { viewCount: { increment: 1 } } }),
-    ]);
+    await this.prisma.libraryViewDaily.upsert({
+      where: { itemId_day: { itemId, day } },
+      update: { count: { increment: 1 } },
+      create: { itemId, day, count: 1 },
+    });
   }
 }
 
 function shelf(
-  row: ItemRow,
+  card: LibraryCardDto,
   progress: { position: number; updatedAt: Date } | null,
   favorite: boolean,
 ): LibraryShelfItemDto {
-  const card: LibraryCardDto = toCard(row);
   return { ...card, position: progress?.position ?? null, lastReadAt: progress?.updatedAt.toISOString() ?? null, favorite };
 }
