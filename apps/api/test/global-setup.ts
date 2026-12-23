@@ -24,7 +24,9 @@ export default async function setup() {
   execSync('pnpm exec prisma migrate deploy', { env, stdio: 'pipe' });
   execSync('pnpm exec prisma db seed', { env, stdio: 'pipe' });
   // Thư mục file tải lên của e2e (UPLOAD_DIR/PRIVATE_UPLOAD_DIR ép ở vitest.config.e2e.ts) cũng bắt đầu rỗng.
-  for (const dir of ['uploads-test', 'uploads-private-test']) rmSync(dir, { recursive: true, force: true });
+  for (const dir of [process.env.UPLOAD_DIR, process.env.PRIVATE_UPLOAD_DIR]) {
+    if (dir && /^uploads-(private-)?test(-\w+)?$/.test(dir)) rmSync(dir, { recursive: true, force: true });
+  }
   console.log(`CSDL test ${databaseName(url!)} đã dựng lại (migrate deploy + seed) trong ${((Date.now() - started) / 1000).toFixed(1)} giây.`);
 
   // Chạy xong e2e thì xóa sạch các hàng đợi và khóa (OTP Telegram, bộ đếm tần suất) mang tiền tố riêng

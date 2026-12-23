@@ -17,7 +17,11 @@ process.env.DATABASE_URL = databaseUrl;
 
 // Mỗi lần chạy e2e dùng một tiền tố khóa BullMQ/Redis riêng: không đụng hàng đợi, bộ đếm tần suất của API đang chạy
 // trên máy dev (worker bên đó sẽ không nhặt job của test) và được dọn sạch khi chạy xong (test/global-setup.ts).
-const prefix = `pvh-test-${Date.now()}`;
+// E2E_SHARD: chạy song song nhiều phần (`--shard`), mỗi phần một DATABASE_URL_TEST, tiền tố khóa và thư mục tệp riêng.
+const shard = process.env.E2E_SHARD ? `-${process.env.E2E_SHARD}` : '';
+const prefix = `pvh-test-${Date.now()}${shard}`;
+process.env.UPLOAD_DIR = `uploads-test${shard}`;
+process.env.PRIVATE_UPLOAD_DIR = `uploads-private-test${shard}`;
 process.env.BULLMQ_PREFIX = prefix;
 
 export default defineConfig({
@@ -34,8 +38,8 @@ export default defineConfig({
       // e2e không bao giờ gọi Cloudflare R2 thật (kể cả khi .env của máy dev đặt STORAGE_DRIVER=r2), và ghi file vào
       // thư mục riêng (không lẫn với ảnh tải lên khi dùng thử trên máy dev).
       STORAGE_DRIVER: 'local',
-      UPLOAD_DIR: 'uploads-test',
-      PRIVATE_UPLOAD_DIR: 'uploads-private-test',
+      UPLOAD_DIR: process.env.UPLOAD_DIR,
+      PRIVATE_UPLOAD_DIR: process.env.PRIVATE_UPLOAD_DIR,
       TELEGRAM_BOT_TOKEN: '123456789:pvh-e2e-fake-token',
       TELEGRAM_MODE: 'webhook',
       TELEGRAM_WEBHOOK_SECRET: 'pvh-e2e-webhook-secret',

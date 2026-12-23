@@ -21,8 +21,8 @@ uploads/
 # Kho riêng tư của thư viện số khi không dùng R2 (bước 21)
 uploads-private/
 # File tải lên của e2e và email ghi ra thư mục khi dev (bước 32)
-uploads-test/
-uploads-private-test/
+uploads-test*/
+uploads-private-test*/
 mail-outbox/
 
 # Tài liệu, skill và prompt chỉ dùng trên máy (không đưa lên git)
