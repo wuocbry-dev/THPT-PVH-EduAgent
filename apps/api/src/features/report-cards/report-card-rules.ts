@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   classifyLearning,
   formatScore,
@@ -64,10 +63,18 @@ export interface BuildCardInput {
   official: CardOfficial;
 }
 
-const cell = (f: CardFact): ReportCardCellDto => ({
-  text: f.status === 'GRADED' ? (f.verdict ? SCORE_VERDICT_SHORT[f.verdict] : formatScore(f.value)) : SCORE_STATUS_NAMES[f.status],
-  date: f.testDate,
-});
+type CellScore = { value: number | null; verdict: ScoreVerdict | null };
+
+export const cellOf = (s: CellScore, date: string | null = null): ReportCardCellDto => ({ text: s.verdict ? SCORE_VERDICT_SHORT[s.verdict] : formatScore(s.value), date });
+export const statusCell = (f: CardFact): ReportCardCellDto => ({ text: SCORE_STATUS_NAMES[f.status], date: f.testDate });
+const cell = (f: CardFact): ReportCardCellDto => (f.status === 'GRADED' ? cellOf(f, f.testDate) : statusCell(f));
+
+// Điểm có trên phiếu của đợt: cột thường xuyên trong khoảng ngày; giữa kỳ, cuối kỳ tính tới cuối đợt.
+export const inPeriod = (f: CardFact, p: { fromDate: string; toDate: string }): boolean => f.testDate <= p.toDate && (f.type !== 'THUONG_XUYEN' || f.testDate >= p.fromDate);
+
+// Cột giữa kỳ, cuối kỳ của phiên bản là số; môn nhận xét ghi 1 = Đạt, 0 = Chưa đạt.
+export const scoreCell = (gradingType: GradingType, n: number): CellScore => (gradingType === 'COMMENT' ? { value: null, verdict: n >= 1 ? 'PASS' : 'FAIL' } : { value: n, verdict: null });
+const cellNumber = (s: CellScore): number | null => (s.verdict ? (s.verdict === 'PASS' ? 1 : 0) : s.value);
 const byDate = (a: CardFact, b: CardFact) => a.testDate.localeCompare(b.testDate);
 
 // Kết quả tạm của môn nhận xét giữa kỳ: đã có một lần Chưa đạt → CĐ; có lần Đạt → Đ (tạm); chưa có gì → trống.
@@ -88,7 +95,7 @@ export function buildReportCard(input: BuildCardInput): ReportCardDataDto {
   const subjects: ReportCardSubjectDto[] = input.subjects.map((s) => {
     const mine = upTo.filter((f) => f.subjectId === s.id).sort(byDate);
     const exempt = mine.length > 0 && mine.every((f) => f.status === 'EXEMPT');
-    const tx = mine.filter((f) => f.type === 'THUONG_XUYEN' && f.testDate >= input.period.fromDate).map(cell);
+    const tx = mine.filter((f) => f.type === 'THUONG_XUYEN' && inPeriod(f, input.period)).map(cell);
     const gk = mine.filter((f) => f.type === 'GIUA_KY').map(cell);
     const ck = mine.filter((f) => f.type === 'CUOI_KY').map(cell);
     const official = !mid ? input.official.subjects?.get(s.id) : undefined;
@@ -127,19 +134,7 @@ export function buildReportCard(input: BuildCardInput): ReportCardDataDto {
   let learning: ResultLevel | null;
   let learningReasons: string[];
   if (mid) {
-    // KQHT tạm: coi TB tạm như ĐTB (không đánh dấu thiếu thành phần), môn chưa có điểm nào thì không xếp được.
-    const result = classifyLearning(
-      subjects.map((s) => ({
-        name: s.name,
-        gradingType: s.gradingType,
-        average: s.average,
-        verdict: s.verdict,
-        provisional: false,
-        missing: s.gradingType === 'SCORE' ? (s.average === null ? ['chưa có điểm đã công bố'] : []) : s.verdict === null ? ['chưa có đánh giá đã công bố'] : [],
-        exempt: s.exempt,
-      })),
-      input.rules,
-    );
+    const result = summarizeLearning(subjects, input.rules);
     learning = result.level;
     learningReasons = result.reasons;
   } else {
@@ -162,29 +157,56 @@ export function buildReportCard(input: BuildCardInput): ReportCardDataDto {
     learningReasons,
     comment: input.official.comment,
     provisional: mid,
-    formula: input.formula,
-    rules: input.rules,
   };
 }
 
-// JSON ổn định (sắp khoá) để băm.
-function stable(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.keys(value as Record<string, unknown>)
-        .sort()
-        .map((k) => [k, stable((value as Record<string, unknown>)[k])]),
-    );
-  }
-  return value;
+// KQHT từ kết quả từng môn trên phiếu: coi TB tạm như ĐTB (không đánh dấu thiếu thành phần), môn chưa có điểm nào thì không xếp được.
+export function summarizeLearning(subjects: ReportCardSubjectDto[], rules: RankingRules): { level: ResultLevel | null; reasons: string[] } {
+  return classifyLearning(
+    subjects.map((s) => ({
+      name: s.name,
+      gradingType: s.gradingType,
+      average: s.average,
+      verdict: s.verdict,
+      provisional: false,
+      missing: s.gradingType === 'SCORE' ? (s.average === null ? ['chưa có điểm đã công bố'] : []) : s.verdict === null ? ['chưa có đánh giá đã công bố'] : [],
+      exempt: s.exempt,
+    })),
+    rules,
+  );
 }
 
-// Băm NỘI DUNG phiếu (điểm, ĐTB, nghỉ, rèn luyện, nhận xét, quy tắc) để biết "có thay đổi sau khi gửi". Đầu phiếu (tên trường,
-// dòng cơ quan chủ quản, quốc hiệu) không đưa vào băm: sửa cấu hình đầu phiếu không làm cả trường hiện "có thay đổi".
-export function cardHash(data: ReportCardDataDto): string {
-  const { header: _header, ...content } = data;
-  return createHash('sha256').update(JSON.stringify(stable(content))).digest('hex');
+// NỘI DUNG phiếu: đúng những gì một phiên bản lưu, cộng số ô vắng/miễn. Dùng để ghi phiên bản mới và để biết "có thay đổi sau khi gửi";
+// đầu phiếu, tên trường, tên đợt không tính nên sửa cấu hình không làm cả trường hiện "có thay đổi".
+export function cardContent(data: ReportCardDataDto) {
+  return {
+    learning: data.learning,
+    conduct: data.conduct,
+    absences: data.absences ?? { excused: 0, unexcused: 0 },
+    comment: data.comment,
+    subjects: data.subjects
+      .map((s) => {
+        const [tx, gk, ck] = [s.tx, s.gk, s.ck].map((list) => list.map((c) => parseCell(c.text)));
+        const last = (list: (CellScore | null)[]) => list.filter((x) => x !== null).map(cellNumber).at(-1) ?? null;
+        return {
+          subjectId: s.subjectId,
+          regular: tx!.filter((x) => x !== null),
+          mid: last(gk!),
+          final: last(ck!),
+          average: s.average,
+          verdict: s.verdict,
+          marks: [s.tx, s.gk, s.ck].map((list) => list.map((c) => c.text).filter((t) => !parseCell(t)).sort((a, b) => a.localeCompare(b)).join(',')),
+        };
+      })
+      .sort((a, b) => a.subjectId.localeCompare(b.subjectId)),
+  };
+}
+
+// "7,5" → điểm; "Đ"/"CĐ" → kết quả nhận xét; "Vắng…"/"Miễn" → null.
+function parseCell(text: string): CellScore | null {
+  if (text === SCORE_VERDICT_SHORT.PASS) return { value: null, verdict: 'PASS' };
+  if (text === SCORE_VERDICT_SHORT.FAIL) return { value: null, verdict: 'FAIL' };
+  return /^\d+(,\d+)?$/.test(text) ? { value: Number(text.replace(',', '.')), verdict: null } : null;
 }
 
 // Nhận xét của GVCN, ý kiến của cha mẹ: chữ thường (hàm chung ở common/utils/plain-text.ts).

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import {
   ackSentence,
@@ -42,10 +43,11 @@ import { ScoreViewsService } from '../scores/score-views.service.js';
 import { byVietnameseName } from '../scores/scores.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import type { AckInput, CreatePeriodInput, MyListQuery, PeriodListQuery, SaveEntriesInput, SendInput, UpdatePeriodInput } from './dto/report-cards.dto.js';
-import { buildReportCard, cardHash, cleanPlainText, type CardFact, type CardOfficial, type CardSubject } from './report-card-rules.js';
+import { buildReportCard, cardContent, cleanPlainText, type CardFact, type CardOfficial, type CardSubject } from './report-card-rules.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { CLASS_NAME_SELECT, CLASS_ORDER, className, type ClassNameParts } from '../academic/class-name.js';
 import { loadTermSnapshots, type TermRow } from '../term-results/term-snapshots.js';
+import { absencesOf, loadSentCards, sentCardData, versionRows, type CardVersion, type SentCard } from './report-card-versions.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (text: string) => new Date(`${text}T00:00:00Z`);
@@ -53,14 +55,18 @@ const vnDay = (text: string) => text.split('-').reverse().join('/');
 const NOT_HOMEROOM = 'Bạn chỉ xem được phiếu liên lạc của lớp mình chủ nhiệm';
 const ONLY_HOMEROOM_WRITES = 'Chỉ giáo viên chủ nhiệm của lớp nhập và gửi phiếu liên lạc';
 
-const PERIOD_INCLUDE = { semester: true, schoolYear: true, _count: { select: { cards: true } } } satisfies Prisma.ReportPeriodInclude;
+const SENT = { versions: { some: {} } } satisfies Prisma.ReportCardWhereInput; // phiếu đã gửi ít nhất một lần
+const PERIOD_INCLUDE = { semester: { include: { schoolYear: true } }, _count: { select: { cards: { where: SENT } } } } satisfies Prisma.ReportPeriodInclude;
 type PeriodRow = Prisma.ReportPeriodGetPayload<{ include: typeof PERIOD_INCLUDE }>;
 type ClassRow = ClassNameParts & { id: bigint; schoolYearId: bigint; homeroomTeacherId: bigint | null; homeroomTeacher: { fullName: string; status: string; teacherProfile: unknown; roles: { role: { code: string } }[] } | null };
 type Student = { id: bigint; code: string; fullName: string };
-type CardRow = Prisma.ReportCardGetPayload<{ include: { ack: true } }>;
+// Trạng thái gửi/xác nhận của phiếu (không đọc điểm).
+const STATUS_INCLUDE = { versions: { orderBy: { version: 'desc' }, select: { version: true, sentAt: true, ack: true } } } satisfies Prisma.ReportCardInclude;
+
+type SentView = { card: SentCard; latest: CardVersion; data: ReportCardDataDto };
 
 // Phiếu liên lạc (bước 53). Quyền đọc qua scoreAccess (chủ nhiệm lớp: HOMEROOM; BGH: PRINCIPAL chỉ xem; học sinh: SELF).
-// Ghi: BGH tạo đợt (assessment:manage); GVCN nhập, gửi, nhắc; học sinh/cha mẹ xác nhận. Phiếu là bản chụp chỉ thêm.
+// Ghi: BGH tạo đợt (assessment:manage); GVCN nhập, gửi, nhắc; học sinh/cha mẹ xác nhận. Mỗi lần gửi là một phiên bản chỉ thêm.
 // Thông báo chỉ kênh web, không kèm điểm; audit không bao giờ ghi điểm, mức xếp loại, nhận xét hay ý kiến.
 @Injectable()
 export class ReportCardsService {
@@ -85,7 +91,7 @@ export class ReportCardsService {
       ? await this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id, homeroomTeacherId: BigInt(actor.id) }, orderBy: CLASS_ORDER, select: { id: true, ...CLASS_NAME_SELECT } })
       : [];
     if (!reader && homeroomClasses.length === 0) throw new ForbiddenException(NOT_HOMEROOM);
-    const periods = year ? await this.prisma.reportPeriod.findMany({ where: { schoolYearId: year.id }, include: PERIOD_INCLUDE, orderBy: [{ toDate: 'desc' }, { id: 'desc' }] }) : [];
+    const periods = year ? await this.prisma.reportPeriod.findMany({ where: { semester: { schoolYearId: year.id } }, include: PERIOD_INCLUDE, orderBy: [{ toDate: 'desc' }, { id: 'desc' }] }) : [];
     const current = year?.isCurrent ? await currentSemester(this.prisma) : null;
     return {
       periods: periods.map((p) => this.periodDto(p)),
@@ -109,7 +115,6 @@ export class ReportCardsService {
     try {
       const row = await this.prisma.reportPeriod.create({
         data: {
-          schoolYearId: semester.schoolYearId,
           semesterId: semester.id,
           name: input.name,
           kind: input.kind,
@@ -132,7 +137,7 @@ export class ReportCardsService {
   async updatePeriod(actor: AuthUser, id: string, input: UpdatePeriodInput, ip?: string): Promise<ReportPeriodDto> {
     assertPermission(actor, 'assessment:manage');
     const period = await this.periodOrThrow(id);
-    await assertYearOpen(this.prisma, period.schoolYearId);
+    await assertYearOpen(this.prisma, period.semester.schoolYearId);
     const sent = period._count.cards > 0;
     const datesTouched = (input.fromDate && input.fromDate !== day(period.fromDate)) || (input.toDate && input.toDate !== day(period.toDate));
     if (sent && datesTouched) throw new ConflictException('Đợt đã có phiếu gửi đi: chỉ sửa được tên, hạn gửi và ghi chú');
@@ -162,9 +167,13 @@ export class ReportCardsService {
   async deletePeriod(actor: AuthUser, id: string, ip?: string): Promise<void> {
     assertPermission(actor, 'assessment:manage');
     const period = await this.periodOrThrow(id);
-    await assertYearOpen(this.prisma, period.schoolYearId);
+    await assertYearOpen(this.prisma, period.semester.schoolYearId);
     if (period._count.cards > 0) throw new ConflictException('Đợt đã có phiếu gửi cho học sinh nên không xoá được (phiếu được lưu lâu dài)');
-    await this.prisma.reportPeriod.delete({ where: { id: period.id } });
+    // Chỉ có phần GVCN nhập nháp, chưa gửi phiếu nào.
+    await this.prisma.$transaction([
+      this.prisma.reportCard.deleteMany({ where: { periodId: period.id, versions: { none: {} } } }),
+      this.prisma.reportPeriod.delete({ where: { id: period.id } }),
+    ]);
     await this.record(actor, 'report_period.delete', ip, period.id, { name: period.name });
   }
 
@@ -174,20 +183,20 @@ export class ReportCardsService {
     const period = await this.periodOrThrow(id);
     const [classes, placements, cards, assignments, formula, rules] = await Promise.all([
       this.prisma.schoolClass.findMany({
-        where: { schoolYearId: period.schoolYearId },
+        where: { schoolYearId: period.semester.schoolYearId },
         include: { grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } },
         orderBy: CLASS_ORDER,
       }),
-      placementsAt(this.prisma, period.schoolYearId, period.toDate),
-      this.prisma.reportCard.findMany({ where: { periodId: period.id }, include: { ack: true }, orderBy: { version: 'desc' } }),
+      placementsAt(this.prisma, period.semester.schoolYearId, period.toDate),
+      this.prisma.reportCard.findMany({ where: { periodId: period.id, ...SENT }, include: STATUS_INCLUDE }),
       this.prisma.teachingAssignment.findMany({
-        where: { class: { schoolYearId: period.schoolYearId }, OR: [{ semesterId: null }, { semesterId: period.semesterId }] },
+        where: { class: { schoolYearId: period.semester.schoolYearId }, OR: [{ semesterId: null }, { semesterId: period.semesterId }] },
         include: { subject: { select: { gradingType: true } } },
       }),
       this.calendar.formula(),
       this.calendar.ranking(),
     ]);
-    const latest = this.latestByStudent(cards);
+    const sentOf = new Map(cards.map((c) => [c.studentId.toString(), c]));
     const classIds = classes.map((c) => c.id);
     const [periods, counts] = await Promise.all([periodsPerWeekMap(this.prisma, classIds), regularCounts(this.prisma, period.semesterId, classIds)]);
     const gaps = new Map<string, number>();
@@ -203,14 +212,14 @@ export class ReportCardsService {
       period: this.periodDto(period),
       classes: classes.map((c) => {
         const studentIds = [...placements.entries()].filter(([, p]) => p.classId === c.id && studyingAt(p, period.toDate)).map(([sid]) => sid);
-        const mine = studentIds.map((sid) => latest.get(sid)).filter((card): card is CardRow => !!card && card.classId === c.id);
+        const mine = studentIds.map((sid) => sentOf.get(sid)).filter((card) => card?.classId === c.id);
         return {
           classId: c.id.toString(),
           className: className(c),
           gradeLevel: c.grade.level,
           students: studentIds.length,
           sent: mine.length,
-          acked: mine.filter((card) => card.ack).length,
+          acked: mine.filter((card) => card?.versions[0]?.ack).length,
           regularGaps: gaps.get(c.id.toString()) ?? 0,
           homeroomProblemText: homeroomProblemText(c),
         };
@@ -224,31 +233,30 @@ export class ReportCardsService {
     const { cls, period, view } = await this.classContext(actor, periodId, classId);
     await this.views.limitReadsFor(actor);
     const students = await this.roster(cls, period);
-    const yearClosed = await closedYearName(this.prisma, period.schoolYearId);
+    const yearClosed = await closedYearName(this.prisma, period.semester.schoolYearId);
     const blockedReason = period.kind === 'TERM' ? await this.termBlocked(period, students) : null;
     const [previews, entries, cards, unpublished, gaps] = await Promise.all([
       this.compute(cls, period, students, blockedReason === null),
-      this.prisma.reportEntry.findMany({ where: { periodId: period.id, studentId: { in: students.map((s) => s.id) } } }),
-      this.prisma.reportCard.findMany({ where: { periodId: period.id, studentId: { in: students.map((s) => s.id) } }, include: { ack: true }, orderBy: { version: 'desc' } }),
+      period.kind === 'MID' ? this.prisma.reportCard.findMany({ where: { periodId: period.id, studentId: { in: students.map((s) => s.id) } } }) : [],
+      this.sentCards(period, students.map((s) => s.id)),
       this.unpublishedSubjects(cls, period),
       this.regularGapLines(cls, period),
     ]);
     const entryOf = new Map(entries.map((e) => [e.studentId.toString(), e]));
-    const latest = this.latestByStudent(cards);
     const rows: ReportClassStudentDto[] = students.map((s) => {
       const sid = s.id.toString();
-      const sent = latest.get(sid);
+      const sent = cards.get(sid);
       const preview = previews.get(sid)!;
       const e = entryOf.get(sid);
-      const lastAck = cards.find((c) => c.studentId === s.id && c.ack);
+      const lastAck = sent?.card.versions.find((v) => v.ack);
       return {
         studentId: sid,
         studentCode: s.code,
         fullName: s.fullName,
-        entry: e ? { absencesExcused: e.absencesExcused, absencesUnexcused: e.absencesUnexcused, conductLevel: e.conductLevel, comment: e.comment } : null,
-        sent: sent ? { version: sent.version, sentAt: sent.sentAt.toISOString() } : null,
-        changed: !!sent && blockedReason === null && sent.dataHash !== cardHash(preview),
-        ack: lastAck ? this.ackDto(lastAck, sent?.version ?? lastAck.version) : null,
+        entry: e && absencesOf(e) ? { absencesExcused: e.absencesExcused, absencesUnexcused: e.absencesUnexcused, conductLevel: e.conductLevel, comment: e.comment } : null,
+        sent: sent ? { version: sent.latest.version, sentAt: sent.latest.sentAt.toISOString() } : null,
+        changed: !!sent && blockedReason === null && !this.sameCard(sent, cls.id, preview),
+        ack: lastAck ? this.ackDto(sent!.card, lastAck, sent!.latest.version) : null,
         preview,
       };
     });
@@ -273,7 +281,7 @@ export class ReportCardsService {
     assertPermission(actor, 'score:enter');
     const { cls, period, view } = await this.classContext(actor, periodId, classId);
     if (view !== 'HOMEROOM') throw new ForbiddenException(ONLY_HOMEROOM_WRITES);
-    await assertYearOpen(this.prisma, period.schoolYearId);
+    await assertYearOpen(this.prisma, period.semester.schoolYearId);
     if (period.kind !== 'MID') throw new ConflictException('Đợt cuối kỳ lấy nghỉ, rèn luyện và nhận xét từ tổng kết chính thức, không nhập ở đây');
     const students = new Set((await this.roster(cls, period)).map((s) => s.id.toString()));
     const seen = new Set<string>();
@@ -292,7 +300,7 @@ export class ReportCardsService {
           comment: cleanPlainText(e.comment, REPORT_COMMENT_MAX),
           updatedBy: BigInt(actor.id),
         };
-        return this.prisma.reportEntry.upsert({
+        return this.prisma.reportCard.upsert({
           where: { periodId_studentId: { periodId: period.id, studentId: BigInt(e.studentId) } },
           create: { periodId: period.id, studentId: BigInt(e.studentId), ...data },
           update: data,
@@ -303,12 +311,12 @@ export class ReportCardsService {
     return this.classView(actor, periodId, classId);
   }
 
-  // Gửi phiếu: bản chụp mới cho em chưa gửi hoặc có thay đổi (một transaction). Mặc định cả lớp; `studentIds` để gửi lại vài em.
+  // Gửi phiếu: phiên bản mới cho em chưa gửi hoặc có thay đổi (một transaction). Mặc định cả lớp; `studentIds` để gửi lại vài em.
   async send(actor: AuthUser, periodId: string, classId: string, input: SendInput, ip?: string): Promise<ReportSendResultDto> {
     assertPermission(actor, 'score:enter');
     const { cls, period, view } = await this.classContext(actor, periodId, classId);
     if (view !== 'HOMEROOM') throw new ForbiddenException(ONLY_HOMEROOM_WRITES);
-    await assertYearOpen(this.prisma, period.schoolYearId);
+    await assertYearOpen(this.prisma, period.semester.schoolYearId);
     const { count, retryAfterSec } = await this.limits.increment('report-send', actor.id, 3600);
     if (count > REPORT_SENDS_PER_HOUR) throw new HttpException(`Bạn gửi phiếu quá nhiều lần, thử lại sau ${retryAfterSec} giây`, HttpStatus.TOO_MANY_REQUESTS);
     const roster = await this.roster(cls, period);
@@ -323,22 +331,20 @@ export class ReportCardsService {
     if (targets.length === 0) throw new BadRequestException('Lớp chưa có học sinh nào trong đợt này');
     const [data, cards] = await Promise.all([
       this.compute(cls, period, targets, true),
-      this.prisma.reportCard.findMany({ where: { periodId: period.id, studentId: { in: targets.map((s) => s.id) } }, include: { ack: true }, orderBy: { version: 'desc' } }),
+      this.sentCards(period, targets.map((s) => s.id)),
     ]);
-    const latest = this.latestByStudent(cards);
     const result: ReportSendResultDto = { created: 0, updated: 0, unchanged: 0 };
-    const rows: Prisma.ReportCardCreateManyInput[] = [];
+    const next: { studentId: bigint; version: number; data: ReportCardDataDto }[] = [];
     const fresh: bigint[] = [];
     const updated: bigint[] = [];
     for (const s of targets) {
       const card = data.get(s.id.toString())!;
-      const hash = cardHash(card);
-      const prev = latest.get(s.id.toString());
-      if (prev && prev.dataHash === hash) {
+      const prev = cards.get(s.id.toString());
+      if (prev && this.sameCard(prev, cls.id, card)) {
         result.unchanged++;
         continue;
       }
-      rows.push({ periodId: period.id, studentId: s.id, classId: cls.id, version: (prev?.version ?? 0) + 1, data: card as unknown as Prisma.InputJsonValue, dataHash: hash, sentBy: BigInt(actor.id) });
+      next.push({ studentId: s.id, version: (prev?.latest.version ?? 0) + 1, data: card });
       if (prev) {
         result.updated++;
         updated.push(s.id);
@@ -347,13 +353,8 @@ export class ReportCardsService {
         fresh.push(s.id);
       }
     }
-    if (rows.length > 0) {
-      try {
-        await this.prisma.$transaction([this.prisma.reportCard.createMany({ data: rows })]);
-      } catch (err) {
-        if (isUniqueViolation(err)) throw new ConflictException('Phiếu vừa được gửi ở cửa sổ khác, hãy tải lại trang');
-        throw err;
-      }
+    if (next.length > 0) {
+      await this.writeVersions(cls.id, period.id, BigInt(actor.id), next);
       const notify = (ids: bigint[], title: string) =>
         this.notifications.notify(ids.map((userId) => ({ userId: userId.toString(), title, body: 'Mở mục Phiếu liên lạc trong cổng học sinh để xem phiếu và xác nhận đã xem.' })), 'web');
       await notify(fresh, `Phiếu liên lạc ${period.name} đã có, mời cha mẹ xem và xác nhận`);
@@ -368,9 +369,8 @@ export class ReportCardsService {
     const { cls, period } = await this.classContext(actor, periodId, classId);
     await this.views.limitReadsFor(actor);
     const students = await this.roster(cls, period);
-    const cards = await this.prisma.reportCard.findMany({ where: { periodId: period.id, studentId: { in: students.map((s) => s.id) } }, include: { ack: true }, orderBy: { version: 'desc' } });
-    const latest = this.latestByStudent(cards);
-    return students.map((s) => latest.get(s.id.toString())).filter((c): c is CardRow => !!c).map((c) => this.cardDto(c));
+    const cards = await this.sentCards(period, students.map((s) => s.id));
+    return students.flatMap((s) => cards.get(s.id.toString()) ?? []).map((c) => this.cardDto(c));
   }
 
   // Nhắc em chưa xác nhận phiên bản hiện hành (kênh web), tối đa một lần mỗi ngày mỗi lớp mỗi đợt.
@@ -378,10 +378,10 @@ export class ReportCardsService {
     assertPermission(actor, 'score:enter');
     const { cls, period, view } = await this.classContext(actor, periodId, classId);
     if (view !== 'HOMEROOM') throw new ForbiddenException(ONLY_HOMEROOM_WRITES);
-    await assertYearOpen(this.prisma, period.schoolYearId);
+    await assertYearOpen(this.prisma, period.semester.schoolYearId);
     const students = await this.roster(cls, period);
-    const cards = await this.prisma.reportCard.findMany({ where: { periodId: period.id, studentId: { in: students.map((s) => s.id) } }, include: { ack: true }, orderBy: { version: 'desc' } });
-    const pending = [...this.latestByStudent(cards).values()].filter((c) => !c.ack).map((c) => c.studentId);
+    const cards = await this.prisma.reportCard.findMany({ where: { periodId: period.id, studentId: { in: students.map((s) => s.id) }, ...SENT }, include: STATUS_INCLUDE });
+    const pending = cards.filter((c) => !c.versions[0]!.ack).map((c) => c.studentId);
     if (pending.length === 0) return { reminded: 0 };
     const { count } = await this.limits.increment('report-remind', `${period.id}:${cls.id}`, 86_400);
     if (count > 1) throw new HttpException('Hôm nay đã nhắc lớp này rồi, mai nhắc lại nhé', HttpStatus.TOO_MANY_REQUESTS);
@@ -400,39 +400,34 @@ export class ReportCardsService {
     const view = await resolveViewYear(this.prisma, actor, q.schoolYearId);
     if (!view.year) return { years: view.years, schoolYearId: null, items: [] };
     const cards = await this.prisma.reportCard.findMany({
-      where: { studentId: BigInt(actor.id), period: { schoolYearId: BigInt(view.year.id) } },
-      include: { ack: true, period: { include: { semester: true } } },
-      orderBy: [{ version: 'desc' }],
+      where: { studentId: BigInt(actor.id), period: { semester: { schoolYearId: BigInt(view.year.id) } }, ...SENT },
+      include: { ...STATUS_INCLUDE, period: { include: { semester: true } } },
     });
-    const seen = new Set<string>();
-    const items: MyReportCardsDto['items'] = [];
-    for (const c of cards) {
-      if (seen.has(c.periodId.toString())) continue;
-      seen.add(c.periodId.toString());
-      items.push({
-        periodId: c.periodId.toString(),
-        name: c.period.name,
-        kind: c.period.kind,
-        semesterName: semesterName(c.period.semester),
-        fromDate: day(c.period.fromDate),
-        toDate: day(c.period.toDate),
-        version: c.version,
-        sentAt: c.sentAt.toISOString(),
-        acked: !!c.ack,
-      });
-    }
+    const items: MyReportCardsDto['items'] = cards.map((c) => ({
+      periodId: c.periodId.toString(),
+      name: c.period.name,
+      kind: c.period.kind,
+      semesterName: semesterName(c.period.semester),
+      fromDate: day(c.period.fromDate),
+      toDate: day(c.period.toDate),
+      version: c.versions[0]!.version,
+      sentAt: c.versions[0]!.sentAt.toISOString(),
+      acked: !!c.versions[0]!.ack,
+    }));
     items.sort((a, b) => b.toDate.localeCompare(a.toDate));
     return { years: view.years, schoolYearId: view.year.id, items };
   }
 
   async myCard(actor: AuthUser, periodId: string): Promise<MyReportCardDto> {
     await this.assertSelf(actor);
-    const cards = await this.prisma.reportCard.findMany({ where: { studentId: BigInt(actor.id), periodId: parseId(periodId) }, include: { ack: true }, orderBy: { version: 'desc' } });
-    if (cards.length === 0) throw new NotFoundException('Chưa có phiếu liên lạc của đợt này');
+    const id = BigInt(actor.id);
+    const period = await this.prisma.reportPeriod.findUnique({ where: { id: parseId(periodId) } });
+    const current = period && (await this.sentCards(period, [id])).get(id.toString());
+    if (!current) throw new NotFoundException('Chưa có phiếu liên lạc của đợt này');
     await this.views.limitReadsFor(actor);
-    const current = cards[0]!;
-    const previous = current.ack ? null : cards.find((c) => c.ack);
-    return { ...this.cardDto(current), previousAck: previous ? this.ackDto(previous, current.version) : null };
+    const { card, latest } = current;
+    const previous = latest.ack ? null : card.versions.find((v) => v.ack);
+    return { ...this.cardDto(current), previousAck: previous ? this.ackDto(card, previous, latest.version) : null };
   }
 
   async ack(actor: AuthUser, periodId: string, input: AckInput, ip?: string): Promise<MyReportCardDto> {
@@ -440,19 +435,19 @@ export class ReportCardsService {
     const { count, retryAfterSec } = await this.limits.increment('report-ack', actor.id, 3600);
     if (count > REPORT_ACKS_PER_HOUR) throw new HttpException(`Bạn thao tác quá nhiều lần, thử lại sau ${retryAfterSec} giây`, HttpStatus.TOO_MANY_REQUESTS);
     const current = await this.prisma.reportCard.findFirst({
-      where: { studentId: BigInt(actor.id), periodId: parseId(periodId) },
-      include: { ack: true, period: true },
-      orderBy: { version: 'desc' },
+      where: { studentId: BigInt(actor.id), periodId: parseId(periodId), ...SENT },
+      include: { ...STATUS_INCLUDE, period: { include: { semester: true } }, student: { select: { studentProfile: { select: { studentCode: true } } } } },
     });
     if (!current) throw new NotFoundException('Chưa có phiếu liên lạc của đợt này');
-    await assertYearOpen(this.prisma, current.period.schoolYearId);
-    if (current.version !== input.version) throw new ConflictException('Phiếu vừa được cập nhật, hãy xem lại');
-    if (current.ack) throw new ConflictException('Phiếu này đã được xác nhận');
+    await assertYearOpen(this.prisma, current.period.semester.schoolYearId);
+    const latest = current.versions[0]!;
+    if (latest.version !== input.version) throw new ConflictException('Phiếu vừa được cập nhật, hãy xem lại');
+    if (latest.ack) throw new ConflictException('Phiếu này đã được xác nhận');
     try {
       await this.prisma.reportAck.create({
         data: {
           cardId: current.id,
-          studentId: BigInt(actor.id),
+          version: latest.version,
           relation: input.relation,
           comment: cleanPlainText(input.comment, REPORT_ACK_COMMENT_MAX),
           ackedBy: BigInt(actor.id),
@@ -462,8 +457,7 @@ export class ReportCardsService {
       if (isUniqueViolation(err)) throw new ConflictException('Phiếu này đã được xác nhận');
       throw err;
     }
-    const data = current.data as unknown as ReportCardDataDto;
-    await this.record(actor, 'report_card.ack', ip, current.periodId, { studentCode: data.student.code, period: current.period.name, relation: input.relation });
+    await this.record(actor, 'report_card.ack', ip, current.periodId, { studentCode: current.student.studentProfile?.studentCode, period: current.period.name, relation: input.relation });
     return this.myCard(actor, periodId);
   }
 
@@ -488,7 +482,7 @@ export class ReportCardsService {
     }
     const access = await scoreAccess(this.prisma, actor, { kind: 'class', classId: cls.id, schoolYearId: cls.schoolYearId }, { views: ['HOMEROOM', 'PRINCIPAL'], message: NOT_HOMEROOM });
     const period = await this.prisma.reportPeriod.findUnique({ where: { id: parseId(periodId) }, include: PERIOD_INCLUDE });
-    if (!period || period.schoolYearId !== cls.schoolYearId) throw new NotFoundException('Không tìm thấy đợt báo điểm của năm học này');
+    if (!period || period.semester.schoolYearId !== cls.schoolYearId) throw new NotFoundException('Không tìm thấy đợt báo điểm của năm học này');
     return { cls, period, view: access.view as 'HOMEROOM' | 'PRINCIPAL' };
   }
 
@@ -546,7 +540,7 @@ export class ReportCardsService {
       this.calendar.formula(),
       this.calendar.ranking(),
       this.header(),
-      period.kind === 'MID' ? this.prisma.reportEntry.findMany({ where: { periodId: period.id, studentId: { in: ids } } }) : [],
+      period.kind === 'MID' ? this.prisma.reportCard.findMany({ where: { periodId: period.id, studentId: { in: ids } } }) : [],
       period.kind === 'TERM' && withOfficial
         ? loadTermSnapshots(this.prisma, { schoolYearId: period.semester.schoolYearId, term: period.semester.number, studentId: { in: ids }, publishedAt: { not: null } })
         : [],
@@ -576,7 +570,7 @@ export class ReportCardsService {
         buildReportCard({
           header,
           period: { id: period.id.toString(), name: period.name, kind: period.kind, fromDate: day(period.fromDate), toDate: day(period.toDate) },
-          schoolYearName: period.schoolYear.name,
+          schoolYearName: period.semester.schoolYear.name,
           semesterName: periodSemesterName,
           student: { id: sid, code: s.code, fullName: s.fullName },
           className: className(cls),
@@ -594,7 +588,7 @@ export class ReportCardsService {
 
   private midOfficial(e: { absencesExcused: number; absencesUnexcused: number; conductLevel: ResultLevel | null; comment: string | null } | undefined): CardOfficial {
     return {
-      absences: e ? { excused: e.absencesExcused, unexcused: e.absencesUnexcused } : null,
+      absences: e ? absencesOf(e) : null,
       conduct: e?.conductLevel ?? null,
       comment: e?.comment ?? null,
     };
@@ -655,42 +649,72 @@ export class ReportCardsService {
     return [...lines.values()].sort((a, b) => a.localeCompare(b, 'vi'));
   }
 
-  // Phiên bản lớn nhất của mỗi em (cards đã sắp version giảm dần).
-  private latestByStudent(cards: CardRow[]): Map<string, CardRow> {
-    const out = new Map<string, CardRow>();
-    for (const c of cards) if (!out.has(c.studentId.toString())) out.set(c.studentId.toString(), c);
-    return out;
+  // Phiếu đã gửi của các em trong một đợt, kèm nội dung phiên bản mới nhất.
+  private async sentCards(period: { id: bigint; semesterId: bigint }, studentIds: bigint[]): Promise<Map<string, SentView>> {
+    const cards = await loadSentCards(this.prisma, { periodId: period.id, studentId: { in: studentIds } });
+    if (cards.length === 0) return new Map();
+    const [header, rules, facts] = await Promise.all([this.header(), this.calendar.ranking(), this.views.publishedFacts(cards.map((c) => c.studentId), period.semesterId)]);
+    return new Map(
+      cards.map((card) => {
+        const mine = facts.filter((f) => f.studentId === card.studentId).map((f) => ({ ...f, subjectId: f.subjectId.toString(), testDate: day(f.testDate) }));
+        const latest = card.versions[0]!;
+        return [card.studentId.toString(), { card, latest, data: sentCardData(card, latest, { header, rules, facts: mine }) }];
+      }),
+    );
   }
 
-  private ackDto(card: CardRow, currentVersion: number): ReportAckDto {
-    const data = card.data as unknown as ReportCardDataDto;
-    const ack = card.ack!;
+  private sameCard(sent: SentView, classId: bigint, now: ReportCardDataDto): boolean {
+    return sent.card.classId === classId && isDeepStrictEqual(cardContent(sent.data), cardContent(now));
+  }
+
+  // Ghi phiên bản mới của nhiều phiếu trong một transaction. Khoá dòng phiếu rồi kiểm lại số phiên bản: hai cửa sổ cùng gửi thì một bên nhận 409.
+  private async writeVersions(classId: bigint, periodId: bigint, senderId: bigint, next: { studentId: bigint; version: number; data: ReportCardDataDto }[]): Promise<void> {
+    const studentIds = next.map((n) => n.studentId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.reportCard.createMany({ data: studentIds.map((studentId) => ({ periodId, studentId, classId, updatedBy: senderId })), skipDuplicates: true });
+      const mine = { periodId, studentId: { in: studentIds } };
+      await tx.reportCard.updateMany({ where: mine, data: { classId } }); // khoá các dòng phiếu
+      const cards = await tx.reportCard.findMany({ where: mine, select: { id: true, studentId: true, versions: { orderBy: { version: 'desc' }, take: 1, select: { version: true } } } });
+      const cardOf = new Map(cards.map((c) => [c.studentId, c]));
+      const rows = next.map((n) => {
+        const card = cardOf.get(n.studentId)!;
+        if ((card.versions[0]?.version ?? 0) + 1 !== n.version) throw new ConflictException('Phiếu vừa được gửi ở cửa sổ khác, hãy tải lại trang');
+        return versionRows(card.id, n.version, senderId, n.data);
+      });
+      await tx.reportCardVersion.createMany({ data: rows.map((r) => r.version) });
+      await tx.reportCardSubject.createMany({ data: rows.flatMap((r) => r.subjects) });
+      await tx.reportCardRegularScore.createMany({ data: rows.flatMap((r) => r.regularScores) });
+    });
+  }
+
+  private ackDto(card: SentCard, v: CardVersion, currentVersion: number): ReportAckDto {
+    const ack = v.ack!;
     return {
       relation: ack.relation,
       comment: ack.comment,
       ackedAt: ack.ackedAt.toISOString(),
-      version: card.version,
-      current: card.version === currentVersion,
-      sentence: ackSentence({ ackedAt: ack.ackedAt, relation: ack.relation, studentName: data.student.fullName, className: data.className, periodName: data.period.name }),
+      version: v.version,
+      current: v.version === currentVersion,
+      sentence: ackSentence({ ackedAt: ack.ackedAt, relation: ack.relation, studentName: card.student.fullName, className: className(card.class), periodName: card.period.name }),
     };
   }
 
-  private cardDto(card: CardRow): ReportCardDto {
+  private cardDto({ card, latest, data }: SentView): ReportCardDto {
     return {
       periodId: card.periodId.toString(),
       studentId: card.studentId.toString(),
-      version: card.version,
-      sentAt: card.sentAt.toISOString(),
-      data: card.data as unknown as ReportCardDataDto,
-      ack: card.ack ? this.ackDto(card, card.version) : null,
+      version: latest.version,
+      sentAt: latest.sentAt.toISOString(),
+      data,
+      ack: latest.ack ? this.ackDto(card, latest, latest.version) : null,
     };
   }
 
   private periodDto(p: PeriodRow): ReportPeriodDto {
     return {
       id: p.id.toString(),
-      schoolYearId: p.schoolYearId.toString(),
-      schoolYearName: p.schoolYear.name,
+      schoolYearId: p.semester.schoolYearId.toString(),
+      schoolYearName: p.semester.schoolYear.name,
       semesterId: p.semesterId.toString(),
       semesterName: semesterName(p.semester),
       name: p.name,

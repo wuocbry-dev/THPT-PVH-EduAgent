@@ -151,13 +151,11 @@ model User {
   conductRated   ConductRating[] @relation("ConductRater")
 
   // Bước 53: phiếu liên lạc
-  reportPeriodsCreated ReportPeriod[] @relation("ReportPeriodCreator")
-  reportEntries        ReportEntry[]  @relation("ReportEntryStudent")
-  reportEntriesUpdated ReportEntry[]  @relation("ReportEntryUpdater")
-  reportCards          ReportCard[]   @relation("ReportCardStudent")
-  reportCardsSent      ReportCard[]   @relation("ReportCardSender")
-  reportAcks           ReportAck[]    @relation("ReportAckStudent")
-  reportAcksMade       ReportAck[]    @relation("ReportAckActor")
+  reportPeriodsCreated ReportPeriod[]      @relation("ReportPeriodCreator")
+  reportCardsUpdated   ReportCard[]        @relation("ReportCardUpdater")
+  reportCards          ReportCard[]        @relation("ReportCardStudent")
+  reportCardsSent      ReportCardVersion[] @relation("ReportCardSender")
+  reportAcksMade       ReportAck[]         @relation("ReportAckActor")
 
   // Bước 54: mạng xã hội
   socialAccounts        SocialAccount[]      @relation("SocialAccountConnector")
@@ -920,7 +918,6 @@ model SchoolYear {
   termResults    TermResult[]
   rolloversFrom  YearRollover[]       @relation("RolloverFrom")
   rolloversTo    YearRollover[]       @relation("RolloverTo")
-  reportPeriods  ReportPeriod[]
   admissionQuota AdmissionQuota?
 
   @@map("school_years")
@@ -1016,6 +1013,7 @@ model Subject {
   substitutions       TimetableSubstitution[]
   suggestionIssues    TimetableSuggestionIssue[]
   termResultSubjects  TermResultSubject[]
+  reportCardSubjects  ReportCardSubject[]
 
   @@index([roomKindId])
   @@map("subjects")
@@ -1070,7 +1068,6 @@ model SchoolClass {
   conductRatings   ConductRating[]
   editReopens      EditReopen[]
   termResults      TermResult[]
-  reportEntries    ReportEntry[]
   reportCards      ReportCard[]
   dayNotices       ClassDayNotice[]
   suggestionIssues TimetableSuggestionIssue[]
@@ -2696,7 +2693,6 @@ enum ReportRelation {
 
 model ReportPeriod {
   id           BigInt           @id @default(autoincrement())
-  schoolYearId BigInt           @map("school_year_id")
   semesterId   BigInt           @map("semester_id")
   name         String           @db.VarChar(60)
   kind         ReportPeriodKind
@@ -2707,75 +2703,107 @@ model ReportPeriod {
   createdBy    BigInt           @map("created_by")
   createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
 
-  schoolYear SchoolYear    @relation(fields: [schoolYearId], references: [id])
-  semester   Semester      @relation(fields: [semesterId], references: [id])
-  creator    User          @relation("ReportPeriodCreator", fields: [createdBy], references: [id])
-  entries    ReportEntry[]
-  cards      ReportCard[]
+  semester Semester     @relation(fields: [semesterId], references: [id])
+  creator  User         @relation("ReportPeriodCreator", fields: [createdBy], references: [id])
+  cards    ReportCard[]
 
   @@unique([semesterId, name])
-  @@index([schoolYearId])
+  @@index([createdBy])
   @@map("report_periods")
 }
 
-model ReportEntry {
+// Phiếu của một học sinh trong một đợt: phần GVCN nhập (giữa kỳ). Mỗi lần gửi là một phiên bản chỉ thêm.
+model ReportCard {
   id                BigInt       @id @default(autoincrement())
   periodId          BigInt       @map("period_id")
   studentId         BigInt       @map("student_id")
   classId           BigInt       @map("class_id")
-  absencesExcused   Int          @default(0) @map("absences_excused")
-  absencesUnexcused Int          @default(0) @map("absences_unexcused")
+  absencesExcused   Int          @default(0) @map("absences_excused") @db.SmallInt
+  absencesUnexcused Int          @default(0) @map("absences_unexcused") @db.SmallInt
   conductLevel      ResultLevel? @map("conduct_level")
   comment           String?      @db.VarChar(500)
   updatedBy         BigInt       @map("updated_by")
-  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt         DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  period  ReportPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
-  student User         @relation("ReportEntryStudent", fields: [studentId], references: [id])
-  class   SchoolClass  @relation(fields: [classId], references: [id])
-  updater User         @relation("ReportEntryUpdater", fields: [updatedBy], references: [id])
+  period   ReportPeriod        @relation(fields: [periodId], references: [id])
+  student  User                @relation("ReportCardStudent", fields: [studentId], references: [id])
+  class    SchoolClass         @relation(fields: [classId], references: [id])
+  updater  User                @relation("ReportCardUpdater", fields: [updatedBy], references: [id])
+  versions ReportCardVersion[]
 
   @@unique([periodId, studentId])
+  @@index([studentId])
   @@index([classId])
-  @@map("report_entries")
-}
-
-model ReportCard {
-  id        BigInt   @id @default(autoincrement())
-  periodId  BigInt   @map("period_id")
-  studentId BigInt   @map("student_id")
-  classId   BigInt   @map("class_id")
-  version   Int
-  data      Json
-  dataHash  String   @map("data_hash") @db.VarChar(64)
-  sentBy    BigInt   @map("sent_by")
-  sentAt    DateTime @default(now()) @map("sent_at") @db.Timestamptz
-
-  period  ReportPeriod @relation(fields: [periodId], references: [id])
-  student User         @relation("ReportCardStudent", fields: [studentId], references: [id])
-  class   SchoolClass  @relation(fields: [classId], references: [id])
-  sender  User         @relation("ReportCardSender", fields: [sentBy], references: [id])
-  ack     ReportAck?
-
-  @@unique([periodId, studentId, version])
-  @@index([classId, periodId])
+  @@index([updatedBy])
   @@map("report_cards")
 }
 
+model ReportCardVersion {
+  cardId            BigInt       @map("card_id")
+  version           Int          @db.SmallInt
+  learningLevel     ResultLevel? @map("learning_level")
+  conductLevel      ResultLevel? @map("conduct_level")
+  absencesExcused   Int          @map("absences_excused") @db.SmallInt
+  absencesUnexcused Int          @map("absences_unexcused") @db.SmallInt
+  comment           String?      @db.VarChar(500)
+  sentBy            BigInt       @map("sent_by")
+  sentAt            DateTime     @default(now()) @map("sent_at") @db.Timestamptz
+
+  card     ReportCard          @relation(fields: [cardId], references: [id])
+  sender   User                @relation("ReportCardSender", fields: [sentBy], references: [id])
+  subjects ReportCardSubject[]
+  ack      ReportAck?
+
+  @@id([cardId, version])
+  @@index([sentBy])
+  @@map("report_card_versions")
+}
+
+model ReportCardSubject {
+  cardId     BigInt        @map("card_id")
+  version    Int           @db.SmallInt
+  subjectId  BigInt        @map("subject_id")
+  midValue   Decimal?      @map("mid_value") @db.Decimal(4, 2) // môn nhận xét: 1 = Đạt, 0 = Chưa đạt
+  finalValue Decimal?      @map("final_value") @db.Decimal(4, 2)
+  average    Decimal?      @db.Decimal(4, 2)
+  verdict    ScoreVerdict?
+
+  cardVersion   ReportCardVersion        @relation(fields: [cardId, version], references: [cardId, version])
+  subject       Subject                  @relation(fields: [subjectId], references: [id])
+  regularScores ReportCardRegularScore[]
+
+  @@id([cardId, version, subjectId])
+  @@index([subjectId])
+  @@map("report_card_subjects")
+}
+
+model ReportCardRegularScore {
+  cardId    BigInt        @map("card_id")
+  version   Int           @db.SmallInt
+  subjectId BigInt        @map("subject_id")
+  seq       Int           @db.SmallInt
+  value     Decimal?      @db.Decimal(4, 2)
+  verdict   ScoreVerdict?
+
+  subject ReportCardSubject @relation(fields: [cardId, version, subjectId], references: [cardId, version, subjectId])
+
+  @@id([cardId, version, subjectId, seq])
+  @@map("report_card_regular_scores")
+}
+
 model ReportAck {
-  id        BigInt         @id @default(autoincrement())
-  cardId    BigInt         @unique @map("card_id")
-  studentId BigInt         @map("student_id")
-  relation  ReportRelation
-  comment   String?        @db.VarChar(300)
-  ackedAt   DateTime       @default(now()) @map("acked_at") @db.Timestamptz
-  ackedBy   BigInt         @map("acked_by")
+  cardId   BigInt         @map("card_id")
+  version  Int            @db.SmallInt
+  relation ReportRelation
+  comment  String?        @db.VarChar(300)
+  ackedBy  BigInt         @map("acked_by")
+  ackedAt  DateTime       @default(now()) @map("acked_at") @db.Timestamptz
 
-  card    ReportCard @relation(fields: [cardId], references: [id])
-  student User       @relation("ReportAckStudent", fields: [studentId], references: [id])
-  actor   User       @relation("ReportAckActor", fields: [ackedBy], references: [id])
+  cardVersion ReportCardVersion @relation(fields: [cardId, version], references: [cardId, version])
+  actor       User              @relation("ReportAckActor", fields: [ackedBy], references: [id])
 
-  @@index([studentId])
+  @@id([cardId, version])
+  @@index([ackedBy])
   @@map("report_acks")
 }
 

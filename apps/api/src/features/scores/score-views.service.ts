@@ -76,6 +76,7 @@ export interface ScoreFact {
   status: ScoreStatus;
   note: string | null;
   published: boolean;
+  knownAt: Date; // lúc điểm có hiệu lực: lần sửa cuối hoặc lúc công bố, lấy cái muộn hơn
   cancelled: boolean; // đợt đã huỷ (bước 36): chỉ để tra cứu trong sổ điểm, không tính ĐTB
 }
 
@@ -867,17 +868,18 @@ export class ScoreViewsService {
       include: { assessment: { select: { code: true, type: true, testDate: true, subjectId: true, semesterId: true, cancelledAt: true } } },
     });
     if (scores.length === 0) return [];
-    const published = new Set(
+    const published = new Map(
       (
         await this.prisma.assessmentClass.findMany({
           where: { publishedAt: { not: null }, assessmentId: { in: [...new Set(scores.map((s) => s.assessmentId))] } },
-          select: { assessmentId: true, classId: true },
+          select: { assessmentId: true, classId: true, publishedAt: true },
         })
-      ).map((ac) => pairKey(ac.assessmentId, ac.classId)),
+      ).map((ac) => [pairKey(ac.assessmentId, ac.classId), ac.publishedAt!] as const),
     );
     return scores
       .map((s) => ({
         assessmentId: s.assessmentId,
+        knownAt: new Date(Math.max(s.updatedAt.getTime(), published.get(pairKey(s.assessmentId, s.classId))?.getTime() ?? 0)),
         code: s.assessment.code,
         type: s.assessment.type,
         testDate: s.assessment.testDate,

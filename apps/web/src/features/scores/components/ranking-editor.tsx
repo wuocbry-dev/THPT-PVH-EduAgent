@@ -11,7 +11,7 @@ const LEARNING = ["TOT", "KHA", "DAT"] as const;
 const num = (data: FormData, key: string) => Number(String(data.get(key) ?? "").replace(",", "."));
 const dec = (v: number) => String(v).replace(".", ",");
 
-// Ngưỡng xếp loại, môn nhận xét, rèn luyện cả năm, kết quả cuối năm, danh hiệu (khoá `scores.ranking`, bước 34).
+// Ngưỡng xếp loại, môn nhận xét, rèn luyện cả năm, kết quả cuối năm, danh hiệu (bảng grading_policies, bước 34).
 // Tổng kết đã chốt giữ quy tắc lúc chốt; quy tắc mới chỉ áp cho kỳ chưa chốt.
 export function RankingEditor() {
   const rules = useData(getRanking, undefined);

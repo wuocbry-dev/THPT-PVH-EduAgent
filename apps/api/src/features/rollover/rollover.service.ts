@@ -776,8 +776,8 @@ export class RolloverService {
         this.prisma.quizClass.count({ where: cls }),
         this.prisma.libraryItemClass.count({ where: cls }),
         // Bước 53: đợt báo điểm và phiếu liên lạc đã gửi của năm mới.
-        this.prisma.reportPeriod.count({ where: { schoolYearId: toYearId } }),
-        this.prisma.reportCard.count({ where: { period: { schoolYearId: toYearId } } }),
+        this.prisma.reportPeriod.count({ where: { semester: { schoolYearId: toYearId } } }),
+        this.prisma.reportCard.count({ where: { period: { semester: { schoolYearId: toYearId } }, versions: { some: {} } } }),
       ]);
     return undoBlockers({
       performedAt: r.performedAt,

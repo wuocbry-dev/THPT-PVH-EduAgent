@@ -1,9 +1,9 @@
 // Phiếu liên lạc theo đợt (bước 53). Đợt do BGH tạo; GVCN nhập (giữa kỳ), gửi bản chụp cho từng em; cha mẹ xem bằng tài khoản
 // của con và bấm "Xác nhận đã xem". Không tài khoản phụ huynh, không email/Telegram/AI; thông báo chỉ kênh web, không kèm điểm.
 import type { GradingType } from './academic.js';
-import type { RankingRules, ResultLevel } from './ranking.js';
+import type { ResultLevel } from './ranking.js';
 import type { ViewableYearDto } from './rollover.js';
-import type { ScoreFormula, ScoreVerdict } from './scores.js';
+import type { ScoreVerdict } from './scores.js';
 
 export const REPORT_PERIOD_KINDS = ['MID', 'TERM'] as const;
 export type ReportPeriodKind = (typeof REPORT_PERIOD_KINDS)[number];
@@ -54,11 +54,11 @@ export interface ReportPeriodListDto {
   yearClosed: boolean;
 }
 
-// ── Nội dung một phiếu (bản chụp) ──
+// ── Nội dung một phiếu ──
 
 export interface ReportCardCellDto {
   text: string; // "7,5" | "Đ" | "CĐ" | "Vắng (có lý do)" | "Miễn"
-  date: string | null; // YYYY-MM-DD ngày kiểm tra
+  date: string | null; // YYYY-MM-DD ngày kiểm tra; phiếu đã gửi không lưu ngày của từng điểm
 }
 
 export interface ReportCardSubjectDto {
@@ -76,7 +76,7 @@ export interface ReportCardSubjectDto {
 }
 
 export interface ReportCardDataDto {
-  // Đầu phiếu: lưu trong bản chụp nhưng KHÔNG đưa vào băm (sửa cấu hình đầu phiếu không làm cả trường "có thay đổi").
+  // Đầu phiếu luôn theo cấu hình hiện tại (sửa cấu hình không làm cả trường "có thay đổi").
   header: { schoolName: string; authorityLine: string; showMotto: boolean };
   period: { id: string; name: string; kind: ReportPeriodKind; fromDate: string; toDate: string };
   schoolYearName: string;
@@ -91,8 +91,6 @@ export interface ReportCardDataDto {
   learningReasons: string[];
   comment: string | null; // nề nếp (nhận xét của GVCN)
   provisional: boolean; // đợt giữa kỳ
-  formula: ScoreFormula;
-  rules: RankingRules;
 }
 
 export interface ReportAckDto {

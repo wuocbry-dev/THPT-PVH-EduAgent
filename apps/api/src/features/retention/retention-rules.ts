@@ -89,8 +89,10 @@ export const PROTECTED_TABLES = [
   'backups',
   // Bước 53: phiếu liên lạc (đợt, dữ liệu GVCN nhập, bản chụp, xác nhận của cha mẹ) – không bao giờ dọn.
   'report_periods',
-  'report_entries',
   'report_cards',
+  'report_card_versions',
+  'report_card_subjects',
+  'report_card_regular_scores',
   'report_acks',
 ] as const;
 
