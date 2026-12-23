@@ -15,6 +15,7 @@ import { MediaService } from './../src/features/media/media.service.js';
 import type { AuthUser } from './../src/common/types/auth-user.js';
 import { MP4, PNG, WEBM, uploadMedia } from './media-helper.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const EDITOR = 'bientap@pvh.edu.vn';
@@ -61,7 +62,7 @@ describe('Ảnh và video: tải lên, kiểm tra, xoá (F13, e2e)', () => {
       where: { emails: hasLogin({ in: [TEACHER, EDITOR, OTHER, NOBODY] }) },
       select: { id: true },
     });
-    await prisma.post.deleteMany({ where: { title: { startsWith: TAG } } });
+    await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { title: { startsWith: TAG } } }));
     await prisma.media.deleteMany({
       where: { uploadedBy: { in: owners.map((o) => o.id) }, createdAt: { gte: STARTED } },
     });
@@ -116,7 +117,7 @@ describe('Ảnh và video: tải lên, kiểm tra, xoá (F13, e2e)', () => {
       expect(res.body.url).toMatch(new RegExp(`^/media/files/[0-9a-f-]{36}\\.${ext}$`));
 
       const saved = await row(res.body.id);
-      expect(saved).toMatchObject({ status: 'READY', kind, storageKey: res.body.url.split('/').pop() });
+      expect(saved).toMatchObject({ status: 'READY', mimeType: mime, storageKey: res.body.url.split('/').pop() });
       expect(await auditCount('media.presign', res.body.id)).toBe(1);
       expect(await auditCount('media.upload', res.body.id)).toBe(1);
 

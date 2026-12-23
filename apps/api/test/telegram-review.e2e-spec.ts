@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -139,7 +140,7 @@ describe('Telegram báo người duyệt khi có bài gửi duyệt (bước 13,
       const found = await db.user.findMany({ where: { emails: hasLogin({ startsWith: tagLower, endsWith: '@test.pvh.edu.vn' }) } });
       const ids = found.map((u) => u.id);
       await db.agentAction.deleteMany({ where: { userId: { in: ids } } });
-      await db.post.deleteMany({ where: { authorId: { in: ids } } });
+      await withHistoryPurge(db, (tx) => tx.post.deleteMany({ where: { authorId: { in: ids } } }));
       await db.notification.deleteMany({ where: { userId: { in: ids } } });
       await db.auditLog.deleteMany({ where: { OR: [{ userId: { in: ids } }, { action: 'post.review_notify', createdAt: { gte: START } }] } });
       await db.user.deleteMany({ where: { id: { in: ids } } });
@@ -157,7 +158,7 @@ describe('Telegram báo người duyệt khi có bài gửi duyệt (bước 13,
     vi.restoreAllMocks();
     const ids = (await prisma.user.findMany({ where: { emails: hasLogin({ in: TEST_USERS.map((u) => u.email) }) }, select: { id: true } })).map((u) => u.id);
     await prisma.agentAction.deleteMany({ where: { userId: { in: ids } } });
-    await prisma.post.deleteMany({ where: { authorId: { in: ids } } });
+    await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { authorId: { in: ids } } }));
     await prisma.notification.deleteMany({ where: { userId: { in: ids } } });
   });
 

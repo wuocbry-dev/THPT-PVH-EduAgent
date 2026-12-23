@@ -33,6 +33,7 @@ import {
 import { QueueService } from './../src/infrastructure/queue/queue.service.js';
 import { TASK_OPEN } from '../src/features/tasks/task-where.js';
 import { taskFor, taskStatusOf } from './task-status.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -79,7 +80,7 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       await db.notification.deleteMany({
         where: { OR: [{ body: { contains: TAG } }, { title: { endsWith: '/2031' } }] },
       });
-      await db.post.deleteMany({ where: { title: { startsWith: TAG } } });
+      await withHistoryPurge(db, (tx) => tx.post.deleteMany({ where: { title: { startsWith: TAG } } }));
       await db.task.deleteMany({ where: { title: { startsWith: TAG } } });
       await db.auditLog.deleteMany({
         where: { action: { in: ['post.publish', 'task.deadline_scan', 'report.daily'] }, channel: 'scheduler', createdAt: { gte: new Date(START) } },
@@ -461,7 +462,7 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       const log = await prisma.auditLog.findFirst({ where: { action: 'report.daily', channel: 'scheduler' }, orderBy: { id: 'desc' } });
       expect(log?.payload).toMatchObject({ ok: true });
       await prisma.task.delete({ where: { id: task.id } });
-      await prisma.post.delete({ where: { id: post.id } });
+      await withHistoryPurge(prisma, (tx) => tx.post.delete({ where: { id: post.id } }));
     });
   });
 

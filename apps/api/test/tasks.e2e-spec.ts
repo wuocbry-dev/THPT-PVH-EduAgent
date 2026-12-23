@@ -276,12 +276,12 @@ describe('Công việc, hạn chót, lịch sự kiện (F14, F15, e2e)', () => 
   });
 
   describe('lịch sự kiện', () => {
-    const event = (name: string, startH = 48, endH = 50) => ({
-      title: `${TAG} ${name}`,
-      location: 'Hội trường',
-      startAt: inHours(startH),
-      endAt: inHours(endH),
-    });
+    // Một mốc chung cho cả hai đầu để 'bằng nhau' thật sự bằng nhau (không lệch vài mili giây).
+    const event = (name: string, startH = 48, endH = 50) => {
+      const now = Date.now();
+      const at = (h: number) => new Date(now + h * 3_600_000).toISOString();
+      return { title: `${TAG} ${name}`, location: 'Hội trường', startAt: at(startH), endAt: at(endH) };
+    };
 
     it('xem công khai không cần đăng nhập; thêm/sửa/xóa cần quyền biên tập; có audit log', async () => {
       const teacher = await loginAs(TEACHER);

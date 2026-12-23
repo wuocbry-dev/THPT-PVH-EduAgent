@@ -20,6 +20,7 @@ import { UsersService } from './../src/features/users/users.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { resetLimits } from './reset-limits.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = String(Date.now()).slice(-7);
@@ -160,7 +161,7 @@ describe('Chatbot trợ lý – luồng, dừng, ngữ cảnh trang, đánh giá
           ],
         },
       });
-      await prisma.post.deleteMany({ where: { id: postId } });
+      await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { id: postId } }));
     } finally {
       await app.close();
     }

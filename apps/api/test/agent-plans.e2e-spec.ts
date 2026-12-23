@@ -27,6 +27,7 @@ import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.
 import { makeDocx, makePdf, makeZip } from './fixtures/make-documents.js';
 import { resetLimits } from './reset-limits.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = Date.now() % 1_000_000;
@@ -125,9 +126,9 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       const taskIds = (await prisma.task.findMany({ where: { createdBy: { in: userIds } }, select: { id: true } })).map((t) => t.id);
       for (const t of taskIds) await limits.reset('task-remind', t.toString());
       await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
-      await prisma.announcement.deleteMany({ where: { createdBy: { in: userIds } } });
+      await withHistoryPurge(prisma, (tx) => tx.announcement.deleteMany({ where: { createdBy: { in: userIds } } }));
       await prisma.event.deleteMany({ where: { createdBy: { in: userIds } } });
-      await prisma.post.deleteMany({ where: { authorId: { in: userIds } } });
+      await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { authorId: { in: userIds } } }));
       await prisma.media.deleteMany({ where: { uploadedBy: { in: userIds } } });
       await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
       await prisma.auditLog.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { createdAt: { gte: started }, action: { startsWith: 'agent' }, userId: null }] } });
@@ -558,7 +559,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       const copied = json<{ mediaId: string; name: string }>(await callTool(ctx, 'attach_document', { fileId: doc.id.toString() }));
       expect(copied.name).toBe('the-le.pdf');
       const media = await prisma.media.findUniqueOrThrow({ where: { id: BigInt(copied.mediaId) } });
-      expect(media).toMatchObject({ kind: 'DOCUMENT', mimeType: 'application/pdf', uploadedBy: ids.teacher, status: 'READY' });
+      expect(media).toMatchObject({ mimeType: 'application/pdf', uploadedBy: ids.teacher, status: 'READY' });
       const created = json<{ id: string }>(
         await callTool(ctx, 'create_post_with_media', {
           title: `${TAG} Thể lệ thi viết thư UPU`,

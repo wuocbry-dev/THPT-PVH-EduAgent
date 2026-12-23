@@ -135,7 +135,7 @@ describe('Thư viện số (bước 21, e2e)', () => {
   afterAll(async () => {
     const items = await prisma.libraryItem.findMany({ where: { title: { endsWith: RUN } } });
     for (const i of items) for (const key of [i.fileKey, i.pendingKey]) if (key) await files.delete(key);
-    const media = await prisma.media.findMany({ where: { url: { in: items.map((i) => i.coverUrl).filter((u): u is string => !!u) } } });
+    const media = await prisma.media.findMany({ where: { storageKey: { in: items.flatMap((i) => (i.coverUrl ? [i.coverUrl.split('/').pop()!] : [])) } } });
     for (const m of media) await app.get(StorageService).delete(m.storageKey);
     const librarianId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(LIBRARIAN) } })).id;
     await prisma.auditLog.deleteMany({

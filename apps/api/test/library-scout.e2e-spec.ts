@@ -171,7 +171,7 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
     await prisma.libraryReport.deleteMany({ where: { itemId: { in: itemIds } } });
     await prisma.libraryCandidate.deleteMany({ where: { sourceId: { in: sourceIds } } });
     await prisma.libraryItem.deleteMany({ where: { id: { in: itemIds } } });
-    await prisma.media.deleteMany({ where: { url: { in: items.map((i) => i.coverUrl).filter((u): u is string => !!u) } } });
+    await prisma.media.deleteMany({ where: { storageKey: { in: items.flatMap((i) => (i.coverUrl ? [i.coverUrl.split('/').pop()!] : [])) } } });
     await prisma.libraryScoutRun.deleteMany({ where: { createdAt: { gte: started } } });
     await prisma.libraryAllowedSource.deleteMany({ where: { id: { in: sourceIds } } });
     await prisma.notification.deleteMany({ where: { createdAt: { gte: started }, category: { in: ['library_candidates', 'library_flag'] } } });

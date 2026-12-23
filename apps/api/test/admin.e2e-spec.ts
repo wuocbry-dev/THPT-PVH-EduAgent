@@ -10,6 +10,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { resetLimits } from './reset-limits.js';
 import { TASK_OPEN } from '../src/features/tasks/task-where.js';
 import { taskFor } from './task-status.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -374,7 +375,7 @@ describe('Nhật ký, cấu hình, dashboard (F16, F17, e2e)', () => {
       } finally {
         await prisma.task.delete({ where: { id: task.id } });
         await prisma.contact.deleteMany({ where: { subject: TAG } });
-        await prisma.post.deleteMany({ where: { title: { startsWith: TAG } } });
+        await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { title: { startsWith: TAG } } }));
       }
     });
   });

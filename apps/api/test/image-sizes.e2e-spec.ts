@@ -11,6 +11,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { uploadMedia } from './media-helper.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -75,7 +76,7 @@ describe('Kích thước ảnh và bố cục theo kích thước thật (bướ
   afterAll(async () => {
     try {
       const ids = (await prisma.user.findMany({ where: { emails: hasLogin({ in: TEST_USERS.map((u) => u.email) }) }, select: { id: true } })).map((u) => u.id);
-      await prisma.post.deleteMany({ where: { authorId: { in: ids } } });
+      await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { authorId: { in: ids } } }));
       await prisma.media.deleteMany({ where: { uploadedBy: { in: ids } } });
       await prisma.notification.deleteMany({ where: { userId: { in: ids } } });
       await prisma.auditLog.deleteMany({ where: { userId: { in: ids } } });

@@ -12,6 +12,7 @@ import { App } from 'supertest/types.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { MP4, PNG, uploadMedia } from './media-helper.js';
 import { resetLimits } from './reset-limits.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const EDITOR = 'bientap@pvh.edu.vn';
@@ -62,7 +63,7 @@ describe('Website công khai & liên hệ (F01–F07, e2e)', () => {
     );
     const db = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
     try {
-      await db.post.deleteMany({ where: { title: { startsWith: TAG } } });
+      await withHistoryPurge(db, (tx) => tx.post.deleteMany({ where: { title: { startsWith: TAG } } }));
       await db.category.deleteMany({ where: { name: { startsWith: TAG } } });
       await db.contact.deleteMany({ where: { subject: { startsWith: TAG } } });
       await db.systemSetting.deleteMany({ where: { key: `${TAG}.secret` } });

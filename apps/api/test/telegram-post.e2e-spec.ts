@@ -13,6 +13,8 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { MP4, PNG } from './media-helper.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
+import { kindOfMime } from '../src/features/media/media-file.js';
 
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
 const SECRET = 'pvh-e2e-webhook-secret';
@@ -143,7 +145,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
     try {
       const found = await db.user.findMany({ where: { emails: hasLogin({ startsWith: tagLower, endsWith: '@test.pvh.edu.vn' }) } });
       const ids = found.map((u) => u.id);
-      await db.post.deleteMany({ where: { authorId: { in: ids } } });
+      await withHistoryPurge(db, (tx) => tx.post.deleteMany({ where: { authorId: { in: ids } } }));
       await db.media.deleteMany({ where: { uploadedBy: { in: ids } } });
       // Bước 39: tài liệu ở kho riêng tư (tệp trên đĩa đã xoá trước khi đóng app), việc và sự kiện của kế hoạch.
       await db.privateFile.deleteMany({ where: { ownerId: { in: ids } } });
@@ -175,7 +177,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
     // Mỗi test bắt đầu với dữ liệu sạch cho các tài khoản tạm.
     const ids = (await prisma.user.findMany({ where: { emails: hasLogin({ in: TEST_USERS.map((u) => u.email) }) }, select: { id: true } })).map((u) => u.id);
     await prisma.agentAction.deleteMany({ where: { userId: { in: ids } } });
-    await prisma.post.deleteMany({ where: { authorId: { in: ids } } });
+    await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { authorId: { in: ids } } }));
     await prisma.media.deleteMany({ where: { uploadedBy: { in: ids } } });
     for (const id of ids) {
       await limiter.reset('bytes-hour', id.toString());
@@ -289,7 +291,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       await telegram.idle();
 
       const [media] = await mediaOf(TEACHER);
-      expect(media).toMatchObject({ status: 'READY', kind: 'IMAGE', mimeType: 'image/png', size: PNG.length });
+      expect(media).toMatchObject({ status: 'READY', mimeType: 'image/png', size: BigInt(PNG.length) });
       expect(downloads).toHaveLength(1);
       expect(downloads[0]).not.toContain('-s'); // lấy bản ảnh lớn nhất
       expect(existsSync(join(uploadDir, media.storageKey))).toBe(true);
@@ -308,7 +310,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       await webhook(documentUpdate(chat, PNG, 'image/png', 'anh-goc.png', { caption: 'ảnh gốc' }));
       await telegram.idle();
       // Hai tin được xử lý song song nên thứ tự lưu không cố định: chỉ so loại tệp.
-      expect((await mediaOf(TEACHER)).map((m) => m.kind).sort()).toEqual(['IMAGE', 'VIDEO']);
+      expect((await mediaOf(TEACHER)).map((m) => kindOfMime(m.mimeType)).sort()).toEqual(['IMAGE', 'VIDEO']);
       expect(seen).toHaveLength(2);
 
       calls = [];
@@ -460,7 +462,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       expect(seen[0].attachments).toHaveLength(1);
       const [post] = await postsOf(TEACHER, 'bài khai giảng');
       expect(post).toMatchObject({ status: 'DRAFT', source: 'TELEGRAM' });
-      expect(post.thumbnailUrl).toContain('/media/files/');
+      expect(post.thumbnailMediaId).not.toBeNull();
       expect(post.content).toContain('<img');
 
       await webhook(textUpdate(chat, 'cảm ơn'));
@@ -550,7 +552,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       // Hiện ở trang công khai kèm ảnh.
       const pub = await request(app.getHttpServer()).get(`/public/posts/${post.slug}`).expect(200);
       expect(pub.body.content).toContain('<img');
-      expect(pub.body.thumbnailUrl).toBe(post.thumbnailUrl);
+      expect(pub.body.thumbnailUrl).toContain('/media/files/');
       const gallery = await request(app.getHttpServer()).get('/public/gallery').expect(200);
       expect(gallery.body.some((g: { postSlug: string }) => g.postSlug === post.slug)).toBe(true);
 
@@ -680,7 +682,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
         return app.get(mediaService).createFromBuffer(await authUser(PRINCIPAL), PNG, { channel: 'telegram' });
       })();
       const pending = await prisma.media.create({
-        data: { url: '/media/files/x', storageKey: `${'0'.repeat(8)}-0000-4000-8000-${'1'.repeat(12)}.png`, status: 'PENDING', kind: 'IMAGE', mimeType: 'image/png', size: 1, uploadedBy: await userId(TEACHER) },
+        data: { storageKey: `${'0'.repeat(8)}-0000-4000-8000-${'1'.repeat(12)}.png`, status: 'PENDING', mimeType: 'image/png', size: 1, uploadedBy: await userId(TEACHER) },
       });
       const errors: string[] = [];
       fakeAgent(async (call) => {
@@ -802,7 +804,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       await telegram.idle();
       const [post] = await postsOf(TEACHER, 'album dự phòng');
       expect(post.content).toMatch(/^<p>Nội dung<\/p><figure class="gallery" data-layout="grid">(<img [^>]+>){2}<\/figure>$/);
-      expect(post.thumbnailUrl).toContain('/media/files/');
+      expect(post.thumbnailMediaId).not.toBeNull();
     });
 
     it('gửi PDF vào bot: vào kho RIÊNG TƯ (không thành media công khai); chỉ khi nói "đính kèm vào bài" mới chép thành tệp đính kèm', async () => {
@@ -829,7 +831,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       const sources = await prisma.privateFile.findMany({ where: { ownerId: await userId(TEACHER), purpose: 'AGENT_SOURCE' } });
       expect(sources).toEqual([expect.objectContaining({ mimeType: 'application/pdf', status: 'READY' })]);
       const [media] = await mediaOf(TEACHER);
-      expect(media).toMatchObject({ kind: 'DOCUMENT', mimeType: 'application/pdf', status: 'READY' });
+      expect(media).toMatchObject({ mimeType: 'application/pdf', status: 'READY' });
       const [post] = await postsOf(TEACHER, 'bài có thể lệ');
       const attachments = await prisma.postAttachment.findMany({ where: { postId: post.id } });
       expect(attachments).toEqual([expect.objectContaining({ mediaId: media.id, displayName: 'Thể lệ cuộc thi', sortOrder: 0 })]);

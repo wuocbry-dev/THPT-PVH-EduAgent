@@ -42,7 +42,6 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
   let homeroom: Agent; // chủ nhiệm lớp P, không dạy môn A
   let student1: Agent;
   let principalId: string;
-  let yearId: bigint;
   let sem1: { id: bigint; start: string };
   let subjectA: string;
   let clsP: { id: string; name: string };
@@ -108,7 +107,6 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
     principalId = (await principal.get('/auth/me').expect(200)).body.id;
 
     const year = await prisma.schoolYear.findFirstOrThrow({ where: { isCurrent: true }, include: { semesters: { orderBy: { number: 'asc' } } } });
-    yearId = year.id;
     sem1 = { id: year.semesters[0]!.id, start: year.semesters[0]!.startDate.toISOString().slice(0, 10) };
     savedDeadlines = await prisma.scoreDeadline.findMany({ where: { semesterId: sem1.id }, select: { type: true, deadline: true, updatedBy: true } });
     savedLock = await prisma.scoreLock.findUnique({ where: { semesterId: sem1.id }, select: { reason: true, lockedBy: true, lockedAt: true } });

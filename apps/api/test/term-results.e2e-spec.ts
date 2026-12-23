@@ -47,7 +47,6 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
   let commentTeacher: Agent; // dạy môn nhận xét C
   let studentA: Agent;
   let principalId: string;
-  let yearId: bigint;
   let sems: Sem[] = [];
   let cls: { id: string; name: string };
   let tH: Person;
@@ -139,7 +138,6 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
     principalId = (await principal.get('/auth/me').expect(200)).body.id;
 
     const year = await prisma.schoolYear.findFirstOrThrow({ where: { isCurrent: true }, include: { semesters: { orderBy: { number: 'asc' } } } });
-    yearId = year.id;
     sems = year.semesters.map((s) => ({ id: s.id, start: s.startDate.toISOString().slice(0, 10) }));
     const semIds = sems.map((s) => s.id);
     saved = {

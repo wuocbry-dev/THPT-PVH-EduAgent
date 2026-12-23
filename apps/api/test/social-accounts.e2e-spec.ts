@@ -114,7 +114,7 @@ describe('Kết nối Fanpage và ảnh thẻ mạng xã hội (bước 54, e2e)
       .expect(201)).body as SocialCardResultDto;
     mediaIds.push(BigInt(card.mediaId));
     expect(card).toMatchObject({ width: 1080, height: 1350 });
-    expect(await prisma.media.findUniqueOrThrow({ where: { id: BigInt(card.mediaId) } })).toMatchObject({ kind: 'IMAGE', status: 'READY', width: 1080 });
+    expect(await prisma.media.findUniqueOrThrow({ where: { id: BigInt(card.mediaId) } })).toMatchObject({ mimeType: expect.stringMatching(/^image\//), status: 'READY', width: 1080 });
     await admin.post('/social/cards').send({ template: 'notice', fields: { headline: 'x' } }).expect(403);
     await (await loginAs(TEACHER)).post('/social/cards').send({ template: 'notice', fields: { headline: 'x' } }).expect(403);
     await principal.post('/social/cards').send({ template: 'news', fields: { headline: 'Cần ảnh' } }).expect(400); // mẫu Tin tức cần ảnh thật

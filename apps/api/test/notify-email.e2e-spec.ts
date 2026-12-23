@@ -18,6 +18,7 @@ import { MailService } from './../src/infrastructure/mail/mail.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { resetLimits } from './reset-limits.js';
 import { newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -145,7 +146,7 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
     });
     await prisma.emailDelivery.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { refType: 'announcement', refId: { in: anns.map((a) => a.id) } }, { refType: 'event', refId: { in: events.map((e) => e.id) } }] } });
     await prisma.notification.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { refType: 'announcement', refId: { in: anns.map((a) => a.id) } }] } });
-    await prisma.announcement.deleteMany({ where: { id: { in: anns.map((a) => a.id) } } });
+    await withHistoryPurge(prisma, (tx) => tx.announcement.deleteMany({ where: { id: { in: anns.map((a) => a.id) } } }));
     await prisma.event.deleteMany({ where: { id: { in: events.map((e) => e.id) } } });
     await prisma.teachingAssignment.deleteMany({ where: { classId: { in: [clsA, clsB] } } });
     await prisma.classEnrollment.deleteMany({ where: { classId: { in: [clsA, clsB] } } });

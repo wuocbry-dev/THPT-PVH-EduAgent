@@ -15,6 +15,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { RevalidateService } from './../src/infrastructure/revalidate/revalidate.service.js';
 import { PNG, uploadMedia } from './media-helper.js';
 import { hasLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const EDITOR = 'bientap@pvh.edu.vn';
@@ -67,7 +68,7 @@ describe('Sửa bài người khác, bài đã đăng, phiên bản (bước 36,
   afterAll(async () => {
     vi.restoreAllMocks();
     const posts = await prisma.post.findMany({ where: { title: { startsWith: TAG } }, select: { id: true } });
-    await prisma.post.deleteMany({ where: { id: { in: posts.map((p) => p.id) } } });
+    await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { id: { in: posts.map((p) => p.id) } } }));
     await prisma.notification.deleteMany({ where: { title: 'Bài viết đã được chỉnh sửa', createdAt: { gte: startedAt } } });
     await prisma.auditLog.deleteMany({ where: { action: 'post.revise', createdAt: { gte: startedAt } } });
     await app.close();
@@ -159,12 +160,12 @@ describe('Sửa bài người khác, bài đã đăng, phiên bản (bước 36,
     const mk = () => {
       const key = `${randomUUID()}.png`; // khoá đúng định dạng của kho
       return prisma.media.create({
-        data: { url: `/media/files/${key}`, storageKey: key, kind: 'IMAGE', mimeType: 'image/png', size: 1, status: 'PENDING', uploadedBy: uploader.id, createdAt: old },
+        data: { storageKey: key, mimeType: 'image/png', size: 1, status: 'PENDING', uploadedBy: uploader.id, createdAt: old },
       });
     };
     const [kept, gone] = [await mk(), await mk()];
     await prisma.postRevision.create({
-      data: { postId: BigInt(post.id), version: 99, title: 't', content: `<img data-media-id="${kept.id}">`, attachments: [], editorId: uploader.id },
+      data: { postId: BigInt(post.id), version: 99, title: 't', content: `<img data-media-id="${kept.id}">`, editorId: uploader.id },
     });
     await app.get(MediaService).cleanupStale(new Date());
     expect(await prisma.media.findUnique({ where: { id: kept.id } })).not.toBeNull();

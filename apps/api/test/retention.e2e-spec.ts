@@ -13,6 +13,7 @@ import { RetentionService } from './../src/features/retention/retention.service.
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -53,7 +54,7 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
   afterAll(async () => {
     await prisma.auditLog.deleteMany({ where: { OR: [{ action: { contains: TAG } }, { targetType: { contains: TAG } }] } });
     await prisma.notification.deleteMany({ where: { userId: studentId } });
-    await prisma.announcement.deleteMany({ where: { title: { startsWith: TAG } } });
+    await withHistoryPurge(prisma, (tx) => tx.announcement.deleteMany({ where: { title: { startsWith: TAG } } }));
     await prisma.quiz.deleteMany({ where: { title: { startsWith: TAG } } });
     await prisma.libraryItem.deleteMany({ where: { title: { startsWith: TAG } } });
     await prisma.libraryCategory.deleteMany({ where: { name: { startsWith: TAG } } });

@@ -27,6 +27,7 @@ import {
 import { QueueService } from './../src/infrastructure/queue/queue.service.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
 import { taskFor } from './task-status.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -132,8 +133,8 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
       const found = await db.user.findMany({ where: { emails: hasLogin({ startsWith: tagLower, endsWith: '@test.pvh.edu.vn' }) } });
       const ids = found.map((u) => u.id);
       await db.task.deleteMany({ where: { title: { startsWith: TAG } } });
-      await db.post.deleteMany({ where: { title: { startsWith: TAG } } });
-      await db.post.deleteMany({ where: { authorId: { in: ids } } });
+      await withHistoryPurge(db, (tx) => tx.post.deleteMany({ where: { title: { startsWith: TAG } } }));
+      await withHistoryPurge(db, (tx) => tx.post.deleteMany({ where: { authorId: { in: ids } } }));
       await db.notification.deleteMany({ where: { userId: { in: ids } } });
       await db.auditLog.deleteMany({ where: { userId: { in: ids } } });
       await db.auditLog.deleteMany({ where: { action: 'agent_action.expire', createdAt: { gte: START }, userId: null } });

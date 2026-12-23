@@ -30,6 +30,7 @@ import { PrivateStorageService } from './../src/infrastructure/storage/private-s
 import { makePdf } from './fixtures/make-documents.js';
 import { resetLimits } from './reset-limits.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = String(Date.now()).slice(-7);
@@ -208,7 +209,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
         },
       });
       await prisma.libraryItem.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
-      await prisma.post.deleteMany({ where: { slug: { startsWith: `s41-${RUN}` } } });
+      await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { slug: { startsWith: `s41-${RUN}` } } }));
       await prisma.event.deleteMany({ where: { title: { endsWith: ` ${RUN}` } } });
       await prisma.systemAlert.deleteMany({ where: { openedAt: { gte: started }, kind: 'agent_quota' } });
       await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });

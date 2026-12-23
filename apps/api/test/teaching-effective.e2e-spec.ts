@@ -26,6 +26,7 @@ import { UsersService } from './../src/features/users/users.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
 import { newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -144,7 +145,7 @@ describe('Đang dạy lớp theo học kỳ, lớp thiếu chủ nhiệm hoạt 
 
   afterAll(async () => {
     try {
-      await prisma.announcement.deleteMany({ where: { title: { endsWith: RUN } } });
+      await withHistoryPurge(prisma, (tx) => tx.announcement.deleteMany({ where: { title: { endsWith: RUN } } }));
       await prisma.quiz.deleteMany({ where: { subjectId: subject } });
       await prisma.teachingAssignment.deleteMany({ where: { subjectId: subject } });
       await prisma.classEnrollment.deleteMany({ where: { classId: { in: [classX, classZ, classW] } } });

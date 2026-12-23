@@ -9,6 +9,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { MP4, PNG, uploadMedia } from './media-helper.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -80,7 +81,7 @@ describe('Bài viết, chuyên mục, media (F12, F13, e2e)', () => {
     );
     const db = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
     try {
-      await db.post.deleteMany({ where: { title: { startsWith: TAG } } });
+      await withHistoryPurge(db, (tx) => tx.post.deleteMany({ where: { title: { startsWith: TAG } } }));
       await db.category.deleteMany({ where: { name: { startsWith: TAG } } });
     } finally {
       await db.$disconnect();
@@ -389,7 +390,7 @@ describe('Bài viết, chuyên mục, media (F12, F13, e2e)', () => {
       const pending = (
         await teacher.post('/media/presign').send({ filename: 'a.png', mimeType: 'image/png', size: PNG.length }).expect(201)
       ).body;
-      const pendingUrl = (await prisma.media.findUniqueOrThrow({ where: { id: BigInt(pending.id) } })).url;
+      const pendingUrl = `/media/files/${(await prisma.media.findUniqueOrThrow({ where: { id: BigInt(pending.id) } })).storageKey}`;
       await teacher.patch(`/posts/${post.id}`).send({ thumbnailUrl: pendingUrl }).expect(400);
       // Video không làm ảnh đại diện.
       const video = (await uploadMedia(app, teacher, MP4, 'video/mp4')).body;

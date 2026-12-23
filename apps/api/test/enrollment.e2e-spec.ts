@@ -24,6 +24,7 @@ import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { newLogin } from '../src/features/users/user-emails.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -47,7 +48,6 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
   let teacherP: Agent; // dạy môn A lớp P
   let teacherQ: Agent; // dạy môn A lớp Q, chủ nhiệm lớp Q
   let principalId: string;
-  let yearId: bigint;
   let sem1: { id: string; start: string };
   let subjectA: string;
   let clsP: Cls; // khối 11
@@ -116,7 +116,6 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
     principalId = (await principal.get('/auth/me').expect(200)).body.id;
 
     const year = await prisma.schoolYear.findFirstOrThrow({ where: { isCurrent: true }, include: { semesters: { orderBy: { number: 'asc' } } } });
-    yearId = year.id;
     sem1 = { id: year.semesters[0]!.id.toString(), start: year.semesters[0]!.startDate.toISOString().slice(0, 10) };
 
     subjectA = (await admin.post('/academic/subjects').send({ code: tag('CL'), name: `Môn chuyển lớp ${RUN}` }).expect(201)).body.id;
@@ -191,7 +190,7 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
     await prisma.assessment.deleteMany({ where: { id: { in: aIds } } });
     await prisma.timetable.deleteMany({ where: { name: { endsWith: RUN } } });
-    await prisma.announcement.deleteMany({ where: { title: { endsWith: RUN } } });
+    await withHistoryPurge(prisma, (tx) => tx.announcement.deleteMany({ where: { title: { endsWith: RUN } } }));
     await prisma.auditLog.deleteMany({
       where: {
         OR: [

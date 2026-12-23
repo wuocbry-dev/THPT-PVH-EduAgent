@@ -23,6 +23,7 @@ import { encryptToken, parseTokenKey } from './../src/features/social/social-cry
 import { UsersService } from './../src/features/users/users.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
+import { withHistoryPurge } from '../src/infrastructure/database/purge-history.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -148,7 +149,7 @@ describe('Bài mạng xã hội: soạn, hẹn, đăng đúng giờ (bước 54,
     await prisma.socialPost.deleteMany({ where: { id: { in: social.map((s) => s.id) } } });
     const cards = social.flatMap((s) => (s.cardMediaId ? [s.cardMediaId] : []));
     await prisma.media.deleteMany({ where: { OR: [{ id: { in: cards } }, { uploadedBy: BigInt(principalAuth.id), createdAt: { gte: startedAt }, postId: null }] } });
-    await prisma.post.deleteMany({ where: { OR: [{ id: { in: postIds } }, { createdAt: { gte: startedAt }, title: { contains: RUN } }] } });
+    await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { OR: [{ id: { in: postIds } }, { createdAt: { gte: startedAt }, title: { contains: RUN } }] } }));
     if (eventIds.length) await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
     await prisma.agentAction.deleteMany({ where: { userId: BigInt(principalAuth.id), createdAt: { gte: startedAt } } });
     await prisma.notification.deleteMany({ where: { userId: BigInt(principalAuth.id), createdAt: { gte: startedAt } } });
