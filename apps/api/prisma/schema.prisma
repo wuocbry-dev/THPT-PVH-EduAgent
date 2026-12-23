@@ -36,10 +36,11 @@ model Permission {
 model RolePermission {
   roleId       Int        @map("role_id") @db.SmallInt
   permissionId Int        @map("permission_id") @db.SmallInt
-  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([roleId, permissionId])
+  @@index([permissionId])
   @@map("role_permissions")
 }
 
@@ -67,7 +68,7 @@ model User {
   notifyQuietStart   DateTime?  @map("quiet_start") @db.Time
   notifyQuietEnd     DateTime?  @map("quiet_end") @db.Time
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt          DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   emails               UserEmail[]
   roles                UserRole[]
@@ -191,7 +192,7 @@ model UserEmail {
   failCount    Int          @default(0) @map("fail_count") @db.SmallInt
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([userId, purpose])
   @@map("user_emails")
@@ -200,10 +201,11 @@ model UserEmail {
 model UserRole {
   userId BigInt @map("user_id")
   roleId Int    @map("role_id") @db.SmallInt
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([userId, roleId])
+  @@index([roleId])
   @@map("user_roles")
 }
 
@@ -215,10 +217,11 @@ model Category {
   name      String     @db.VarChar(120)
   slug      String     @unique @db.VarChar(120)
   sortOrder Int        @default(0) @map("sort_order")
-  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   children  Category[] @relation("CategoryTree")
   posts     Post[]
 
+  @@index([parentId])
   @@map("categories")
 }
 
@@ -263,20 +266,20 @@ model Post {
   // Bước 36: lần sửa nội dung gần nhất SAU khi bài đã đăng (trang công khai hiện "Cập nhật lúc …").
   revisedAt        DateTime?  @map("revised_at") @db.Timestamptz
 
-  category    Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  author      User             @relation("PostAuthor", fields: [authorId], references: [id])
-  reviewer    User?            @relation("PostReviewer", fields: [reviewerId], references: [id])
-  thumbnail   Media?           @relation("PostThumbnail", fields: [thumbnailMediaId], references: [id], onDelete: SetNull)
+  category    Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  author      User             @relation("PostAuthor", fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewer    User?            @relation("PostReviewer", fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  thumbnail   Media?           @relation("PostThumbnail", fields: [thumbnailMediaId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   media       Media[]          @relation("PostMedia")
   attachments PostAttachment[]
   revisions   PostRevision[]
   socialPosts SocialPost[]
 
   // Scheduler quét bài SCHEDULED có publish_at đã đến hạn.
-  @@index([status, publishAt])
-  @@index([categoryId])
   @@index([authorId])
+  @@index([categoryId])
   @@index([reviewerId])
+  @@index([status, publishAt])
   @@index([thumbnailMediaId])
   @@map("posts")
 }
@@ -307,8 +310,8 @@ model PostAttachment {
   displayName String   @map("display_name") @db.VarChar(150)
   sortOrder   Int      @default(0) @map("sort_order") @db.SmallInt
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
-  post        Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
-  media       Media    @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  post        Post     @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  media       Media    @relation(fields: [mediaId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([postId, mediaId])
   @@index([mediaId])
@@ -330,15 +333,15 @@ model PostRevision {
   note             String?  @db.VarChar(300)
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
-  editor User @relation("PostRevisionEditor", fields: [editorId], references: [id])
+  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  editor User @relation("PostRevisionEditor", fields: [editorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  thumbnail   Media?                   @relation(fields: [thumbnailMediaId], references: [id], onDelete: SetNull)
+  thumbnail   Media?                   @relation(fields: [thumbnailMediaId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   attachments PostRevisionAttachment[]
 
   @@unique([postId, version])
-  @@index([thumbnailMediaId])
   @@index([editorId])
+  @@index([thumbnailMediaId])
   @@map("post_revisions")
 }
 
@@ -357,21 +360,21 @@ model Media {
   width       Int?
   height      Int?
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
-  post        Post?             @relation("PostMedia", fields: [postId], references: [id], onDelete: SetNull)
-  uploader    User              @relation(fields: [uploadedBy], references: [id])
+  post        Post?             @relation("PostMedia", fields: [postId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  uploader    User              @relation(fields: [uploadedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   attachments PostAttachment[]
   socialCards SocialPost[]      @relation("SocialCardMedia")
   socialPosts SocialPostMedia[]
 
-  fileType             FileType                 @relation(fields: [mimeType], references: [mime], onDelete: Restrict)
+  fileType             FileType                 @relation(fields: [mimeType], references: [mime], onDelete: Restrict, onUpdate: NoAction)
   thumbnailOf          Post[]                   @relation("PostThumbnail")
   thumbnailOfRevisions PostRevision[]
   revisionAttachments  PostRevisionAttachment[]
   libraryCovers        LibraryItem[]            @relation("LibraryItemCover")
 
-  @@index([uploadedBy])
-  @@index([postId])
   @@index([mimeType])
+  @@index([postId])
+  @@index([uploadedBy])
   @@map("media")
 }
 
@@ -391,13 +394,16 @@ model Event {
   important          Boolean             @default(false)
   rescheduledFrom    DateTime?           @map("rescheduled_from") @db.Timestamptz
   rescheduleNoticeAt DateTime?           @map("reschedule_notice_at") @db.Timestamptz
-  creator            User                @relation(fields: [createdBy], references: [id])
-  class              SchoolClass?        @relation(fields: [classId], references: [id], onDelete: Cascade)
-  grade              Grade?              @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  creator            User                @relation(fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  class              SchoolClass?        @relation(fields: [classId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  grade              Grade?              @relation(fields: [gradeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   remindOffsets      EventRemindOffset[]
   reminders          EventReminder[]
   socialPosts        SocialPost[]
 
+  @@index([classId])
+  @@index([createdBy])
+  @@index([gradeId])
   @@index([startAt])
   @@map("events")
 }
@@ -440,10 +446,11 @@ model ContactReply {
   error     String?      @db.VarChar(300)
   createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
-  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  author  User    @relation(fields: [authorId], references: [id])
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  author  User    @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@index([contactId, createdAt])
+  @@index([authorId])
+  @@index([contactId])
   @@map("contact_replies")
 }
 
@@ -466,10 +473,11 @@ model Task {
   dueAt       DateTime     @map("due_at") @db.Timestamptz
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
-  creator   User           @relation("TaskCreator", fields: [createdBy], references: [id])
+  creator   User           @relation("TaskCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   assignees TaskAssignee[]
   comments  TaskComment[]
 
+  @@index([createdBy])
   @@index([dueAt])
   @@map("tasks")
 }
@@ -479,7 +487,7 @@ model TaskReminder {
   remindType RemindType @map("remind_type")
   sentAt     DateTime   @default(now()) @map("sent_at") @db.Timestamptz
 
-  assignee TaskAssignee @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
+  assignee TaskAssignee @relation(fields: [assigneeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   // Mỗi mốc nhắc (BEFORE_DUE, OVERDUE) chỉ gửi một lần cho mỗi người nhận của mỗi công việc (A06).
   @@id([assigneeId, remindType])
@@ -508,15 +516,17 @@ model TaskAssignee {
   removedBy   BigInt?            @map("removed_by")
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz
 
-  task        Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  user        User             @relation("TaskAssigneeUser", fields: [userId], references: [id], onDelete: Cascade)
-  remover     User?            @relation("TaskAssigneeRemover", fields: [removedBy], references: [id], onDelete: SetNull)
+  task        Task             @relation(fields: [taskId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user        User             @relation("TaskAssigneeUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  remover     User?            @relation("TaskAssigneeRemover", fields: [removedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   submissions TaskSubmission[]
   comments    TaskComment[]
   reminders   TaskReminder[]
 
   @@unique([taskId, userId])
-  @@index([userId, status])
+  @@index([removedBy])
+  @@index([userId, status], map: "task_assignees_user_status_idx")
+  @@index([userId])
   @@map("task_assignees")
 }
 
@@ -527,10 +537,10 @@ model TaskSubmission {
   content    String?  @db.VarChar(2000)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  assignee TaskAssignee         @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
+  assignee TaskAssignee         @relation(fields: [assigneeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   files    TaskSubmissionFile[]
 
-  @@index([assigneeId, createdAt])
+  @@index([assigneeId])
   @@map("task_submissions")
 }
 
@@ -539,8 +549,8 @@ model TaskSubmissionFile {
   fileId       BigInt @map("file_id")
   position     Int    @default(0) @db.SmallInt
 
-  submission TaskSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  file       PrivateFile    @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  submission TaskSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  file       PrivateFile    @relation(fields: [fileId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([submissionId, fileId])
   @@unique([fileId])
@@ -557,12 +567,13 @@ model TaskComment {
   body       String   @db.VarChar(2000)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  task     Task?         @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  assignee TaskAssignee? @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
-  author   User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  task     Task?         @relation(fields: [taskId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignee TaskAssignee? @relation(fields: [assigneeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  author   User          @relation(fields: [authorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@index([taskId])
   @@index([assigneeId])
+  @@index([authorId])
+  @@index([taskId])
   @@map("task_comments")
 }
 
@@ -579,8 +590,8 @@ model PrivateFile {
   status    MediaStatus @default(PENDING)
   createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
-  owner              User?                    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  fileType           FileType                 @relation(fields: [mimeType], references: [mime], onDelete: Restrict)
+  owner              User?                    @relation(fields: [ownerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  fileType           FileType                 @relation(fields: [mimeType], references: [mime], onDelete: Restrict, onUpdate: NoAction)
   submissionFiles    TaskSubmissionFile[]
   announcementFiles  AnnouncementAttachment[]
   libraryItem        LibraryItem?             @relation("LibraryItemFile")
@@ -589,8 +600,8 @@ model PrivateFile {
   candidateCover     LibraryCandidate?        @relation("LibraryCandidateCover")
   candidateAnswer    LibraryCandidate?        @relation("LibraryCandidateAnswer")
 
-  @@index([ownerId])
   @@index([mimeType])
+  @@index([ownerId])
   @@map("private_files")
 }
 
@@ -601,8 +612,9 @@ model SystemSetting {
   value     String
   updatedBy BigInt?  @map("updated_by")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  updater   User?    @relation(fields: [updatedBy], references: [id], onDelete: SetNull)
+  updater   User?    @relation(fields: [updatedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
+  @@index([updatedBy])
   @@map("system_settings")
 }
 
@@ -621,12 +633,14 @@ model Notification {
   category     String?               @map("category_code") @db.VarChar(40)
   refType      String?               @map("ref_type") @db.VarChar(30)
   refId        BigInt?               @map("ref_id")
-  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  categoryInfo NotificationCategory? @relation(fields: [category], references: [code])
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  categoryInfo NotificationCategory? @relation(fields: [category], references: [code], onDelete: SetNull, onUpdate: NoAction)
 
-  @@index([userId, readAt])
+  @@index([category])
+  @@index([refType, refId], map: "notifications_ref_idx")
   @@index([userId, createdAt])
-  @@index([refType, refId])
+  @@index([userId, readAt], map: "notifications_user_read_idx")
+  @@index([userId])
   @@map("notifications")
 }
 
@@ -662,16 +676,17 @@ model Announcement {
   // Bước 43: thông báo quan trọng – email (và tin Telegram cho người đã liên kết) đúng lúc thông báo hiện ra.
   important   Boolean   @default(false)
 
-  class       SchoolClass?             @relation(fields: [classId], references: [id], onDelete: Cascade)
-  grade       Grade?                   @relation(fields: [gradeId], references: [id], onDelete: Cascade)
-  creator     User                     @relation("AnnouncementCreator", fields: [createdBy], references: [id])
+  class       SchoolClass?             @relation(fields: [classId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  grade       Grade?                   @relation(fields: [gradeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  creator     User                     @relation("AnnouncementCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reads       AnnouncementRead[]
   revisions   AnnouncementRevision[]
   attachments AnnouncementAttachment[]
 
-  @@index([publishAt])
-  @@index([audience, createdAt])
   @@index([classId])
+  @@index([createdBy])
+  @@index([gradeId])
+  @@index([publishAt])
   @@map("announcements")
 }
 
@@ -680,8 +695,8 @@ model AnnouncementRead {
   userId         BigInt   @map("user_id")
   readAt         DateTime @default(now()) @map("read_at") @db.Timestamptz
 
-  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([announcementId, userId])
   @@index([userId])
@@ -697,10 +712,11 @@ model AnnouncementRevision {
   editedBy       BigInt   @map("edited_by")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
-  editor       User         @relation(fields: [editedBy], references: [id])
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  editor       User         @relation(fields: [editedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@index([announcementId, createdAt])
+  @@index([announcementId])
+  @@index([editedBy])
   @@map("announcement_revisions")
 }
 
@@ -710,8 +726,8 @@ model AnnouncementAttachment {
   fileId         BigInt @map("file_id")
   position       Int    @default(0) @db.SmallInt
 
-  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
-  file         PrivateFile  @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  file         PrivateFile  @relation(fields: [fileId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([announcementId, fileId])
   @@unique([fileId])
@@ -742,10 +758,10 @@ model AgentAction {
   confirmedAt DateTime?         @map("confirmed_at") @db.Timestamptz
   result      Json?
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
-  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   steps       AgentActionStep[]
 
-  @@index([userId, status])
+  @@index([userId])
   @@map("agent_actions")
 }
 
@@ -771,7 +787,7 @@ model AgentActionStep {
   status      AgentPlanStepStatus @default(PENDING)
   result      Json?
   error       String?             @db.VarChar(500)
-  action      AgentAction         @relation(fields: [actionId], references: [id], onDelete: Cascade)
+  action      AgentAction         @relation(fields: [actionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([actionId, position])
   @@map("agent_action_steps")
@@ -794,8 +810,8 @@ model AgentPreference {
   sendTime   DateTime            @default(dbgenerated("'06:30:00'::time without time zone")) @map("send_time") @db.Time
   channel    PrefChannel         @default(auto)
   lastSentOn DateTime?           @map("last_sent_on") @db.Date
-  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz
-  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt  DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([userId, kind])
   @@map("agent_preferences")
@@ -823,12 +839,11 @@ model AgentRoutine {
   failCount      Int                   @default(0) @map("fail_count") @db.SmallInt
   disabledReason String?               @map("disabled_reason") @db.VarChar(200)
   createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz
-  owner          User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  updatedAt      DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  owner          User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   weekdays       AgentRoutineWeekday[]
 
   @@index([ownerId])
-  @@index([enabled])
   @@map("agent_routines")
 }
 
@@ -842,11 +857,12 @@ model AuditLog {
   payload    Json?
   ip         String?         @db.Inet
   createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz
-  user       User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user       User?           @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   feedback   AgentFeedback[]
 
   @@index([createdAt])
-  @@index([userId, createdAt])
+  @@index([userId, createdAt], map: "audit_logs_user_created_idx")
+  @@index([userId])
   @@map("audit_logs")
 }
 
@@ -877,13 +893,14 @@ model AgentFeedback {
   rating    AgentFeedbackRating
   reason    AgentFeedbackReason?
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  run  AuditLog @relation(fields: [runId], references: [id], onDelete: Cascade)
-  user User     @relation("AgentFeedbackUser", fields: [userId], references: [id], onDelete: Cascade)
+  run  AuditLog @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user User     @relation("AgentFeedbackUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([runId, userId])
   @@index([createdAt])
+  @@index([userId])
   @@map("agent_feedback")
 }
 
@@ -916,7 +933,7 @@ model Semester {
   startDate    DateTime @map("start_date") @db.Date
   endDate      DateTime @map("end_date") @db.Date
 
-  schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id], onDelete: Cascade)
+  schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   teachingAssignments TeachingAssignment[]
 
   timetables           Timetable[]
@@ -984,8 +1001,8 @@ model Subject {
   roomKindId    BigInt?     @map("room_kind_id")
   prefersDouble Boolean     @default(false) @map("prefers_double")
 
-  department          Department?                @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  roomKind            RoomKind?                  @relation(fields: [roomKindId], references: [id], onDelete: SetNull)
+  department          Department?                @relation(fields: [departmentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  roomKind            RoomKind?                  @relation(fields: [roomKindId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   combinations        CombinationSubject[]
   periodQuotas        SubjectPeriodQuota[]
   classQuotas         ClassPeriodQuota[]
@@ -1001,6 +1018,7 @@ model Subject {
   termResultSubjects  TermResultSubject[]
   reportCardSubjects  ReportCardSubject[]
 
+  @@index([departmentId])
   @@index([roomKindId])
   @@map("subjects")
 }
@@ -1011,7 +1029,7 @@ model Room {
   name       String @unique @db.VarChar(100)
   roomKindId BigInt @map("room_kind_id")
 
-  roomKind RoomKind @relation(fields: [roomKindId], references: [id])
+  roomKind RoomKind @relation(fields: [roomKindId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   timetableSlots TimetableSlot[]
 
@@ -1029,10 +1047,10 @@ model SchoolClass {
   combinationId     BigInt? @map("combination_id")
   homeroomTeacherId BigInt? @map("homeroom_teacher_id")
 
-  grade               Grade                @relation(fields: [gradeId], references: [id])
-  schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id])
-  combination         SubjectCombination?  @relation(fields: [combinationId], references: [id], onDelete: SetNull)
-  homeroomTeacher     TeacherProfile?      @relation(fields: [homeroomTeacherId], references: [userId], onDelete: SetNull)
+  grade               Grade                @relation(fields: [gradeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  combination         SubjectCombination?  @relation(fields: [combinationId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  homeroomTeacher     TeacherProfile?      @relation(fields: [homeroomTeacherId], references: [userId], onDelete: SetNull, onUpdate: NoAction)
   enrollments         ClassEnrollment[]
   transfersOut        ClassTransfer[]      @relation("ClassTransferFrom")
   transfersIn         ClassTransfer[]      @relation("ClassTransferTo")
@@ -1058,8 +1076,9 @@ model SchoolClass {
   suggestionIssues TimetableSuggestionIssue[]
 
   @@unique([schoolYearId, gradeId, section])
-  @@index([homeroomTeacherId])
   @@index([combinationId])
+  @@index([gradeId])
+  @@index([homeroomTeacherId])
   @@map("classes")
 }
 
@@ -1070,8 +1089,8 @@ model TeacherProfile {
   // Định mức tiết/tuần riêng của giáo viên (giảm tiết cho chủ nhiệm, tổ trưởng…); rỗng = dùng mặc định chung (teaching.default_quota).
   weeklyQuota  Int?    @map("weekly_quota") @db.SmallInt
 
-  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   homeroomClasses     SchoolClass[]
   teachingAssignments TeachingAssignment[]
@@ -1079,6 +1098,7 @@ model TeacherProfile {
   absences            TeacherAbsence[]
   substitutionsTaken  TimetableSubstitution[]
 
+  @@index([departmentId])
   @@map("teacher_profiles")
 }
 
@@ -1095,7 +1115,7 @@ model StudentProfile {
   birthDate   DateTime? @map("birth_date") @db.Date
   gender      Gender?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   enrollments      ClassEnrollment[]
   transfersAbout   ClassTransfer[]
@@ -1121,11 +1141,12 @@ model ClassEnrollment {
   leftAt    DateTime?        @map("left_at") @db.Date
   note      String?          @db.VarChar(500)
 
-  student StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Cascade)
-  class   SchoolClass    @relation(fields: [classId], references: [id])
+  student StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Cascade, onUpdate: NoAction)
+  class   SchoolClass    @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@unique([studentId, classId])
-  @@index([classId, status])
+  @@index([classId, status], map: "class_enrollments_class_status_idx")
+  @@index([classId])
   @@map("class_enrollments")
 }
 
@@ -1152,13 +1173,14 @@ model ClassTransfer {
   performedBy   BigInt?  @map("performed_by")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  student   StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Cascade)
-  fromClass SchoolClass    @relation("ClassTransferFrom", fields: [fromClassId], references: [id])
-  toClass   SchoolClass    @relation("ClassTransferTo", fields: [toClassId], references: [id])
-  actor     User?          @relation("ClassTransferActor", fields: [performedBy], references: [id], onDelete: SetNull)
+  student   StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Cascade, onUpdate: NoAction)
+  fromClass SchoolClass    @relation("ClassTransferFrom", fields: [fromClassId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  toClass   SchoolClass    @relation("ClassTransferTo", fields: [toClassId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor     User?          @relation("ClassTransferActor", fields: [performedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
-  @@index([studentId])
   @@index([fromClassId])
+  @@index([performedBy])
+  @@index([studentId])
   @@index([toClassId])
   @@map("class_transfers")
 }
@@ -1173,11 +1195,13 @@ model SubjectPeriodQuota {
   subjectId      BigInt @map("subject_id")
   periodsPerWeek Int    @map("periods_per_week") @db.SmallInt
 
-  schoolYear SchoolYear @relation(fields: [schoolYearId], references: [id], onDelete: Cascade)
-  grade      Grade      @relation(fields: [gradeId], references: [id])
-  subject    Subject    @relation(fields: [subjectId], references: [id])
+  schoolYear SchoolYear @relation(fields: [schoolYearId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  grade      Grade      @relation(fields: [gradeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  subject    Subject    @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([schoolYearId, gradeId, subjectId])
+  @@index([gradeId])
+  @@index([subjectId])
   @@map("subject_period_quotas")
 }
 
@@ -1187,10 +1211,11 @@ model ClassPeriodQuota {
   subjectId      BigInt @map("subject_id")
   periodsPerWeek Int    @map("periods_per_week") @db.SmallInt
 
-  class   SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
-  subject Subject     @relation(fields: [subjectId], references: [id])
+  class   SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject Subject     @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([classId, subjectId])
+  @@index([subjectId])
   @@map("class_period_quotas")
 }
 
@@ -1205,13 +1230,16 @@ model TeachingAssignment {
   periodsPerWeek Int      @map("periods_per_week") @db.SmallInt
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  semester Semester?      @relation(fields: [semesterId], references: [id])
-  class    SchoolClass    @relation(fields: [classId], references: [id])
-  subject  Subject        @relation(fields: [subjectId], references: [id])
-  teacher  TeacherProfile @relation(fields: [teacherId], references: [userId])
+  semester Semester?      @relation(fields: [semesterId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  class    SchoolClass    @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  subject  Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  teacher  TeacherProfile @relation(fields: [teacherId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
 
+  // Cả năm (học kỳ rỗng) cũng chỉ một phân công: NULLS NOT DISTINCT đặt ở migration.
+  @@unique([classId, subjectId, semesterId])
+  @@index([semesterId])
+  @@index([subjectId])
   @@index([teacherId])
-  @@index([classId])
   @@map("teaching_assignments")
 }
 
@@ -1248,14 +1276,16 @@ model Timetable {
   publishedBy   BigInt?         @map("published_by")
   publishedAt   DateTime?       @map("published_at") @db.Timestamptz
 
-  semester          Semester              @relation(fields: [semesterId], references: [id])
-  creator           User                  @relation("TimetableCreator", fields: [createdBy], references: [id])
-  publisher         User?                 @relation("TimetablePublisher", fields: [publishedBy], references: [id])
+  semester          Semester              @relation(fields: [semesterId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  creator           User                  @relation("TimetableCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  publisher         User?                 @relation("TimetablePublisher", fields: [publishedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   slots             TimetableSlot[]
   suggestionsFrom   TimetableSuggestion[] @relation("SuggestionBase")
   suggestionsResult TimetableSuggestion[] @relation("SuggestionResult")
 
-  @@index([semesterId, status])
+  @@index([createdBy])
+  @@index([publishedBy])
+  @@index([semesterId])
   @@map("timetables")
 }
 
@@ -1272,15 +1302,15 @@ model TimetableSlot {
   // Bước 40: BGH khoá ô; gợi ý xếp lịch giữ nguyên các ô khoá của phiên bản gốc.
   locked      Boolean @default(false)
 
-  timetable Timetable   @relation(fields: [timetableId], references: [id], onDelete: Cascade)
-  class     SchoolClass @relation(fields: [classId], references: [id])
-  subject   Subject     @relation(fields: [subjectId], references: [id])
-  room      Room?       @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  timetable Timetable   @relation(fields: [timetableId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  class     SchoolClass @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  subject   Subject     @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  room      Room?       @relation(fields: [roomId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([timetableId, classId, day, period])
   @@index([classId])
-  @@index([subjectId])
   @@index([roomId])
+  @@index([subjectId])
   @@map("timetable_slots")
 }
 
@@ -1301,7 +1331,7 @@ model FixedPeriod {
   period  Int             @db.SmallInt
   gradeId BigInt?         @map("grade_id")
 
-  grade Grade? @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  grade Grade? @relation(fields: [gradeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([gradeId, day, period])
   @@map("fixed_periods")
@@ -1314,7 +1344,7 @@ model TeacherUnavailability {
   period    Int     @db.SmallInt
   note      String? @db.VarChar(200)
 
-  teacher TeacherProfile @relation(fields: [teacherId], references: [userId], onDelete: Cascade)
+  teacher TeacherProfile @relation(fields: [teacherId], references: [userId], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([teacherId, day, period])
   @@map("teacher_unavailability")
@@ -1358,13 +1388,16 @@ model TimetableSuggestion {
   startedAt       DateTime?                 @map("started_at") @db.Timestamptz
   finishedAt      DateTime?                 @map("finished_at") @db.Timestamptz
 
-  semester      Semester                   @relation(fields: [semesterId], references: [id], onDelete: Cascade)
-  baseVersion   Timetable?                 @relation("SuggestionBase", fields: [baseVersionId], references: [id], onDelete: SetNull)
-  resultVersion Timetable?                 @relation("SuggestionResult", fields: [resultVersionId], references: [id], onDelete: SetNull)
-  creator       User                       @relation("SuggestionCreator", fields: [createdBy], references: [id])
+  semester      Semester                   @relation(fields: [semesterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  baseVersion   Timetable?                 @relation("SuggestionBase", fields: [baseVersionId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  resultVersion Timetable?                 @relation("SuggestionResult", fields: [resultVersionId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  creator       User                       @relation("SuggestionCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   issues        TimetableSuggestionIssue[]
 
-  @@index([semesterId, createdAt])
+  @@index([baseVersionId])
+  @@index([createdBy])
+  @@index([resultVersionId])
+  @@index([semesterId])
   @@map("timetable_suggestions")
 }
 
@@ -1376,11 +1409,13 @@ model TimetableSuggestionIssue {
   subjectId    BigInt @map("subject_id")
   reason       String @db.VarChar(300)
 
-  suggestion TimetableSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
-  class      SchoolClass         @relation(fields: [classId], references: [id], onDelete: Cascade)
-  subject    Subject             @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  suggestion TimetableSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  class      SchoolClass         @relation(fields: [classId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject    Subject             @relation(fields: [subjectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([suggestionId, seq])
+  @@index([classId])
+  @@index([subjectId])
   @@map("timetable_suggestion_issues")
 }
 
@@ -1404,11 +1439,12 @@ model TeacherAbsence {
   createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
   cancelledAt DateTime?      @map("cancelled_at") @db.Timestamptz
 
-  teacher       TeacherProfile          @relation(fields: [teacherId], references: [userId], onDelete: Cascade)
-  creator       User                    @relation("AbsenceCreator", fields: [createdBy], references: [id])
+  teacher       TeacherProfile          @relation(fields: [teacherId], references: [userId], onDelete: Cascade, onUpdate: NoAction)
+  creator       User                    @relation("AbsenceCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   substitutions TimetableSubstitution[]
 
-  @@index([teacherId, fromDate])
+  @@index([createdBy])
+  @@index([teacherId])
   @@map("teacher_absences")
 }
 
@@ -1429,15 +1465,21 @@ model TimetableSubstitution {
   cancelledBy         BigInt?   @map("cancelled_by")
   cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz
 
-  class      SchoolClass     @relation(fields: [classId], references: [id])
-  subject    Subject         @relation(fields: [subjectId], references: [id])
-  canceller  User?           @relation("SubstitutionCanceller", fields: [cancelledBy], references: [id])
-  substitute TeacherProfile? @relation(fields: [substituteTeacherId], references: [userId])
-  creator    User            @relation("SubstitutionCreator", fields: [createdBy], references: [id])
-  absence    TeacherAbsence? @relation(fields: [absenceId], references: [id], onDelete: SetNull)
+  class      SchoolClass     @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  subject    Subject         @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  canceller  User?           @relation("SubstitutionCanceller", fields: [cancelledBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  substitute TeacherProfile? @relation(fields: [substituteTeacherId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  creator    User            @relation("SubstitutionCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  absence    TeacherAbsence? @relation(fields: [absenceId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
+  @@index([absenceId])
+  @@index([cancelledBy])
+  @@index([classId])
+  @@index([createdBy])
   @@index([date], map: "timetable_substitutions_date_idx")
+  @@index([subjectId])
   @@index([substituteTeacherId, date])
+  @@index([substituteTeacherId])
   @@map("timetable_substitutions")
 }
 
@@ -1449,7 +1491,7 @@ model ClassDayNotice {
   kind    ClassNoticeKind
   sentAt  DateTime        @default(now()) @map("sent_at") @db.Timestamptz
 
-  class SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  class SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([classId, date, kind])
   @@map("class_day_notices")
@@ -1508,17 +1550,21 @@ model Assessment {
   cancelledBy   BigInt?        @map("cancelled_by")
   cancelReason  String?        @map("cancel_reason") @db.VarChar(300)
 
-  semester    Semester          @relation(fields: [semesterId], references: [id])
-  subject     Subject           @relation(fields: [subjectId], references: [id])
-  grade       Grade?            @relation(fields: [gradeId], references: [id])
-  creator     User              @relation("AssessmentCreator", fields: [createdBy], references: [id])
-  canceller   User?             @relation("AssessmentCanceller", fields: [cancelledBy], references: [id], onDelete: SetNull)
+  semester    Semester          @relation(fields: [semesterId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  subject     Subject           @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  grade       Grade?            @relation(fields: [gradeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  creator     User              @relation("AssessmentCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  canceller   User?             @relation("AssessmentCanceller", fields: [cancelledBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   classes     AssessmentClass[]
   scores      Score[]
   history     ScoreHistory[]
   adjustments ScoreAdjustment[]
 
-  @@index([semesterId, subjectId])
+  @@index([cancelledBy])
+  @@index([createdBy])
+  @@index([gradeId])
+  @@index([semesterId])
+  @@index([subjectId])
   @@map("assessments")
 }
 
@@ -1529,13 +1575,14 @@ model AssessmentClass {
   publishedAt  DateTime? @map("published_at") @db.Timestamptz
   publishedBy  BigInt?   @map("published_by")
 
-  assessment Assessment  @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
-  class      SchoolClass @relation(fields: [classId], references: [id])
-  publisher  User?       @relation("AssessmentPublisher", fields: [publishedBy], references: [id])
+  assessment Assessment  @relation(fields: [assessmentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  class      SchoolClass @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  publisher  User?       @relation("AssessmentPublisher", fields: [publishedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   scores     Score[]
 
   @@id([assessmentId, classId])
   @@index([classId])
+  @@index([publishedBy])
   @@map("assessment_classes")
 }
 
@@ -1550,15 +1597,17 @@ model Score {
   note         String?       @db.VarChar(200)
   enteredBy    BigInt        @map("entered_by")
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  assessment      Assessment      @relation(fields: [assessmentId], references: [id])
-  student         StudentProfile  @relation(fields: [studentId], references: [userId])
-  assessmentClass AssessmentClass @relation(fields: [assessmentId, classId], references: [assessmentId, classId], onDelete: Restrict)
-  enteredByUser   User            @relation("ScoreEnteredBy", fields: [enteredBy], references: [id])
+  assessment      Assessment      @relation(fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  student         StudentProfile  @relation(fields: [studentId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  assessmentClass AssessmentClass @relation(fields: [assessmentId, classId], references: [assessmentId, classId], onDelete: Restrict, onUpdate: NoAction)
+  enteredByUser   User            @relation("ScoreEnteredBy", fields: [enteredBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([assessmentId, studentId])
-  @@index([classId])
+  @@index([assessmentId, classId])
+  @@index([enteredBy])
+  @@index([studentId])
   @@map("scores")
 }
 
@@ -1597,12 +1646,16 @@ model ScoreHistory {
   approvedBy   BigInt?       @map("approved_by")
   changedAt    DateTime      @default(now()) @map("changed_at") @db.Timestamptz
 
-  assessment Assessment     @relation(fields: [assessmentId], references: [id])
-  student    StudentProfile @relation(fields: [studentId], references: [userId])
-  changer    User           @relation("ScoreHistoryChanger", fields: [changedBy], references: [id])
-  approver   User?          @relation("ScoreHistoryApprover", fields: [approvedBy], references: [id])
+  assessment Assessment     @relation(fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  student    StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  changer    User           @relation("ScoreHistoryChanger", fields: [changedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  approver   User?          @relation("ScoreHistoryApprover", fields: [approvedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@index([assessmentId, studentId])
+  @@index([approvedBy])
+  @@index([assessmentId, studentId], map: "score_history_assessment_student_idx")
+  @@index([assessmentId])
+  @@index([changedBy])
+  @@index([studentId])
   @@map("score_history")
 }
 
@@ -1614,12 +1667,13 @@ model ScoreDeadline {
   type       AssessmentType @map("assessment_type")
   deadline   DateTime       @db.Timestamptz
   updatedBy  BigInt         @map("updated_by")
-  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt  DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade)
-  updater  User     @relation("ScoreDeadlineUpdater", fields: [updatedBy], references: [id])
+  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  updater  User     @relation("ScoreDeadlineUpdater", fields: [updatedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([semesterId, type])
+  @@index([updatedBy])
   @@map("score_deadlines")
 }
 
@@ -1630,9 +1684,10 @@ model ScoreLock {
   lockedBy   BigInt   @map("locked_by")
   lockedAt   DateTime @default(now()) @map("locked_at") @db.Timestamptz
 
-  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade)
-  locker   User     @relation("ScoreLocker", fields: [lockedBy], references: [id])
+  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  locker   User     @relation("ScoreLocker", fields: [lockedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([lockedBy])
   @@map("score_locks")
 }
 
@@ -1666,13 +1721,15 @@ model ScoreAdjustment {
   reviewedAt   DateTime?             @map("reviewed_at") @db.Timestamptz
   reviewNote   String?               @map("review_note") @db.VarChar(300)
 
-  assessment Assessment     @relation(fields: [assessmentId], references: [id])
-  student    StudentProfile @relation(fields: [studentId], references: [userId])
-  requester  User           @relation("ScoreAdjustmentRequester", fields: [requestedBy], references: [id])
-  reviewer   User?          @relation("ScoreAdjustmentReviewer", fields: [reviewedBy], references: [id])
+  assessment Assessment     @relation(fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  student    StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  requester  User           @relation("ScoreAdjustmentRequester", fields: [requestedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewer   User?          @relation("ScoreAdjustmentReviewer", fields: [reviewedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@index([status])
-  @@index([assessmentId, studentId])
+  @@index([assessmentId])
+  @@index([requestedBy])
+  @@index([reviewedBy])
+  @@index([studentId])
   @@map("score_adjustments")
 }
 
@@ -1700,15 +1757,17 @@ model ConductRating {
   absencesUnexcused Int         @default(0) @map("absences_unexcused") @db.SmallInt
   ratedBy           BigInt      @map("rated_by")
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt         DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  student  StudentProfile @relation(fields: [studentId], references: [userId])
-  semester Semester       @relation(fields: [semesterId], references: [id])
-  class    SchoolClass    @relation(fields: [classId], references: [id])
-  rater    User           @relation("ConductRater", fields: [ratedBy], references: [id])
+  student  StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  semester Semester       @relation(fields: [semesterId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  class    SchoolClass    @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  rater    User           @relation("ConductRater", fields: [ratedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([studentId, semesterId])
-  @@index([classId, semesterId])
+  @@index([classId])
+  @@index([ratedBy])
+  @@index([semesterId])
   @@map("conduct_ratings")
 }
 
@@ -1728,11 +1787,13 @@ model ConductHistory {
   changedBy            BigInt        @map("changed_by")
   changedAt            DateTime      @default(now()) @map("changed_at") @db.Timestamptz
 
-  student  StudentProfile @relation(fields: [studentId], references: [userId])
-  semester Semester       @relation(fields: [semesterId], references: [id])
-  changer  User           @relation("ConductHistoryChanger", fields: [changedBy], references: [id])
+  student  StudentProfile @relation(fields: [studentId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  semester Semester       @relation(fields: [semesterId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  changer  User           @relation("ConductHistoryChanger", fields: [changedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@index([studentId, semesterId])
+  @@index([changedBy])
+  @@index([semesterId])
+  @@index([studentId])
   @@map("conduct_history")
 }
 
@@ -1771,19 +1832,19 @@ model TermResult {
   finalizedAt  DateTime  @default(now()) @map("finalized_at") @db.Timestamptz
   publishedAt  DateTime? @map("published_at") @db.Timestamptz
 
-  schoolYear SchoolYear          @relation(fields: [schoolYearId], references: [id])
-  student    StudentProfile      @relation(fields: [studentId], references: [userId])
-  class      SchoolClass         @relation(fields: [classId], references: [id])
-  policy     GradingPolicy       @relation(fields: [policyId], references: [id])
-  finalizer  User                @relation("TermResultFinalizer", fields: [finalizedBy], references: [id])
+  schoolYear SchoolYear          @relation(fields: [schoolYearId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  student    StudentProfile      @relation(fields: [studentId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  class      SchoolClass         @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  policy     GradingPolicy       @relation(fields: [policyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  finalizer  User                @relation("TermResultFinalizer", fields: [finalizedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   versions   TermResultVersion[]
 
   // UNIQUE NULLS NOT DISTINCT (migration): mỗi em một kết quả cho mỗi học kỳ và một cho cả năm.
   @@unique([studentId, schoolYearId, term])
-  @@index([schoolYearId])
   @@index([classId])
-  @@index([policyId])
   @@index([finalizedBy])
+  @@index([policyId])
+  @@index([schoolYearId])
   @@map("term_results")
 }
 
@@ -1802,8 +1863,8 @@ model TermResultVersion {
   changedBy    BigInt           @map("changed_by")
   changedAt    DateTime         @default(now()) @map("changed_at") @db.Timestamptz
 
-  termResult TermResult          @relation(fields: [termResultId], references: [id], onDelete: Restrict)
-  changer    User                @relation("TermResultVersionChanger", fields: [changedBy], references: [id])
+  termResult TermResult          @relation(fields: [termResultId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  changer    User                @relation("TermResultVersionChanger", fields: [changedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   subjects   TermResultSubject[]
 
   @@id([termResultId, version])
@@ -1820,8 +1881,8 @@ model TermResultSubject {
   retestValue   Decimal?      @map("retest_value") @db.Decimal(4, 2) // môn nhận xét: 1 = Đạt, 0 = Chưa đạt
   missingReason String?       @map("missing_reason") @db.VarChar(200)
 
-  result  TermResultVersion @relation(fields: [termResultId, version], references: [termResultId, version], onDelete: Restrict)
-  subject Subject           @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  result  TermResultVersion @relation(fields: [termResultId, version], references: [termResultId, version], onDelete: Restrict, onUpdate: NoAction)
+  subject Subject           @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([termResultId, version, subjectId])
   @@index([subjectId])
@@ -1855,7 +1916,7 @@ model GradingPolicy {
   createdBy           BigInt?  @map("created_by")
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  creator     User?        @relation("GradingPolicyCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  creator     User?        @relation("GradingPolicyCreator", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   termResults TermResult[]
 
   @@index([createdBy])
@@ -1960,7 +2021,7 @@ model LibraryAllowedSource {
   failStreak Int               @default(0) @map("fail_streak") @db.SmallInt
   lastError  String?           @map("last_error") @db.VarChar(200)
   createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt  DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt  DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   // Trang danh mục cho scout đọc khi không có tìm kiếm web (https, thuộc đúng tên miền).
   catalogUrls LibrarySourceCatalogUrl[]
@@ -2026,15 +2087,14 @@ model LibraryScoutRun {
   startedAt       DateTime?             @map("started_at") @db.Timestamptz
   finishedAt      DateTime?             @map("finished_at") @db.Timestamptz
 
-  requester  User?              @relation("LibraryScoutRunRequester", fields: [requestedBy], references: [id], onDelete: SetNull)
-  subject    Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  grade      Grade?             @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  requester  User?              @relation("LibraryScoutRunRequester", fields: [requestedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  subject    Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  grade      Grade?             @relation(fields: [gradeId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   candidates LibraryCandidate[]
 
-  @@index([createdAt])
+  @@index([gradeId])
   @@index([requestedBy])
   @@index([subjectId])
-  @@index([gradeId])
   @@map("library_scout_runs")
 }
 
@@ -2080,26 +2140,26 @@ model LibraryCandidate {
   // Bước 45: lượt tìm tạo ra đề xuất (lượt bị dọn sau 180 ngày thì để trống).
   runId         BigInt?                @map("run_id")
   createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt     DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  run         LibraryScoutRun?        @relation(fields: [runId], references: [id], onDelete: SetNull)
-  source      LibraryAllowedSource    @relation(fields: [sourceId], references: [id], onDelete: Restrict)
-  subject     Subject?                @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  grade       Grade?                  @relation(fields: [gradeId], references: [id], onDelete: SetNull)
-  file        PrivateFile?            @relation("LibraryCandidateFile", fields: [fileId], references: [id], onDelete: SetNull)
-  coverFile   PrivateFile?            @relation("LibraryCandidateCover", fields: [coverFileId], references: [id], onDelete: SetNull)
-  answerFile  PrivateFile?            @relation("LibraryCandidateAnswer", fields: [answerFileId], references: [id], onDelete: SetNull)
-  reviewer    User?                   @relation("LibraryCandidateReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
-  libraryItem LibraryItem?            @relation(fields: [libraryItemId], references: [id], onDelete: SetNull)
+  run         LibraryScoutRun?        @relation(fields: [runId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  source      LibraryAllowedSource    @relation(fields: [sourceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  subject     Subject?                @relation(fields: [subjectId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  grade       Grade?                  @relation(fields: [gradeId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  file        PrivateFile?            @relation("LibraryCandidateFile", fields: [fileId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  coverFile   PrivateFile?            @relation("LibraryCandidateCover", fields: [coverFileId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  answerFile  PrivateFile?            @relation("LibraryCandidateAnswer", fields: [answerFileId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reviewer    User?                   @relation("LibraryCandidateReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  libraryItem LibraryItem?            @relation(fields: [libraryItemId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   grades      LibraryCandidateGrade[]
   points      LibraryCandidatePoint[]
 
-  @@index([status, createdAt])
-  @@index([sourceId])
-  @@index([runId])
-  @@index([subjectId])
   @@index([gradeId])
   @@index([reviewedBy])
+  @@index([runId])
+  @@index([sourceId])
+  @@index([status, createdAt])
+  @@index([subjectId])
   @@map("library_candidates")
 }
 
@@ -2113,11 +2173,10 @@ model LibraryReport {
   note       String?             @db.VarChar(300)
   createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz
 
-  item     LibraryItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
-  reporter User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  item     LibraryItem? @relation(fields: [itemId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reporter User         @relation(fields: [reporterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([itemId, reporterId])
-  @@index([createdAt])
   @@index([reporterId])
   @@map("library_reports")
 }
@@ -2161,7 +2220,7 @@ model LibraryItemChunk {
   overlapChars  Int    @default(0) @map("overlap_chars")
   text          String @map("content")
 
-  item LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  item LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([libraryItemId, seq])
   @@index([libraryItemId, page])
@@ -2184,7 +2243,7 @@ model LibraryCategory {
   parentId  BigInt? @map("parent_id")
   sortOrder Int     @default(0) @map("sort_order")
 
-  parent   LibraryCategory?  @relation("LibraryCategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  parent   LibraryCategory?  @relation("LibraryCategoryTree", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   children LibraryCategory[] @relation("LibraryCategoryTree")
   items    LibraryItem[]
 
@@ -2240,20 +2299,20 @@ model LibraryItem {
   hiddenReason    LibraryHiddenReason? @map("hidden_reason")
   hiddenAt        DateTime?            @map("hidden_at") @db.Timestamptz
   createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  coverMedia  Media?                   @relation("LibraryItemCover", fields: [coverMediaId], references: [id], onDelete: SetNull)
-  grade       Grade?                   @relation(fields: [gradeId], references: [id], onDelete: SetNull)
-  file        PrivateFile?             @relation("LibraryItemFile", fields: [fileId], references: [id], onDelete: SetNull)
-  pendingFile PrivateFile?             @relation("LibraryItemPendingFile", fields: [pendingFileId], references: [id], onDelete: SetNull)
-  scoutSource LibraryAllowedSource?    @relation(fields: [scoutSourceId], references: [id], onDelete: SetNull)
+  coverMedia  Media?                   @relation("LibraryItemCover", fields: [coverMediaId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  grade       Grade?                   @relation(fields: [gradeId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  file        PrivateFile?             @relation("LibraryItemFile", fields: [fileId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  pendingFile PrivateFile?             @relation("LibraryItemPendingFile", fields: [pendingFileId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  scoutSource LibraryAllowedSource?    @relation(fields: [scoutSourceId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   candidate   LibraryCandidate?
   reports     LibraryReport[]
-  category    LibraryCategory          @relation(fields: [categoryId], references: [id])
+  category    LibraryCategory          @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   chunks      LibraryItemChunk[]
-  subject     Subject?                 @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  submitter   User                     @relation("LibraryItemSubmitter", fields: [submittedBy], references: [id])
-  reviewer    User?                    @relation("LibraryItemReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  subject     Subject?                 @relation(fields: [subjectId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  submitter   User                     @relation("LibraryItemSubmitter", fields: [submittedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewer    User?                    @relation("LibraryItemReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   grades      LibraryItemGrade[]
   classes     LibraryItemClass[]
   favorites   LibraryFavorite[]
@@ -2261,14 +2320,14 @@ model LibraryItem {
   views       LibraryViewDaily[]
   quizzes     Quiz[]
 
-  @@index([status, publishedAt])
   @@index([categoryId])
-  @@index([submittedBy])
   @@index([coverMediaId])
-  @@index([subjectId])
   @@index([gradeId])
   @@index([reviewedBy])
   @@index([scoutSourceId])
+  @@index([status, publishedAt], map: "library_items_status_published_idx")
+  @@index([subjectId])
+  @@index([submittedBy])
   @@map("library_items")
 }
 
@@ -2277,8 +2336,8 @@ model LibraryItemClass {
   itemId  BigInt @map("item_id")
   classId BigInt @map("class_id")
 
-  item  LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  class SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  item  LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  class SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([itemId, classId])
   @@index([classId])
@@ -2290,8 +2349,8 @@ model LibraryFavorite {
   itemId    BigInt   @map("item_id")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([userId, itemId])
   @@index([itemId])
@@ -2303,13 +2362,12 @@ model LibraryReadingProgress {
   userId    BigInt   @map("user_id")
   itemId    BigInt   @map("item_id")
   position  Float    @default(0)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([userId, itemId])
-  @@index([userId, updatedAt])
   @@index([itemId])
   @@map("library_reading_progress")
 }
@@ -2320,7 +2378,7 @@ model LibraryViewDaily {
   day    DateTime @map("view_date") @db.Date
   count  Int      @map("view_count")
 
-  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([itemId, day])
   @@index([day])
@@ -2361,21 +2419,21 @@ model Quiz {
   closesAt         DateTime?       @map("closes_at") @db.Timestamptz
   notifiedAt       DateTime?       @map("notified_at") @db.Timestamptz
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt        DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  subject     Subject        @relation(fields: [subjectId], references: [id])
-  grade       Grade          @relation(fields: [gradeId], references: [id], onDelete: Restrict)
-  libraryItem LibraryItem?   @relation(fields: [libraryItemId], references: [id], onDelete: SetNull)
-  creator     User           @relation("QuizCreator", fields: [createdBy], references: [id])
+  subject     Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  grade       Grade          @relation(fields: [gradeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  libraryItem LibraryItem?   @relation(fields: [libraryItemId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  creator     User           @relation("QuizCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   grades      QuizGrade[]
   classes     QuizClass[]
   questions   QuizQuestion[]
   attempts    QuizAttempt[]
 
-  @@index([subjectId])
-  @@index([gradeId])
   @@index([createdBy])
+  @@index([gradeId])
   @@index([libraryItemId])
+  @@index([subjectId])
   @@map("quizzes")
 }
 
@@ -2383,8 +2441,8 @@ model QuizClass {
   quizId  BigInt @map("quiz_id")
   classId BigInt @map("class_id")
 
-  quiz  Quiz        @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  class SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  quiz  Quiz        @relation(fields: [quizId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  class SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([quizId, classId])
   @@index([classId])
@@ -2398,7 +2456,7 @@ model QuizQuestion {
   content     String // HTML đã làm sạch (sanitizeContent, chỉ ảnh từ kho media của hệ thống)
   explanation String?
 
-  quiz     Quiz                  @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  quiz     Quiz                  @relation(fields: [quizId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   options  QuizOption[]
   attempts QuizAttemptQuestion[]
 
@@ -2413,7 +2471,7 @@ model QuizOption {
   content    String  @db.VarChar(1000)
   isCorrect  Boolean @default(false) @map("is_correct")
 
-  question QuizQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  question QuizQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   attempts QuizAttemptOption[]
 
   @@unique([questionId, position])
@@ -2430,14 +2488,14 @@ model QuizAttempt {
   submittedAt   DateTime? @map("submitted_at") @db.Timestamptz
   autoSubmitted Boolean   @default(false) @map("auto_submitted")
 
-  quiz      Quiz                  @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  student   StudentProfile        @relation(fields: [studentId], references: [userId], onDelete: Cascade)
+  quiz      Quiz                  @relation(fields: [quizId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  student   StudentProfile        @relation(fields: [studentId], references: [userId], onDelete: Cascade, onUpdate: NoAction)
   questions QuizAttemptQuestion[]
   options   QuizAttemptOption[]
 
   @@index([quizId])
-  @@index([studentId])
   @@index([studentId, startedAt], map: "quiz_attempts_student_started_idx")
+  @@index([studentId])
   @@map("quiz_attempts")
 }
 
@@ -2447,8 +2505,8 @@ model QuizAttemptQuestion {
   questionId BigInt @map("question_id")
   position   Int    @db.SmallInt
 
-  attempt  QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  attempt  QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([attemptId, questionId])
   @@unique([attemptId, position])
@@ -2463,8 +2521,8 @@ model QuizAttemptOption {
   position   Int       @db.SmallInt
   selectedAt DateTime? @map("selected_at") @db.Timestamptz
 
-  attempt QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  option  QuizOption  @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  attempt QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  option  QuizOption  @relation(fields: [optionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([attemptId, optionId])
   @@index([optionId])
@@ -2475,8 +2533,8 @@ model QuizGrade {
   quizId  BigInt @map("quiz_id")
   gradeId BigInt @map("grade_id")
 
-  quiz  Quiz  @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  grade Grade @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  quiz  Quiz  @relation(fields: [quizId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  grade Grade @relation(fields: [gradeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([quizId, gradeId])
   @@index([gradeId])
@@ -2503,8 +2561,8 @@ model SystemHealthCheck {
   message   String?      @db.VarChar(300)
   checkedAt DateTime     @default(now()) @map("checked_at") @db.Timestamptz
 
-  @@index([service, checkedAt])
   @@index([checkedAt])
+  @@index([service, checkedAt], map: "system_health_checks_service_idx")
   @@map("system_health_checks")
 }
 
@@ -2543,13 +2601,12 @@ model SystemAlert {
   openedAt    DateTime  @default(now()) @map("opened_at") @db.Timestamptz
   resolvedAt  DateTime? @map("resolved_at") @db.Timestamptz
   resolvedBy  BigInt?   @map("resolved_by")
-  resolver    User?     @relation("SystemAlertResolver", fields: [resolvedBy], references: [id], onDelete: SetNull)
+  resolver    User?     @relation("SystemAlertResolver", fields: [resolvedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   // Bước 38: chẩn đoán + gợi ý xử lý do Trợ lý AI viết (đã làm sạch), xem lại ở trang Lỗi và hàng đợi.
   diagnosis   String?   @db.VarChar(2000)
   diagnosedAt DateTime? @map("diagnosed_at") @db.Timestamptz
 
-  @@index([resolvedAt])
-  @@index([openedAt])
+  @@index([resolvedBy])
   @@map("system_alerts")
 }
 
@@ -2568,7 +2625,7 @@ model Backup {
   status      BackupStatus  @default(RUNNING)
   trigger     BackupTrigger
   triggeredBy BigInt?       @map("triggered_by")
-  triggerer   User?         @relation(fields: [triggeredBy], references: [id], onDelete: SetNull)
+  triggerer   User?         @relation(fields: [triggeredBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   startedAt   DateTime      @default(now()) @map("started_at") @db.Timestamptz
   finishedAt  DateTime?     @map("finished_at") @db.Timestamptz
   objectKey   String?       @unique @map("object_key") @db.VarChar(80)
@@ -2576,7 +2633,7 @@ model Backup {
   error       String?       @db.VarChar(500)
   deletedAt   DateTime?     @map("deleted_at") @db.Timestamptz
 
-  @@index([startedAt])
+  @@index([triggeredBy])
   @@map("backups")
 }
 
@@ -2593,16 +2650,16 @@ model YearRollover {
   undoneAt    DateTime? @map("undone_at") @db.Timestamptz
   undoneBy    BigInt?   @map("undone_by")
 
-  fromYear SchoolYear     @relation("RolloverFrom", fields: [fromYearId], references: [id])
-  toYear   SchoolYear?    @relation("RolloverTo", fields: [toYearId], references: [id], onDelete: SetNull)
-  actor    User?          @relation("RolloverActor", fields: [performedBy], references: [id], onDelete: SetNull)
-  undoer   User?          @relation("RolloverUndoer", fields: [undoneBy], references: [id], onDelete: SetNull)
+  fromYear SchoolYear     @relation("RolloverFrom", fields: [fromYearId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  toYear   SchoolYear?    @relation("RolloverTo", fields: [toYearId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  actor    User?          @relation("RolloverActor", fields: [performedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  undoer   User?          @relation("RolloverUndoer", fields: [undoneBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   items    RolloverItem[]
   skips    RolloverSkip[]
 
   @@index([fromYearId])
-  @@index([toYearId])
   @@index([performedBy])
+  @@index([toYearId])
   @@index([undoneBy])
   @@map("year_rollovers")
 }
@@ -2613,7 +2670,7 @@ model RolloverItem {
   itemType   String @map("item_type") @db.VarChar(30)
   itemId     BigInt @map("item_id")
 
-  rollover YearRollover @relation(fields: [rolloverId], references: [id], onDelete: Cascade)
+  rollover YearRollover @relation(fields: [rolloverId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([rolloverId, itemType, itemId])
   @@map("rollover_items")
@@ -2626,7 +2683,7 @@ model RolloverSkip {
   affectedCount Int    @map("affected_count")
   reason        String @db.VarChar(300)
 
-  rollover YearRollover @relation(fields: [rolloverId], references: [id], onDelete: Cascade)
+  rollover YearRollover @relation(fields: [rolloverId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([rolloverId, checkKey])
   @@map("rollover_skips")
@@ -2657,14 +2714,15 @@ model EmailDelivery {
   sentAt    DateTime?      @map("sent_at") @db.Timestamptz
   error     String?        @db.VarChar(300)
   createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  categoryInfo NotificationCategory @relation(fields: [category], references: [code])
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  categoryInfo NotificationCategory @relation(fields: [category], references: [code], onDelete: Restrict, onUpdate: NoAction)
 
   @@unique([userId, category, refType, refId, mark])
-  @@index([status, sendAfter])
+  @@index([category])
   @@index([createdAt])
+  @@index([status, sendAfter])
   @@map("email_deliveries")
 }
 
@@ -2676,11 +2734,12 @@ model EventReminder {
   startAt   DateTime @map("start_at") @db.Timestamptz
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([eventId, userId, offsetMin, startAt])
   @@index([createdAt])
+  @@index([userId])
   @@map("event_reminders")
 }
 
@@ -2690,12 +2749,13 @@ model NotificationPreference {
   userId       BigInt   @map("user_id")
   category     String   @map("category_code") @db.VarChar(40)
   emailEnabled Boolean  @default(true) @map("email_enabled")
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  categoryInfo NotificationCategory @relation(fields: [category], references: [code])
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  categoryInfo NotificationCategory @relation(fields: [category], references: [code], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([userId, category])
+  @@index([category])
   @@map("notification_preferences")
 }
 
@@ -2731,8 +2791,8 @@ model ReportPeriod {
   createdBy    BigInt           @map("created_by")
   createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
 
-  semester Semester     @relation(fields: [semesterId], references: [id])
-  creator  User         @relation("ReportPeriodCreator", fields: [createdBy], references: [id])
+  semester Semester     @relation(fields: [semesterId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  creator  User         @relation("ReportPeriodCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   cards    ReportCard[]
 
   @@unique([semesterId, name])
@@ -2753,15 +2813,15 @@ model ReportCard {
   updatedBy         BigInt       @map("updated_by")
   updatedAt         DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  period   ReportPeriod        @relation(fields: [periodId], references: [id])
-  student  StudentProfile      @relation(fields: [studentId], references: [userId])
-  class    SchoolClass         @relation(fields: [classId], references: [id])
-  updater  User                @relation("ReportCardUpdater", fields: [updatedBy], references: [id])
+  period   ReportPeriod        @relation(fields: [periodId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  student  StudentProfile      @relation(fields: [studentId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  class    SchoolClass         @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  updater  User                @relation("ReportCardUpdater", fields: [updatedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   versions ReportCardVersion[]
 
   @@unique([periodId, studentId])
-  @@index([studentId])
   @@index([classId])
+  @@index([studentId])
   @@index([updatedBy])
   @@map("report_cards")
 }
@@ -2777,8 +2837,8 @@ model ReportCardVersion {
   sentBy            BigInt       @map("sent_by")
   sentAt            DateTime     @default(now()) @map("sent_at") @db.Timestamptz
 
-  card     ReportCard          @relation(fields: [cardId], references: [id])
-  sender   User                @relation("ReportCardSender", fields: [sentBy], references: [id])
+  card     ReportCard          @relation(fields: [cardId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sender   User                @relation("ReportCardSender", fields: [sentBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   subjects ReportCardSubject[]
   ack      ReportAck?
 
@@ -2796,8 +2856,8 @@ model ReportCardSubject {
   average    Decimal?      @db.Decimal(4, 2)
   verdict    ScoreVerdict?
 
-  cardVersion   ReportCardVersion        @relation(fields: [cardId, version], references: [cardId, version])
-  subject       Subject                  @relation(fields: [subjectId], references: [id])
+  cardVersion   ReportCardVersion        @relation(fields: [cardId, version], references: [cardId, version], onDelete: Restrict, onUpdate: NoAction)
+  subject       Subject                  @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   regularScores ReportCardRegularScore[]
 
   @@id([cardId, version, subjectId])
@@ -2813,7 +2873,7 @@ model ReportCardRegularScore {
   value     Decimal?      @db.Decimal(4, 2)
   verdict   ScoreVerdict?
 
-  subject ReportCardSubject @relation(fields: [cardId, version, subjectId], references: [cardId, version, subjectId])
+  subject ReportCardSubject @relation(fields: [cardId, version, subjectId], references: [cardId, version, subjectId], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([cardId, version, subjectId, seq])
   @@map("report_card_regular_scores")
@@ -2827,8 +2887,8 @@ model ReportAck {
   ackedBy  BigInt         @map("acked_by")
   ackedAt  DateTime       @default(now()) @map("acked_at") @db.Timestamptz
 
-  cardVersion ReportCardVersion @relation(fields: [cardId, version], references: [cardId, version])
-  actor       User              @relation("ReportAckActor", fields: [ackedBy], references: [id])
+  cardVersion ReportCardVersion @relation(fields: [cardId, version], references: [cardId, version], onDelete: Restrict, onUpdate: NoAction)
+  actor       User              @relation("ReportAckActor", fields: [ackedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([cardId, version])
   @@index([ackedBy])
@@ -2898,8 +2958,8 @@ model SocialAccount {
   checkedAt   DateTime?           @map("checked_at") @db.Timestamptz
   lastError   String?             @map("last_error") @db.VarChar(500)
 
-  channelInfo SocialChannelInfo @relation(fields: [channel], references: [code], onDelete: Restrict)
-  connector   User              @relation("SocialAccountConnector", fields: [connectedBy], references: [id])
+  channelInfo SocialChannelInfo @relation(fields: [channel], references: [code], onDelete: Restrict, onUpdate: NoAction)
+  connector   User              @relation("SocialAccountConnector", fields: [connectedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([connectedBy])
   @@map("social_accounts")
@@ -2915,7 +2975,7 @@ model SocialPost {
   status       SocialStatus @default(DRAFT)
   createdBy    BigInt       @map("created_by")
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt    DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   scheduledBy  BigInt?      @map("scheduled_by")
   scheduledAt  DateTime?    @map("scheduled_at") @db.Timestamptz
   cancelledAt  DateTime?    @map("cancelled_at") @db.Timestamptz
@@ -2925,22 +2985,22 @@ model SocialPost {
   occasionDate DateTime?    @map("occasion_date") @db.Date
   cardMotif    String?      @map("card_motif") @db.VarChar(30)
 
-  post        Post?                 @relation(fields: [postId], references: [id], onDelete: SetNull)
-  event       Event?                @relation(fields: [eventId], references: [id], onDelete: SetNull)
-  cardMedia   Media?                @relation("SocialCardMedia", fields: [cardMediaId], references: [id], onDelete: SetNull)
-  creator     User                  @relation("SocialPostCreator", fields: [createdBy], references: [id])
-  scheduler   User?                 @relation("SocialPostScheduler", fields: [scheduledBy], references: [id], onDelete: SetNull)
+  post        Post?                 @relation(fields: [postId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  event       Event?                @relation(fields: [eventId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  cardMedia   Media?                @relation("SocialCardMedia", fields: [cardMediaId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  creator     User                  @relation("SocialPostCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  scheduler   User?                 @relation("SocialPostScheduler", fields: [scheduledBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   media       SocialPostMedia[]
   targets     SocialPostTarget[]
-  occasion    Occasion?             @relation(fields: [occasionId], references: [id], onDelete: SetNull)
+  occasion    Occasion?             @relation(fields: [occasionId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   cardFields  SocialPostCardField[]
   suggestions OccasionSuggestion[]
 
-  @@index([postId])
-  @@index([eventId])
-  @@index([occasionId])
   @@index([cardMediaId])
   @@index([createdBy])
+  @@index([eventId])
+  @@index([occasionId])
+  @@index([postId])
   @@index([scheduledBy])
   @@map("social_posts")
 }
@@ -2951,7 +3011,7 @@ model SocialPostCardField {
   key          String @map("field_key") @db.VarChar(30)
   value        String @db.VarChar(500)
 
-  socialPost SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
+  socialPost SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([socialPostId, key])
   @@map("social_post_card_fields")
@@ -2962,8 +3022,8 @@ model SocialPostMedia {
   mediaId      BigInt @map("media_id")
   position     Int    @db.SmallInt
 
-  socialPost SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
-  media      Media      @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  socialPost SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  media      Media      @relation(fields: [mediaId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([socialPostId, position])
   @@index([mediaId])
@@ -2982,11 +3042,11 @@ model SocialPostTarget {
   publishedAt  DateTime?     @map("published_at") @db.Timestamptz
   doneBy       BigInt?       @map("done_by")
   lastError    String?       @map("last_error") @db.VarChar(500)
-  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  socialPost  SocialPost        @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
-  channelInfo SocialChannelInfo @relation(fields: [channel], references: [code], onDelete: Restrict)
-  doer        User?             @relation("SocialTargetDoneBy", fields: [doneBy], references: [id], onDelete: SetNull)
+  socialPost  SocialPost        @relation(fields: [socialPostId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  channelInfo SocialChannelInfo @relation(fields: [channel], references: [code], onDelete: Restrict, onUpdate: NoAction)
+  doer        User?             @relation("SocialTargetDoneBy", fields: [doneBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@id([socialPostId, channel])
   @@index([channel])
@@ -3042,9 +3102,9 @@ model Occasion {
   enabled   Boolean                @default(true)
   createdBy BigInt?                @map("created_by")
   createdAt DateTime               @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  creator     User?                @relation("OccasionCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  creator     User?                @relation("OccasionCreator", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   posts       SocialPost[]
   suggestions OccasionSuggestion[]
 
@@ -3065,15 +3125,15 @@ model OccasionSuggestion {
   usedBy       BigInt?                @map("used_by")
   socialPostId BigInt?                @map("social_post_id")
   createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt    DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  occasion   Occasion    @relation(fields: [occasionId], references: [id], onDelete: Cascade)
-  user       User?       @relation("SocialSuggestionUser", fields: [usedBy], references: [id], onDelete: SetNull)
-  socialPost SocialPost? @relation(fields: [socialPostId], references: [id], onDelete: SetNull)
+  occasion   Occasion    @relation(fields: [occasionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user       User?       @relation("SocialSuggestionUser", fields: [usedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  socialPost SocialPost? @relation(fields: [socialPostId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@unique([occasionId, occursOn, stage])
-  @@index([usedBy])
   @@index([socialPostId])
+  @@index([usedBy])
   @@map("occasion_suggestions")
 }
 
@@ -3090,9 +3150,9 @@ model SchoolProfile {
   achievements String?  @db.VarChar(600)
   voice        String?  @db.VarChar(300)
   updatedBy    BigInt?  @map("updated_by")
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  updater User? @relation("SchoolProfileUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+  updater User? @relation("SchoolProfileUpdater", fields: [updatedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([updatedBy])
   @@map("school_profile")
@@ -3125,11 +3185,11 @@ model UserToken {
   createdBy   BigInt?      @map("created_by")
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
-  user   User  @relation("TokenOwner", fields: [userId], references: [id], onDelete: Cascade)
-  issuer User? @relation("TokenIssuer", fields: [createdBy], references: [id], onDelete: SetNull)
+  user   User  @relation("TokenOwner", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  issuer User? @relation("TokenIssuer", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
-  @@index([userId, purpose])
   @@index([createdBy])
+  @@index([userId])
   @@map("user_tokens")
 }
 
@@ -3152,13 +3212,13 @@ model EditReopen {
   openedBy   BigInt     @map("opened_by")
   openedAt   DateTime   @default(now()) @map("opened_at") @db.Timestamptz
 
-  class    SchoolClass @relation(fields: [classId], references: [id])
-  semester Semester?   @relation(fields: [semesterId], references: [id], onDelete: Restrict)
-  opener   User        @relation("EditReopener", fields: [openedBy], references: [id])
+  class    SchoolClass @relation(fields: [classId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  semester Semester?   @relation(fields: [semesterId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  opener   User        @relation("EditReopener", fields: [openedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([classId])
-  @@index([semesterId])
   @@index([openedBy])
+  @@index([semesterId])
   @@map("edit_reopens")
 }
 
@@ -3167,7 +3227,7 @@ model AdmissionQuota {
   quota        Int
   note         String?
 
-  schoolYear SchoolYear           @relation(fields: [schoolYearId], references: [id], onDelete: Cascade)
+  schoolYear SchoolYear           @relation(fields: [schoolYearId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   benchmarks AdmissionBenchmark[]
 
   @@map("admission_quotas")
@@ -3179,7 +3239,7 @@ model AdmissionBenchmark {
   wishNo       Int     @map("wish_no") @db.SmallInt
   benchmark    Decimal @db.Decimal(4, 2)
 
-  admission AdmissionQuota @relation(fields: [schoolYearId], references: [schoolYearId], onDelete: Cascade)
+  admission AdmissionQuota @relation(fields: [schoolYearId], references: [schoolYearId], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([schoolYearId, wishNo])
   @@map("admission_benchmarks")
@@ -3212,8 +3272,8 @@ model CombinationSubject {
   combinationId BigInt @map("combination_id")
   subjectId     BigInt @map("subject_id")
 
-  combination SubjectCombination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
-  subject     Subject            @relation(fields: [subjectId], references: [id])
+  combination SubjectCombination @relation(fields: [combinationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject     Subject            @relation(fields: [subjectId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([combinationId, subjectId])
   @@index([subjectId])
@@ -3225,7 +3285,7 @@ model AgentRoutineWeekday {
   routineId BigInt @map("routine_id")
   weekday   Int    @db.SmallInt
 
-  routine AgentRoutine @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  routine AgentRoutine @relation(fields: [routineId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([routineId, weekday])
   @@map("agent_routine_weekdays")
@@ -3236,7 +3296,7 @@ model EventRemindOffset {
   eventId       BigInt @map("event_id")
   offsetMinutes Int    @map("offset_minutes")
 
-  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([eventId, offsetMinutes])
   @@map("event_remind_offsets")
@@ -3318,8 +3378,8 @@ model PostRevisionAttachment {
   mediaId     BigInt       @map("media_id")
   displayName String       @map("display_name") @db.VarChar(150)
   sortOrder   Int          @default(0) @map("sort_order") @db.SmallInt
-  revision    PostRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
-  media       Media        @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+  revision    PostRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  media       Media        @relation(fields: [mediaId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([revisionId, mediaId])
   @@index([mediaId])
@@ -3352,7 +3412,7 @@ model LibrarySourceCatalogUrl {
   sourceId BigInt @map("source_id")
   url      String @db.VarChar(1000)
 
-  source LibraryAllowedSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  source LibraryAllowedSource @relation(fields: [sourceId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([sourceId, url])
   @@map("library_source_catalog_urls")
@@ -3363,8 +3423,8 @@ model LibraryItemGrade {
   itemId  BigInt @map("item_id")
   gradeId BigInt @map("grade_id")
 
-  item  LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  grade Grade       @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  item  LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  grade Grade       @relation(fields: [gradeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([itemId, gradeId])
   @@index([gradeId])
@@ -3375,8 +3435,8 @@ model LibraryCandidateGrade {
   candidateId BigInt @map("candidate_id")
   gradeId     BigInt @map("grade_id")
 
-  candidate LibraryCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  grade     Grade            @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  candidate LibraryCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  grade     Grade            @relation(fields: [gradeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([candidateId, gradeId])
   @@index([gradeId])
@@ -3391,7 +3451,7 @@ model LibraryCandidatePoint {
   page        Int?
   quote       String? @db.VarChar(200)
 
-  candidate LibraryCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  candidate LibraryCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([candidateId, seq])
   @@map("library_candidate_points")
