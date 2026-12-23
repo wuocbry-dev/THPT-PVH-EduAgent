@@ -3,7 +3,8 @@
 // Dữ liệu tạo ra được dọn khi xong (dịp riêng, nháp, bài, ảnh, thông báo, cài đặt dịp, hồ sơ trường).
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { lunarOccasionDate, type SocialCalendarDto } from '@pvh/shared';
+import { lunarOccasionDate, type SocialCalendarDto, VN_OCCASION_KEYS, VN_OCCASIONS } from '@pvh/shared';
+import { builtinOccasionRow } from '../src/features/social/social-occasion-rules.js';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
@@ -53,7 +54,6 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
   let editorAuth: AuthUser;
   let overrides: Record<string, string> = {};
   let profileBefore: Awaited<ReturnType<SocialOccasionsService['profileDto']>>;
-  let profileExisted = false;
   const limitDays: string[] = [];
 
   async function loginAs(email: string): Promise<Agent> {
@@ -78,10 +78,11 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
     editorAuth = (await app.get(UsersService).findAuthUserByEmail(EDITOR))!;
     principal = await loginAs(PRINCIPAL);
     for (const name of ['social-card', 'social-ai', 'social-card-preview']) await limits.reset(name, principalAuth.id);
-    profileExisted = !!(await prisma.schoolProfile.findUnique({ where: { id: 1 } }));
     profileBefore = await occasions.profileDto();
     await app.get(SocialPublisherService).onModuleDestroy(); // không để worker `social` chạy song song
   });
+
+  const occasionId = async (code: string) => (await prisma.occasion.findUniqueOrThrow({ where: { code } })).id;
 
   beforeEach(() => {
     overrides = { 'social.enabled': 'true', 'social.zalo_manual': 'true', 'social.hashtags': '' };
@@ -94,18 +95,14 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
 
   afterAll(async () => {
     const social = await prisma.socialPost.findMany({ where: { createdAt: { gte: startedAt } }, select: { id: true, cardMediaId: true } });
-    await prisma.socialOccasionSuggestion.deleteMany({ where: { createdAt: { gte: startedAt } } });
+    await prisma.occasionSuggestion.deleteMany({ where: { createdAt: { gte: startedAt } } });
     await prisma.socialPost.deleteMany({ where: { id: { in: social.map((s) => s.id) } } });
     const cards = social.flatMap((s) => (s.cardMediaId ? [s.cardMediaId] : []));
     await prisma.media.deleteMany({ where: { OR: [{ id: { in: cards } }, { uploadedBy: { in: [BigInt(principalAuth.id), BigInt(editorAuth.id)] }, createdAt: { gte: startedAt }, postId: null }] } });
-    await prisma.socialOccasion.deleteMany({ where: { createdAt: { gte: startedAt } } });
-    await prisma.socialOccasionSetting.deleteMany({ where: { updatedAt: { gte: startedAt } } });
-    if (profileExisted) {
-      const { updatedAt: _u, updatedByName: _n, ...rest } = profileBefore;
-      await prisma.schoolProfile.update({ where: { id: 1 }, data: rest });
-    } else {
-      await prisma.schoolProfile.deleteMany({});
-    }
+    await prisma.occasion.deleteMany({ where: { code: null, createdAt: { gte: startedAt } } });
+    await prisma.occasion.updateMany({ where: { code: 'teachers_day' }, data: { enabled: true } });
+    const { updatedAt: _u, updatedByName: _n, ...rest } = profileBefore;
+    await prisma.schoolProfile.update({ where: { id: 1 }, data: rest });
     await prisma.notification.deleteMany({ where: { createdAt: { gte: startedAt }, title: { contains: ':' }, userId: { in: [BigInt(principalAuth.id), BigInt(editorAuth.id)] } } });
     await prisma.auditLog.deleteMany({ where: { action: { startsWith: 'social.' }, createdAt: { gte: startedAt } } });
     for (const day of limitDays) await limits.reset('social-occasion-draft', day);
@@ -128,6 +125,12 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
       await a.post('/social/cards/variants').send({}).expect(403);
     }
     await (await loginAs(EDITOR)).get('/social/occasions?from=2027-01-01&to=2027-01-31').expect(200);
+  });
+
+  it('mỗi dịp có sẵn trong mã nguồn có đúng một dòng ở bảng occasions', async () => {
+    const rows = await prisma.occasion.findMany({ where: { code: { not: null } } });
+    expect(rows.map((r) => r.code).sort()).toEqual([...VN_OCCASION_KEYS].sort());
+    for (const o of VN_OCCASIONS) expect(rows.find((r) => r.code === o.key)).toMatchObject(builtinOccasionRow(o));
   });
 
   it('lịch: Trung thu, Tết tính đúng ngày dương; khoảng quá 400 ngày → 400', async () => {
@@ -185,9 +188,9 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
 
   it('"Chuẩn bị bài": dùng nháp READY → bài NHÁP của người bấm, nháp thành USED; bấm lại cùng nháp → 409; ngày sai → 400', async () => {
     const draft = JSON.parse(AI_DRAFT) as { variants: unknown[]; cards: unknown[] };
-    const sug = await prisma.socialOccasionSuggestion.create({
+    const sug = await prisma.occasionSuggestion.create({
       data: {
-        occasionKey: 'teachers_day',
+        occasionId: await occasionId('teachers_day'),
         occursOn: dateOnly('2027-11-20'),
         stage: 'D7',
         status: 'READY',
@@ -199,16 +202,16 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
     expect(res.body.fromSuggestion).toBe(true);
     expect(chat).not.toHaveBeenCalled(); // dùng nháp sẵn có, không gọi AI
     const post = await prisma.socialPost.findUniqueOrThrow({ where: { id: BigInt(res.body.socialPostId) }, include: { targets: true } });
-    expect(post).toMatchObject({ status: 'DRAFT', sourceKind: 'FREE', occasionKey: 'teachers_day', createdBy: BigInt(principalAuth.id), cardMotif: 'teacher', publishAt: null });
+    expect(post).toMatchObject({ status: 'DRAFT', postId: null, eventId: null, occasionId: await occasionId('teachers_day'), createdBy: BigInt(principalAuth.id), cardMotif: 'teacher', publishAt: null });
     expect(post.occasionDate?.toISOString().slice(0, 10)).toBe('2027-11-20');
     expect(post.cardMediaId).not.toBeNull();
     expect(post.targets.map((t) => t.channel).sort()).toEqual(['FACEBOOK', 'ZALO']);
     expect(post.targets.find((t) => t.channel === 'FACEBOOK')?.text).toContain('Nhân dịp lễ'); // phương án "vừa"
-    expect(await prisma.socialOccasionSuggestion.findUniqueOrThrow({ where: { id: sug.id } })).toMatchObject({ status: 'USED', socialPostId: post.id, usedBy: BigInt(principalAuth.id) });
+    expect(await prisma.occasionSuggestion.findUniqueOrThrow({ where: { id: sug.id } })).toMatchObject({ status: 'USED', socialPostId: post.id, usedBy: BigInt(principalAuth.id) });
 
     const again = await principal.post('/social/occasions/prepare').send({ occasionKey: 'teachers_day', occursOn: '2027-11-20', suggestionId: sug.id.toString() }).expect(409);
     expect(again.body.message).toContain('đã được dùng');
-    expect(await prisma.socialPost.count({ where: { occasionKey: 'teachers_day', createdAt: { gte: startedAt } } })).toBe(1);
+    expect(await prisma.socialPost.count({ where: { occasion: { code: 'teachers_day' }, createdAt: { gte: startedAt } } })).toBe(1);
 
     await principal.post('/social/occasions/prepare').send({ occasionKey: 'teachers_day', occursOn: '2027-11-21' }).expect(400);
     await principal.post('/social/occasions/prepare').send({ occasionKey: 'khong-co', occursOn: '2027-11-20' }).expect(400);
@@ -231,8 +234,8 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
     const r = await drafts.scan(at6('2028-11-13')); // hôm nay 13/11/2028: 20/11 là D7, 14/11 (dịp riêng một lần) là D1
     expect(r).toMatchObject({ drafted: 2, failed: 0, stoppedByLimit: false });
     expect(chat.mock.calls.every((c) => c[0].source === 'social_occasion' && c[0].user.id === '')).toBe(true);
-    const rows = await prisma.socialOccasionSuggestion.findMany({ where: { occursOn: { in: [dateOnly('2028-11-14'), dateOnly('2028-11-20')] }, createdAt: { gte: since } } });
-    expect(rows.map((x) => `${x.occasionKey ?? `custom:${x.customOccasionId}`}|${x.stage}|${x.status}`).sort()).toEqual([`custom:${custom.body.id}|D1|READY`, 'teachers_day|D7|READY']);
+    const rows = await prisma.occasionSuggestion.findMany({ where: { occursOn: { in: [dateOnly('2028-11-14'), dateOnly('2028-11-20')] }, createdAt: { gte: since } }, include: { occasion: true } });
+    expect(rows.map((x) => `${x.occasion.code ?? `custom:${x.occasionId}`}|${x.stage}|${x.status}`).sort()).toEqual([`custom:${custom.body.id}|D1|READY`, 'teachers_day|D7|READY']);
     const notes = await notesSince(principalAuth.id, since);
     expect(notes.filter((n) => n.title.includes('Ngày Nhà giáo Việt Nam'))).toHaveLength(1);
     expect(notes.filter((n) => n.title.includes('Hội diễn văn nghệ'))).toHaveLength(1);
@@ -250,13 +253,13 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
   it('job nhắc: dịp đã có bài hẹn → không soạn, không nhắc; AI bị chặn → FAILED nhưng vẫn nhắc; vượt trần nháp/ngày thì dừng', async () => {
     // 22/12/2027 đã có bài hẹn gắn dịp.
     await prisma.socialPost.create({
-      data: { sourceKind: 'FREE', template: 'notice', cardFields: { headline: 'Quân đội' }, status: 'SCHEDULED', publishAt: new Date('2027-12-22T00:00:00Z'), createdBy: BigInt(principalAuth.id), occasionKey: 'army_day', occasionDate: dateOnly('2027-12-22') },
+      data: { template: 'notice', cardFields: { create: { key: 'headline', value: 'Quân đội' } }, status: 'SCHEDULED', publishAt: new Date('2027-12-22T00:00:00Z'), createdBy: BigInt(principalAuth.id), occasionId: await occasionId('army_day'), occasionDate: dateOnly('2027-12-22') },
     });
     limitDays.push('2027-12-15', '2027-08-26', '2027-10-13');
     for (const d of limitDays) await limits.reset('social-occasion-draft', d);
     mockAi();
     expect(await drafts.scan(at6('2027-12-15'))).toMatchObject({ drafted: 0, failed: 0, reminded: 0 });
-    expect(await prisma.socialOccasionSuggestion.count({ where: { occasionKey: 'army_day' } })).toBe(0);
+    expect(await prisma.occasionSuggestion.count({ where: { occasion: { code: 'army_day' } } })).toBe(0);
 
     vi.restoreAllMocks();
     overrides = { 'social.enabled': 'true', 'social.zalo_manual': 'true', 'social.hashtags': '' };
@@ -267,7 +270,7 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
     const since = new Date();
     const blocked = await drafts.scan(at6('2027-08-26')); // 2/9 là D7
     expect(blocked).toMatchObject({ drafted: 0, failed: 1 });
-    expect(await prisma.socialOccasionSuggestion.findFirstOrThrow({ where: { occasionKey: 'national_day', occursOn: dateOnly('2027-09-02') } })).toMatchObject({ status: 'FAILED', draft: null });
+    expect(await prisma.occasionSuggestion.findFirstOrThrow({ where: { occasion: { code: 'national_day' }, occursOn: dateOnly('2027-09-02') } })).toMatchObject({ status: 'FAILED', draft: null });
     const notes = await notesSince(principalAuth.id, since);
     expect(notes).toHaveLength(1);
     expect(notes[0]!.body).toContain('Chưa soạn được nháp');
@@ -275,7 +278,7 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
     for (let i = 0; i < 3; i++) await limits.increment('social-occasion-draft', '2027-10-13', 86400);
     const limited = await drafts.scan(at6('2027-10-13')); // 20/10 là D7, nhưng hôm nay đã đủ 3 nháp
     expect(limited).toMatchObject({ drafted: 0, failed: 0, stoppedByLimit: true });
-    expect(await prisma.socialOccasionSuggestion.count({ where: { occasionKey: 'vietnam_womens_day', occursOn: dateOnly('2027-10-20') } })).toBe(0);
+    expect(await prisma.occasionSuggestion.count({ where: { occasion: { code: 'vietnam_womens_day' }, occursOn: dateOnly('2027-10-20') } })).toBe(0);
 
     // Tắt đăng mạng xã hội → không soạn, không nhắc.
     overrides['social.enabled'] = 'false';
@@ -345,10 +348,10 @@ describe('Lịch dịp lễ, nháp theo dịp, hồ sơ trường (bước 55, e
   it('xoá dịp riêng: bài gắn dịp giữ lại, cột dịp về rỗng; tool list_occasions cho nhân sự, học sinh bị chặn', async () => {
     const created = await principal.post('/social/occasions/custom').send({ title: `Ngày hội đọc sách ${RUN}`, calendar: 'SOLAR', month: 4, day: 21, motif: 'book' }).expect(201);
     const post = await prisma.socialPost.create({
-      data: { sourceKind: 'FREE', template: 'notice', cardFields: { headline: 'Đọc sách' }, createdBy: BigInt(principalAuth.id), customOccasionId: BigInt(created.body.id), occasionDate: dateOnly('2027-04-21') },
+      data: { template: 'notice', cardFields: { create: { key: 'headline', value: 'Đọc sách' } }, createdBy: BigInt(principalAuth.id), occasionId: BigInt(created.body.id), occasionDate: dateOnly('2027-04-21') },
     });
     await principal.delete(`/social/occasions/custom/${created.body.id}`).expect(204);
-    expect(await prisma.socialPost.findUniqueOrThrow({ where: { id: post.id } })).toMatchObject({ customOccasionId: null, occasionDate: null, occasionKey: null });
+    expect(await prisma.socialPost.findUniqueOrThrow({ where: { id: post.id } })).toMatchObject({ occasionId: null, occasionDate: null });
 
     const teacher = (await app.get(UsersService).findAuthUserByEmail('gv.toan@pvh.edu.vn'))!;
     const found = await occasions.listForTool(teacher, { query: 'Trung thu', from: '2027-01-01' });

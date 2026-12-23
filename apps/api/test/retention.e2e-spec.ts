@@ -138,6 +138,7 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
       transfers: await prisma.classTransfer.count(),
     };
     const result = await app.get(RetentionService).run();
+    expect(result.failed).toEqual([]); // mọi câu lệnh dọn chạy được trên lược đồ hiện tại
     expect(result.total).toBeGreaterThanOrEqual(7);
 
     const exists = {

@@ -290,7 +290,7 @@ describe('Nhật ký, cấu hình, dashboard (F16, F17, e2e)', () => {
       }
       // Trộn khóa hợp lệ với khóa lạ: toàn bộ yêu cầu bị từ chối, khóa hợp lệ không được áp dụng.
       await admin.patch('/settings').send({ 'school.name': 'Không được lưu', 'khoa.la': 'x' }).expect(400);
-      expect((await prisma.systemSetting.findUniqueOrThrow({ where: { key: 'school.name' } })).value).toBe(
+      expect((await prisma.schoolProfile.findUniqueOrThrow({ where: { id: 1 } })).name).toBe(
         'Trường THPT Phan Văn Hớn',
       );
 

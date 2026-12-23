@@ -239,6 +239,23 @@ describe('Bài mạng xã hội: soạn, hẹn, đăng đúng giờ (bước 54,
     }
   });
 
+  it('sự kiện nguồn bị xoá → bài đang hẹn bị huỷ, không thành bài tự do rồi vẫn đăng', async () => {
+    await connectFacebook();
+    const ev = await prisma.event.create({ data: { title: `Hội trại ${RUN}`, startAt: new Date(), endAt: new Date(Date.now() + 3600_000), audience: 'SCHOOL', createdBy: BigInt(principalAuth.id) } });
+    eventIds.push(ev.id);
+    const cardMediaId = await card('Hội trại');
+    const res = await principal
+      .post('/social/posts')
+      .send({ source: { kind: 'EVENT', eventId: ev.id.toString() }, channels: ['FACEBOOK'], facebookText: 'Mời các em tham gia hội trại.', template: 'notice', cardFields: { headline: 'Hội trại' }, cardMediaId })
+      .expect(201);
+    expect(res.body.source).toMatchObject({ kind: 'EVENT', id: ev.id.toString() });
+    await scheduleDue(res.body.id);
+    await principal.delete(`/events/${ev.id}`).expect(204);
+    await publisher.sweep();
+    expect((await targets(res.body.id)).FACEBOOK).toMatchObject({ status: 'CANCELLED', externalId: null });
+    expect((await principal.get(`/social/posts/${res.body.id}`).expect(200)).body).toMatchObject({ status: 'CANCELLED', cancelReason: 'Sự kiện nguồn đã bị xoá' });
+  });
+
   it('bỏ qua có lý do: quá giờ, công tắc tắt, đủ số bài trong ngày', async () => {
     const late = await draft(await webPost());
     await scheduleDue(late.id, 180);
