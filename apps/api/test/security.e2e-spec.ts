@@ -330,7 +330,7 @@ describe('Rà soát bảo mật (bước 10, e2e)', () => {
         const code = readFileSync(join(src, f), 'utf8');
         expect(code, f).not.toMatch(/\.scores?\b|scoreHistory|scoreAdjustments?\b|\.assessments?\b|assessmentClass|ScoresService|features\/scores|['"]\.\.\/scores\//);
         expect(code, f).not.toMatch(
-          /conductRatings?\b|conductHistory|editReopens?\b|termResults?\b|termResultHistory|ConductService|TermResultsService|term-results\/|yearRollovers?\b|RolloverService/,
+          /conductRatings?\b|conductHistory|editReopens?\b|termResults?\b|termResult(Version|Subject)s?\b|gradingPolic|ConductService|TermResultsService|term-results\/|yearRollovers?\b|RolloverService/,
         );
         // Bước 53: phiếu liên lạc cũng là dữ liệu điểm (không AI, không Telegram, không email, không trung tâm giám sát).
         expect(code, f).not.toMatch(/reportCards?\b|reportAcks?\b|reportEntr(y|ies)\b|reportPeriods?\b|ReportCardsService|report-cards\//);

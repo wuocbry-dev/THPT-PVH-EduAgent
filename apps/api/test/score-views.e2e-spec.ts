@@ -19,6 +19,7 @@ import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { newLogin } from '../src/features/users/user-emails.js';
+import { clearAdjustedPolicies } from './grading-policies.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -58,7 +59,6 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
   // Trạng thái hạn nhập/khoá sổ của học kỳ trước khi chạy (để trả lại).
   let savedDeadlines: { type: 'THUONG_XUYEN' | 'GIUA_KY' | 'CUOI_KY'; deadline: Date; updatedBy: bigint }[] = [];
   let savedLock: { reason: string | null; lockedBy: bigint; lockedAt: Date } | null = null;
-  let savedFormula: { value: string; updatedBy: bigint | null } | null = null;
 
   async function loginAs(identifier: string): Promise<Agent> {
     const agent = request.agent(app.getHttpServer());
@@ -110,11 +110,9 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
     sem1 = { id: year.semesters[0]!.id, start: year.semesters[0]!.startDate.toISOString().slice(0, 10) };
     savedDeadlines = await prisma.scoreDeadline.findMany({ where: { semesterId: sem1.id }, select: { type: true, deadline: true, updatedBy: true } });
     savedLock = await prisma.scoreLock.findUnique({ where: { semesterId: sem1.id }, select: { reason: true, lockedBy: true, lockedAt: true } });
-    savedFormula = await prisma.systemSetting.findUnique({ where: { key: 'scores.formula' }, select: { value: true, updatedBy: true } });
     // Bắt đầu từ trạng thái chưa có hạn chung, chưa khoá sổ, công thức mặc định.
     await prisma.scoreDeadline.deleteMany({ where: { semesterId: sem1.id } });
     await prisma.scoreLock.deleteMany({ where: { semesterId: sem1.id } });
-    await prisma.systemSetting.deleteMany({ where: { key: 'scores.formula' } });
 
     subjectA = (await admin.post('/academic/subjects').send({ code: tag('DV'), name: `Môn xem điểm ${RUN}` }).expect(201)).body.id;
     clsP = (await admin.post('/academic/classes').send({ name: tag('12VP'), gradeLevel: 12 }).expect(201)).body;
@@ -194,8 +192,7 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
     if (savedDeadlines.length) await prisma.scoreDeadline.createMany({ data: savedDeadlines.map((d) => ({ ...d, semesterId: sem1.id })) });
     await prisma.scoreLock.deleteMany({ where: { semesterId: sem1.id } });
     if (savedLock) await prisma.scoreLock.create({ data: { ...savedLock, semesterId: sem1.id } });
-    await prisma.systemSetting.deleteMany({ where: { key: 'scores.formula' } });
-    if (savedFormula) await prisma.systemSetting.create({ data: { key: 'scores.formula', ...savedFormula } });
+    await clearAdjustedPolicies(prisma);
 
     await prisma.teachingAssignment.deleteMany({ where: { classId: { in: classes } } });
     await prisma.classEnrollment.deleteMany({ where: { classId: { in: classes } } });

@@ -4,8 +4,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
-  DEFAULT_RANKING_RULES,
-  DEFAULT_SCORE_FORMULA,
   type AssessmentCancelPreviewDto,
   type AssessmentDto,
   type GradebookDto,
@@ -116,7 +114,8 @@ describe('Huỷ đợt thi nhầm (bước 36, e2e)', () => {
       prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
       prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
-      prisma.termResultHistory.deleteMany({ where: { termResultId: { in: termIds } } }),
+      prisma.termResultSubject.deleteMany({ where: { termResultId: { in: termIds } } }),
+      prisma.termResultVersion.deleteMany({ where: { termResultId: { in: termIds } } }),
     ]);
     await prisma.termResult.deleteMany({ where: { id: { in: termIds } } });
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
@@ -155,15 +154,12 @@ describe('Huỷ đợt thi nhầm (bước 36, e2e)', () => {
     const snap = await prisma.termResult.create({
       data: {
         schoolYearId: yearId,
-        semesterId: sem1.id,
+        term: 1,
         studentId,
         classId,
-        learning: 'TOT',
-        conduct: 'TOT',
-        absences: 0,
-        data: { studentCode: `HSH${RUN}`, fullName: 'HS', className: `10H${RUN}`, subjects: [], learningReasons: [], conductComment: null, absences: { excused: 0, unexcused: 0 }, outcomeReasons: [], relearning: null, retest: null },
-        rules: JSON.parse(JSON.stringify({ ranking: DEFAULT_RANKING_RULES, formula: DEFAULT_SCORE_FORMULA })) as object,
+        policyId: (await prisma.gradingPolicy.findFirstOrThrow({ orderBy: { id: 'asc' } })).id,
         finalizedBy: principalId,
+        versions: { create: { version: 1, learning: 'TOT', conduct: 'TOT', absences: 0, source: 'FINALIZE', changedBy: principalId } },
         publishedAt: new Date(),
       },
     });
@@ -191,7 +187,8 @@ describe('Huỷ đợt thi nhầm (bước 36, e2e)', () => {
     expect(notes.map((n) => n.title)).toEqual(expect.arrayContaining([`Đợt kiểm tra HUY-NHAM-${RUN} đã được huỷ`, 'Kết quả tổng kết đã được cập nhật']));
     expect(notes.every((n) => n.channel === 'web')).toBe(true);
     expect(notes.find((n) => n.title === 'Kết quả tổng kết đã được cập nhật')!.body).not.toMatch(/Tốt|Khá|Đạt/);
-    const history = await prisma.termResultHistory.findFirstOrThrow({ where: { termResultId: snap.id, source: 'CANCEL' } });
+    const history = await prisma.termResultVersion.findFirstOrThrow({ where: { termResultId: snap.id, version: 2 } });
+    expect(history.source).toBe('ADJUST');
     expect(history.reason).toBe('Nhập nhầm đợt của lớp khác');
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'assessment.cancel', targetId: wrong } });
     expect(JSON.stringify(audit.payload)).not.toMatch(/"value"/);

@@ -24,6 +24,7 @@ import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { newLogin } from '../src/features/users/user-emails.js';
+import { clearAdjustedPolicies } from './grading-policies.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -60,7 +61,6 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
   let saved: {
     deadlines: { semesterId: bigint; type: 'THUONG_XUYEN' | 'GIUA_KY' | 'CUOI_KY'; deadline: Date; updatedBy: bigint }[];
     locks: { semesterId: bigint; reason: string | null; lockedBy: bigint; lockedAt: Date }[];
-    ranking: { value: string; updatedBy: bigint | null } | null;
   };
 
   async function loginAs(identifier: string): Promise<Agent> {
@@ -143,11 +143,9 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
     saved = {
       deadlines: await prisma.scoreDeadline.findMany({ where: { semesterId: { in: semIds } }, select: { semesterId: true, type: true, deadline: true, updatedBy: true } }),
       locks: await prisma.scoreLock.findMany({ where: { semesterId: { in: semIds } }, select: { semesterId: true, reason: true, lockedBy: true, lockedAt: true } }),
-      ranking: await prisma.systemSetting.findUnique({ where: { key: 'scores.ranking' }, select: { value: true, updatedBy: true } }),
     };
     await prisma.scoreDeadline.deleteMany({ where: { semesterId: { in: semIds } } });
     await prisma.scoreLock.deleteMany({ where: { semesterId: { in: semIds } } });
-    await prisma.systemSetting.deleteMany({ where: { key: 'scores.ranking' } });
 
     cls = (await admin.post('/academic/classes').send({ name: tag('11TK'), gradeLevel: 11 }).expect(201)).body;
     tH = await makeUser('TEACHER', tag('E34H'), 'GV Chủ Nhiệm');
@@ -191,7 +189,8 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.conductRating.deleteMany({ where: { classId } }),
       prisma.conductHistory.deleteMany({ where: { semesterId: { in: sems.map((s) => s.id) } } }),
-      prisma.termResultHistory.deleteMany({ where: { termResultId: { in: termIds } } }),
+      prisma.termResultSubject.deleteMany({ where: { termResultId: { in: termIds } } }),
+      prisma.termResultVersion.deleteMany({ where: { termResultId: { in: termIds } } }),
     ]);
     await prisma.termResult.deleteMany({ where: { id: { in: termIds } } });
     await prisma.conductRating.deleteMany({ where: { classId } });
@@ -218,8 +217,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
     if (saved.deadlines.length) await prisma.scoreDeadline.createMany({ data: saved.deadlines });
     await prisma.scoreLock.deleteMany({ where: { semesterId: { in: semIds } } });
     if (saved.locks.length) await prisma.scoreLock.createMany({ data: saved.locks });
-    await prisma.systemSetting.deleteMany({ where: { key: 'scores.ranking' } });
-    if (saved.ranking) await prisma.systemSetting.create({ data: { key: 'scores.ranking', ...saved.ranking } });
+    await clearAdjustedPolicies(prisma);
 
     await prisma.teachingAssignment.deleteMany({ where: { classId } });
     await prisma.classEnrollment.deleteMany({ where: { classId } });
@@ -406,7 +404,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
       expect(rowOf((await homeroom.get(termPath(0)).expect(200)).body, students[0]!).learning).toBe('TOT');
       // Học kỳ II chưa chốt: tính theo quy tắc mới.
       expect(rowOf((await homeroom.get(termPath(1)).expect(200)).body, students[0]!).learning).toBe('KHA');
-      await prisma.systemSetting.deleteMany({ where: { key: 'scores.ranking' } });
+      await clearAdjustedPolicies(prisma);
     });
 
     it('sửa sau khi chốt chỉ qua điều chỉnh điểm; duyệt thì bản chụp được tính lại và có lịch sử', async () => {
@@ -430,9 +428,13 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
       for (const id of [adj.id, adj2.id]) await principal.post(`/scores/adjustments/${id}/approve`).send({}).expect(200);
       const t = (await homeroom.get(termPath(0)).expect(200)).body as ClassTermResultsDto;
       expect(rowOf(t, d)).toMatchObject({ learning: 'DAT' }); // 6 môn = 6,0 → Đạt (môn nhận xét Đạt, mọi môn ≥ 5 nhưng chưa có 6 môn ≥ 6,5)
-      const snap = await prisma.termResult.findFirstOrThrow({ where: { studentId: BigInt(d.id), semesterId: sems[0]!.id }, include: { history: true } });
-      expect(snap.version).toBe(3);
-      expect(snap.history.map((h) => h.source).sort((a, b) => a.localeCompare(b))).toEqual(['ADJUST', 'ADJUST', 'FINALIZE']);
+      const snap = await prisma.termResult.findFirstOrThrow({ where: { studentId: BigInt(d.id), term: 1 }, include: { versions: { orderBy: { version: 'asc' } } } });
+      expect(snap.versions.map((v) => v.source)).toEqual(['FINALIZE', 'ADJUST', 'ADJUST']);
+      // Phiên bản cũ không sửa, không xoá được; phiên bản mới phải tăng liên tiếp.
+      const key = { termResultId: snap.id, version: 1 };
+      await expect(prisma.termResultVersion.updateMany({ where: key, data: { learning: 'TOT' } })).rejects.toThrow();
+      await expect(prisma.termResultSubject.deleteMany({ where: key })).rejects.toThrow();
+      await expect(prisma.termResultVersion.create({ data: { ...key, version: 9, source: 'ADJUST', changedBy: BigInt(principalId) } })).rejects.toThrow();
     });
 
     it('công bố cho học sinh: trước đó em không thấy gì, sau đó thấy kết quả của mình; thông báo không kèm xếp loại', async () => {
@@ -504,8 +506,8 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
       expect(rb).toMatchObject({ initialOutcome: 'KIEM_TRA_LAI', relearning: 'DAT', outcome: 'LEN_LOP', retestDone: true });
       const rc = (await summer(c!, { retest: null, summer: 'FAIL' }).expect(200)).body as TermStudentResultDto;
       expect(rc).toMatchObject({ initialOutcome: 'REN_LUYEN_HE', outcome: 'O_LAI_LOP', summer: 'FAIL' });
-      const snap = await prisma.termResult.findFirstOrThrow({ where: { studentId: BigInt(b!.id), semesterId: null }, include: { history: true } });
-      expect(snap.history.map((h) => h.source)).toEqual(expect.arrayContaining(['FINALIZE', 'SUMMER']));
+      const snap = await prisma.termResult.findFirstOrThrow({ where: { studentId: BigInt(b!.id), term: null }, include: { versions: true } });
+      expect(snap.versions.map((v) => v.source)).toEqual(expect.arrayContaining(['FINALIZE', 'SUMMER']));
       const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'term.summer' }, orderBy: { id: 'desc' } });
       expect(JSON.stringify(audit.payload)).not.toMatch(/6,5|6\.5|FAIL|O_LAI_LOP/);
     });

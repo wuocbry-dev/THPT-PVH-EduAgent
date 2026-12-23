@@ -4,8 +4,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
-  DEFAULT_RANKING_RULES,
-  DEFAULT_SCORE_FORMULA,
   type ClassTermResultsDto,
   type MyAcademicDto,
   type RolloverCheckDto,
@@ -89,46 +87,27 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
   }
 
   // Bản chụp tổng kết cả năm (như khi BGH đã chốt và công bố), có ĐTB cả năm của Toán và Vật lí (môn lựa chọn).
-  async function snapshot(p: Person, classId: bigint, className: string, outcome: YearOutcome, avg: { math: number; physics: number }) {
-    const subject = (id: bigint, code: string, name: string, average: number) => ({
-      subjectId: id.toString(),
-      subjectCode: code,
-      subjectName: name,
-      gradingType: 'SCORE',
-      average,
-      verdict: null,
-      provisional: false,
-      missing: [],
-      exempt: false,
-      retestEligible: average < 5,
-      retest: null,
-    });
+  async function snapshot(p: Person, classId: bigint, outcome: YearOutcome, avg: { math: number; physics: number }) {
     await prisma.termResult.create({
       data: {
         schoolYearId: yearA.id,
-        semesterId: null,
         studentId: p.id,
         classId,
-        learning: outcome === 'KIEM_TRA_LAI' || outcome === 'O_LAI_LOP' ? 'CHUA_DAT' : 'KHA',
-        conduct: 'TOT',
-        absences: 0,
-        initialOutcome: outcome,
-        outcome,
-        data: {
-          studentCode: p.code,
-          fullName: `HS ${p.code}`,
-          className,
-          subjects: [subject(math, 'TOAN', 'Toán', avg.math), subject(physics, 'LI', 'Vật lí', avg.physics)],
-          learningReasons: [],
-          conductComment: null,
-          absences: { excused: 0, unexcused: 0 },
-          outcomeReasons: [],
-          relearning: null,
-          retest: null,
-        },
-        rules: JSON.parse(JSON.stringify({ ranking: DEFAULT_RANKING_RULES, formula: DEFAULT_SCORE_FORMULA })) as object,
+        policyId: (await prisma.gradingPolicy.findFirstOrThrow({ orderBy: { id: 'asc' } })).id,
         finalizedBy: principalId,
         publishedAt: new Date(),
+        versions: {
+          create: {
+            version: 1,
+            learning: outcome === 'KIEM_TRA_LAI' || outcome === 'O_LAI_LOP' ? 'CHUA_DAT' : 'KHA',
+            conduct: 'TOT',
+            absences: 0,
+            outcome,
+            source: 'FINALIZE',
+            changedBy: principalId,
+            subjects: { create: [{ subjectId: math, average: avg.math }, { subjectId: physics, average: avg.physics }] },
+          },
+        },
       },
     });
   }
@@ -235,11 +214,11 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
       data: { status: 'DROPPED', leftAt: new Date('2082-01-10T00:00:00Z'), note: 'Nghỉ học' },
     });
 
-    await snapshot(st.promote, cls['10Z1']!, '10Z1', 'LEN_LOP', { math: 8, physics: 7 });
-    await snapshot(st.repeat, cls['10Z1']!, '10Z1', 'O_LAI_LOP', { math: 3, physics: 4 });
-    await snapshot(st.low, cls['10Z2']!, '10Z2', 'LEN_LOP', { math: 7, physics: 4 });
-    await snapshot(st.retest, cls['11Z1']!, '11Z1', 'KIEM_TRA_LAI', { math: 3.5, physics: 6 });
-    await snapshot(st.grad, cls['12Z1']!, '12Z1', 'HOAN_THANH', { math: 8, physics: 8 });
+    await snapshot(st.promote, cls['10Z1']!, 'LEN_LOP', { math: 8, physics: 7 });
+    await snapshot(st.repeat, cls['10Z1']!, 'O_LAI_LOP', { math: 3, physics: 4 });
+    await snapshot(st.low, cls['10Z2']!, 'LEN_LOP', { math: 7, physics: 4 });
+    await snapshot(st.retest, cls['11Z1']!, 'KIEM_TRA_LAI', { math: 3.5, physics: 6 });
+    await snapshot(st.grad, cls['12Z1']!, 'HOAN_THANH', { math: 8, physics: 8 });
 
     // Định mức, ghi đè theo lớp, phân công (một giáo viên đã khoá).
     await prisma.subjectPeriodQuota.createMany({
@@ -272,7 +251,8 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
       prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
       prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
-      prisma.termResultHistory.deleteMany({ where: { termResultId: { in: termIds } } }),
+      prisma.termResultSubject.deleteMany({ where: { termResultId: { in: termIds } } }),
+      prisma.termResultVersion.deleteMany({ where: { termResultId: { in: termIds } } }),
       prisma.conductRating.deleteMany({ where: { classId: { in: classIds } } }),
       prisma.conductHistory.deleteMany({ where: { semester: { schoolYearId: { in: years } } } }),
     ]);
