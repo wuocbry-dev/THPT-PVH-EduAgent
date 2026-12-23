@@ -212,12 +212,12 @@ export class SocialPostsService implements OnModuleInit {
         if (media.photoIds.length) await tx.socialPostMedia.createMany({ data: media.photoIds.map((mediaId, i) => ({ socialPostId: row.id, mediaId, position: i + 1 })) });
       }
       // Kênh bỏ chọn thì xoá dòng (chỉ khi chưa đăng); kênh mới thêm theo trạng thái hiện tại của bài.
-      for (const t of row.targets) if (!channels.includes(t.channel)) await tx.socialPostTarget.delete({ where: { id: t.id } });
+      for (const t of row.targets) if (!channels.includes(t.channel)) await tx.socialPostTarget.delete({ where: { socialPostId_channel: { socialPostId: row.id, channel: t.channel } } });
       for (const c of channels) {
         const text = (c === 'FACEBOOK' ? texts.facebookText : texts.zaloText) ?? '';
         const existing = row.targets.find((t) => t.channel === c);
         if (existing) {
-          await tx.socialPostTarget.update({ where: { id: existing.id }, data: { text, ...(c === 'ZALO' ? { title: texts.zaloTitle ?? '' } : {}) } });
+          await tx.socialPostTarget.update({ where: { socialPostId_channel: { socialPostId: row.id, channel: c } }, data: { text, ...(c === 'ZALO' ? { title: texts.zaloTitle ?? '' } : {}) } });
         } else {
           await tx.socialPostTarget.create({
             data: { socialPostId: row.id, channel: c, mode: c === 'FACEBOOK' ? 'API' : 'MANUAL', title: c === 'ZALO' ? (texts.zaloTitle ?? '') : null, text, status: status === 'SCHEDULED' ? 'SCHEDULED' : 'DRAFT' },
@@ -283,7 +283,7 @@ export class SocialPostsService implements OnModuleInit {
     } catch {
       throw new BadRequestException('Facebook không gỡ được bài, hãy gỡ trực tiếp trên Fanpage');
     }
-    await this.prisma.socialPostTarget.update({ where: { id: target.id }, data: { status: 'REMOVED' } });
+    await this.prisma.socialPostTarget.update({ where: { socialPostId_channel: { socialPostId: target.socialPostId, channel: target.channel } }, data: { status: 'REMOVED' } });
     const fresh = await this.syncStatus(row.id);
     await this.record(actor, 'social.remove', row.id, ip, 'web', { channel: 'FACEBOOK' });
     return this.toDto(fresh);
@@ -295,7 +295,7 @@ export class SocialPostsService implements OnModuleInit {
     const input = parseOr400(zaloDoneSchema, body ?? {});
     if (input.url && !isZaloUrl(input.url)) throw new BadRequestException('Liên kết phải là địa chỉ https:// thuộc zalo.me');
     const target = await this.zaloTarget(id);
-    await this.prisma.socialPostTarget.update({ where: { id: target.id }, data: { status: 'PUBLISHED', publishedAt: new Date(), doneBy: BigInt(actor.id), externalUrl: input.url || null } });
+    await this.prisma.socialPostTarget.update({ where: { socialPostId_channel: { socialPostId: target.socialPostId, channel: target.channel } }, data: { status: 'PUBLISHED', publishedAt: new Date(), doneBy: BigInt(actor.id), externalUrl: input.url || null } });
     const fresh = await this.syncStatus(target.socialPostId);
     await this.record(actor, 'social.manual_done', target.socialPostId, ip, 'web', { channel: 'ZALO', link: !!input.url });
     return this.toDto(fresh);
@@ -304,7 +304,7 @@ export class SocialPostsService implements OnModuleInit {
   async zaloSkip(actor: AuthUser, id: string, ip?: string): Promise<SocialPostDto> {
     assertPermission(actor, 'social:publish');
     const target = await this.zaloTarget(id);
-    await this.prisma.socialPostTarget.update({ where: { id: target.id }, data: { status: 'SKIPPED', doneBy: BigInt(actor.id), lastError: 'Người dùng bỏ qua' } });
+    await this.prisma.socialPostTarget.update({ where: { socialPostId_channel: { socialPostId: target.socialPostId, channel: target.channel } }, data: { status: 'SKIPPED', doneBy: BigInt(actor.id), lastError: 'Người dùng bỏ qua' } });
     const fresh = await this.syncStatus(target.socialPostId);
     await this.record(actor, 'social.manual_skip', target.socialPostId, ip, 'web', { channel: 'ZALO' });
     return this.toDto(fresh);
@@ -532,7 +532,7 @@ export class SocialPostsService implements OnModuleInit {
     const delay = Math.max(0, row.publishAt.getTime() - Date.now());
     for (const t of row.targets.filter((x) => x.status === 'SCHEDULED')) {
       // Không có hàng đợi (dev không Redis): lượt quét bù mỗi phút vẫn đăng.
-      await this.queue.enqueue(SOCIAL_QUEUE, JOB_SOCIAL_PUBLISH, { targetId: t.id.toString() }, socialJobId(t.id.toString(), row.publishAt), delay);
+      await this.queue.enqueue(SOCIAL_QUEUE, JOB_SOCIAL_PUBLISH, { postId: row.id.toString(), channel: t.channel }, socialJobId(row.id.toString(), t.channel, row.publishAt), delay);
     }
   }
 

@@ -35,7 +35,7 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
   const userIds: bigint[] = [];
   const itemIds: bigint[] = [];
   let oldYearId: bigint | null = null;
-  let quotaId: bigint | null = null;
+  let quota: { schoolYearId: bigint; gradeId: bigint; subjectId: bigint } | undefined;
 
   const grades = async () => (await http().get('/public/grades').expect(200)).body as PublicGradesDto;
   const level = (dto: PublicGradesDto): PublicGradeDto => dto.grades.find((g) => g.level === LEVEL)!;
@@ -52,7 +52,7 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
     await prisma.classEnrollment.deleteMany({ where: { studentId: { in: userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.schoolClass.deleteMany({ where: { id: { in: classIds } } });
-    if (quotaId) await prisma.subjectPeriodQuota.delete({ where: { id: quotaId } });
+    if (quota) await prisma.subjectPeriodQuota.deleteMany({ where: quota });
     if (oldYearId) await prisma.schoolYear.delete({ where: { id: oldYearId } });
     await app.close();
   });
@@ -102,7 +102,8 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
     // Định mức một môn khối 12 (môn chưa có định mức của khối này trong năm hiện hành).
     const used = await prisma.subjectPeriodQuota.findMany({ where: { schoolYearId: year.id, gradeId: grade.id }, select: { subjectId: true } });
     const subject = await prisma.subject.findFirstOrThrow({ where: { id: { notIn: used.map((u) => u.subjectId) } } });
-    quotaId = (await prisma.subjectPeriodQuota.create({ data: { schoolYearId: year.id, gradeId: grade.id, subjectId: subject.id, periodsPerWeek: 3 } })).id;
+    quota = { schoolYearId: year.id, gradeId: grade.id, subjectId: subject.id };
+    await prisma.subjectPeriodQuota.create({ data: { schoolYearId: year.id, gradeId: grade.id, subjectId: subject.id, periodsPerWeek: 3 } });
 
     // Tài liệu khối 12: chỉ loại khách xem được (ALL, đã đăng) được đếm.
     const category = await prisma.libraryCategory.findFirstOrThrow({ where: { parentId: null } });

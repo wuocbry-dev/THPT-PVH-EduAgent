@@ -87,7 +87,10 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
   }
 
   private async handle(job: Job): Promise<unknown> {
-    if (job.name === JOB_SOCIAL_PUBLISH) return this.publishTarget(String((job.data as { targetId: string }).targetId));
+    if (job.name === JOB_SOCIAL_PUBLISH) {
+      const { postId, channel } = job.data as { postId: string; channel: SocialChannel };
+      return this.publishTarget(postId, channel);
+    }
     if (job.name === JOB_SOCIAL_SWEEP) return this.sweep();
     if (job.name === JOB_SOCIAL_OCCASIONS) return this.occasionDrafts.scan(); // bước 55
     return null;
@@ -98,47 +101,46 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     // Bài kẹt PUBLISHING (máy chủ tắt giữa chừng): không chắc đã lên → lỗi, không thử lại.
     const stuck = await this.prisma.socialPostTarget.findMany({
       where: { status: 'PUBLISHING', updatedAt: { lt: new Date(now.getTime() - SOCIAL_STUCK_MINUTES * 60_000) } },
-      select: { id: true, socialPostId: true, channel: true },
+      select: { socialPostId: true, channel: true },
     });
     for (const t of stuck) {
-      const { count } = await this.prisma.socialPostTarget.updateMany({ where: { id: t.id, status: 'PUBLISHING' }, data: { status: 'FAILED', lastError: UNCERTAIN_MESSAGE } });
+      const { count } = await this.prisma.socialPostTarget.updateMany({ where: { socialPostId: t.socialPostId, channel: t.channel, status: 'PUBLISHING' }, data: { status: 'FAILED', lastError: UNCERTAIN_MESSAGE } });
       if (count) await this.finish(t.socialPostId, t.channel, false, UNCERTAIN_MESSAGE);
     }
     // Zalo chờ đăng tay quá 72 giờ.
     const expired = await this.prisma.socialPostTarget.findMany({
       where: { status: 'REMINDED', updatedAt: { lt: new Date(now.getTime() - SOCIAL_REMIND_EXPIRE_HOURS * 3600_000) } },
-      select: { id: true, socialPostId: true },
+      select: { socialPostId: true, channel: true },
     });
     for (const t of expired) {
       const reason = `Không ai đánh dấu đã đăng Zalo sau ${SOCIAL_REMIND_EXPIRE_HOURS} giờ`;
-      await this.prisma.socialPostTarget.updateMany({ where: { id: t.id, status: 'REMINDED' }, data: { status: 'SKIPPED', lastError: reason } });
+      await this.prisma.socialPostTarget.updateMany({ where: { socialPostId: t.socialPostId, channel: t.channel, status: 'REMINDED' }, data: { status: 'SKIPPED', lastError: reason } });
       await this.social.syncStatus(t.socialPostId);
     }
     // Tới giờ (đăng bù, thử lại sau giãn cách mũ theo số lần đã thử).
     const due = await this.prisma.socialPostTarget.findMany({
       where: { status: 'SCHEDULED', socialPost: { publishAt: { lte: now } } },
-      select: { id: true, attempts: true, updatedAt: true },
-      orderBy: { id: 'asc' },
+      select: { socialPostId: true, channel: true, attempts: true, updatedAt: true },
+      orderBy: [{ socialPostId: 'asc' }, { channel: 'asc' }],
       take: 50,
     });
     let published = 0;
     for (const t of due) {
       if (t.attempts > 0 && now.getTime() - t.updatedAt.getTime() < BACKOFF_BASE_MS * 2 ** (t.attempts - 1)) continue;
       try {
-        if ((await this.publishTarget(t.id.toString(), now)) === 'published') published++;
+        if ((await this.publishTarget(t.socialPostId.toString(), t.channel, now)) === 'published') published++;
       } catch (err) {
-        this.logger.error(`Quét bù mạng xã hội: lỗi ở kênh ${t.id}: ${describeError(err)}`);
+        this.logger.error(`Quét bù mạng xã hội: lỗi ở bài ${t.socialPostId} (${t.channel}): ${describeError(err)}`);
       }
     }
     return { published, stuck: stuck.length, expired: expired.length };
   }
 
   // Một kênh của một bài tới giờ. Trả 'published' | 'reminded' | 'skipped' | 'failed' | 'retry' | 'wait' | 'taken'.
-  async publishTarget(targetId: string, now = new Date()): Promise<string> {
-    const t = await this.prisma.socialPostTarget.findUnique({ where: { id: BigInt(targetId) }, include: TARGET_INCLUDE });
+  async publishTarget(postId: string, channel: SocialChannel, now = new Date()): Promise<string> {
+    const t = await this.prisma.socialPostTarget.findUnique({ where: { socialPostId_channel: { socialPostId: BigInt(postId), channel } }, include: TARGET_INCLUDE });
     if (!t || t.status !== 'SCHEDULED' || !t.socialPost.publishAt || t.socialPost.publishAt > now) return 'taken';
     const sp = t.socialPost;
-    const channel = t.channel as SocialChannel;
     const [enabled, lateMax, dailyMax, zaloManual] = await Promise.all([
       this.settings.effective('social.enabled'),
       this.settings.effective('social.late_max_minutes'),
@@ -160,13 +162,13 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     });
     if (decision.action === 'wait') return 'wait';
     if (decision.action === 'skip') {
-      const { count } = await this.prisma.socialPostTarget.updateMany({ where: { id: t.id, status: 'SCHEDULED' }, data: { status: 'SKIPPED', lastError: decision.reason } });
+      const { count } = await this.prisma.socialPostTarget.updateMany({ where: { socialPostId: t.socialPostId, channel: t.channel, status: 'SCHEDULED' }, data: { status: 'SKIPPED', lastError: decision.reason } });
       if (count) await this.finish(sp.id, channel, false, decision.reason, 'skip');
       return 'skipped';
     }
     // Nhận việc có điều kiện: chỉ một lượt (job đúng giờ hay quét bù) đi tiếp.
     const next = channel === 'FACEBOOK' ? 'PUBLISHING' : 'REMINDED';
-    const claimed = await this.prisma.socialPostTarget.updateMany({ where: { id: t.id, status: 'SCHEDULED' }, data: { status: next, attempts: { increment: 1 } } });
+    const claimed = await this.prisma.socialPostTarget.updateMany({ where: { socialPostId: t.socialPostId, channel: t.channel, status: 'SCHEDULED' }, data: { status: next, attempts: { increment: 1 } } });
     if (claimed.count === 0) return 'taken';
     await this.limits.increment('social-day', dayKey, 2 * 86_400);
     await this.social.syncStatus(sp.id);
@@ -180,7 +182,7 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     try {
       const photos = await this.photoBytes([sp.cardMedia, ...sp.media.map((m) => m.media)]);
       const result = await this.channel.publish({ pageId: account!.pageId, token: account!.token, message: t.text, photos });
-      await this.prisma.socialPostTarget.update({ where: { id: t.id }, data: { status: 'PUBLISHED', externalId: result.externalId, externalUrl: result.url, publishedAt: new Date(), lastError: null } });
+      await this.prisma.socialPostTarget.update({ where: { socialPostId_channel: { socialPostId: t.socialPostId, channel: t.channel } }, data: { status: 'PUBLISHED', externalId: result.externalId, externalUrl: result.url, publishedAt: new Date(), lastError: null } });
       await this.finish(sp.id, channel, true, null, 'done', result.url);
       return 'published';
     } catch (err) {
@@ -188,11 +190,11 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
       const message = sanitizeErrorMessage(err instanceof SocialChannelError ? err.message : UNCERTAIN_MESSAGE).slice(0, 500);
       if (kind === 'retry' && t.attempts + 1 < MAX_ATTEMPTS) {
         // Thử lại: về SCHEDULED, lượt quét sau (giãn cách mũ) đăng lại. Chưa có bài nào lên nên an toàn.
-        await this.prisma.socialPostTarget.update({ where: { id: t.id }, data: { status: 'SCHEDULED', lastError: message } });
+        await this.prisma.socialPostTarget.update({ where: { socialPostId_channel: { socialPostId: t.socialPostId, channel: t.channel } }, data: { status: 'SCHEDULED', lastError: message } });
         await this.social.syncStatus(sp.id);
         return 'retry';
       }
-      await this.prisma.socialPostTarget.update({ where: { id: t.id }, data: { status: 'FAILED', lastError: message } });
+      await this.prisma.socialPostTarget.update({ where: { socialPostId_channel: { socialPostId: t.socialPostId, channel: t.channel } }, data: { status: 'FAILED', lastError: message } });
       if (kind === 'auth') await this.accounts.markNeedsReconnect(message);
       await this.finish(sp.id, channel, false, message);
       return 'failed';

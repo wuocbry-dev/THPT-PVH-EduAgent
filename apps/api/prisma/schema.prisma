@@ -15,8 +15,8 @@ datasource db {
 // ───────────────────────────── Phân quyền (RBAC) ─────────────────────────────
 
 model Role {
-  id          BigInt           @id @default(autoincrement())
-  code        String           @unique @db.VarChar(50)
+  id          Int              @id @default(autoincrement()) @db.SmallInt
+  code        String           @unique @db.VarChar(30)
   name        String           @db.VarChar(100)
   permissions RolePermission[]
   users       UserRole[]
@@ -25,8 +25,8 @@ model Role {
 }
 
 model Permission {
-  id          BigInt           @id @default(autoincrement())
-  code        String           @unique @db.VarChar(80)
+  id          Int              @id @default(autoincrement()) @db.SmallInt
+  code        String           @unique @db.VarChar(60)
   description String?          @db.VarChar(255)
   roles       RolePermission[]
 
@@ -34,8 +34,8 @@ model Permission {
 }
 
 model RolePermission {
-  roleId       BigInt     @map("role_id")
-  permissionId BigInt     @map("permission_id")
+  roleId       Int        @map("role_id") @db.SmallInt
+  permissionId Int        @map("permission_id") @db.SmallInt
   role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
   permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
@@ -48,6 +48,8 @@ enum UserStatus {
   LOCKED
   // Tài khoản nhập hàng loạt, chưa kích hoạt (password_hash là giá trị không dùng được).
   PENDING
+
+  @@map("user_status")
 }
 
 model User {
@@ -215,7 +217,7 @@ model UserEmail {
 
 model UserRole {
   userId BigInt @map("user_id")
-  roleId BigInt @map("role_id")
+  roleId Int    @map("role_id") @db.SmallInt
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
@@ -245,11 +247,15 @@ enum PostStatus {
   SCHEDULED
   PUBLISHED
   ARCHIVED
+
+  @@map("post_status")
 }
 
 enum PostSource {
   WEB
   TELEGRAM
+
+  @@map("post_source")
 }
 
 model Post {
@@ -291,6 +297,8 @@ model Post {
 enum MediaStatus {
   PENDING
   READY
+
+  @@map("file_status")
 }
 
 enum MediaKind {
@@ -298,22 +306,23 @@ enum MediaKind {
   VIDEO
   // Bước 30: tệp đính kèm của bài (PDF, DOCX, XLSX, PPTX; nhận dạng bằng magic bytes, không nhận tệp có macro).
   DOCUMENT
+
+  @@map("media_kind")
 }
 
 // Bước 30: tệp đính kèm của bài viết (hiện cuối trang xem bài, tải về với Content-Disposition: attachment).
 // Tệp nằm ở kho công khai như ảnh của bài, nên không dùng cho tài liệu nội bộ (dùng Thư viện số).
 model PostAttachment {
-  id          BigInt   @id @default(autoincrement())
   postId      BigInt   @map("post_id")
   mediaId     BigInt   @map("media_id")
   // Tên hiển thị đã làm sạch (cleanAttachmentName).
   displayName String   @map("display_name") @db.VarChar(150)
-  sortOrder   Int      @default(0) @map("sort_order")
+  sortOrder   Int      @default(0) @map("sort_order") @db.SmallInt
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   post        Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
   media       Media    @relation(fields: [mediaId], references: [id], onDelete: Cascade)
 
-  @@unique([postId, mediaId])
+  @@id([postId, mediaId])
   @@index([mediaId])
   @@map("post_attachments")
 }
@@ -402,6 +411,8 @@ enum ContactStatus {
   REPLIED
   CLOSED
   SPAM
+
+  @@map("contact_status")
 }
 
 model Contact {
@@ -444,6 +455,8 @@ enum TaskPriority {
   LOW
   MEDIUM
   HIGH
+
+  @@map("task_priority")
 }
 
 enum TaskStatus {
@@ -498,6 +511,8 @@ enum TaskAssigneeStatus {
   TODO
   IN_PROGRESS
   DONE
+
+  @@map("assignee_status")
 }
 
 // Người nhận của một việc, chốt lúc giao. Gỡ khỏi việc chỉ đánh dấu (removed_at), không xoá, để còn lịch sử và bài nộp.
@@ -543,7 +558,7 @@ model TaskSubmission {
 model TaskSubmissionFile {
   submissionId BigInt @map("submission_id")
   fileId       BigInt @map("file_id")
-  position     Int    @default(0)
+  position     Int    @default(0) @db.SmallInt
 
   submission TaskSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   file       PrivateFile    @relation(fields: [fileId], references: [id], onDelete: Cascade)
@@ -570,23 +585,16 @@ model TaskComment {
   @@map("task_comments")
 }
 
-// Tệp người dùng tải lên kho riêng tư cho nghiệp vụ (bài nộp của việc, tệp thông báo). Không có URL công khai: chỉ cấp
-// URL đọc ký sẵn 5 phút sau khi feature sở hữu đã kiểm tra người xem. PENDING = đã cấp URL tải lên, chưa kiểm tra.
-enum PrivateFileStatus {
-  PENDING
-  READY
-}
-
 model PrivateFile {
-  id        BigInt            @id @default(autoincrement())
-  key       String            @unique @db.VarChar(80)
-  purpose   String            @db.VarChar(30) // TASK_SUBMISSION | ANNOUNCEMENT
-  ownerId   BigInt            @map("owner_id")
-  filename  String            @db.VarChar(200)
-  mimeType  String            @map("mime_type") @db.VarChar(120)
+  id        BigInt      @id @default(autoincrement())
+  key       String      @unique @map("storage_key") @db.VarChar(80)
+  purpose   String      @db.VarChar(30) // TASK_SUBMISSION | ANNOUNCEMENT
+  ownerId   BigInt      @map("owner_id")
+  filename  String      @db.VarChar(200)
+  mimeType  String      @map("mime_type") @db.VarChar(120)
   size      Int
-  status    PrivateFileStatus @default(PENDING)
-  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  status    MediaStatus @default(PENDING)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
   owner             User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   submissionFiles   TaskSubmissionFile[]
@@ -640,6 +648,8 @@ enum Audience {
   GRADE
   CLASS
   TEACHERS
+
+  @@map("audience")
 }
 
 model Announcement {
@@ -707,7 +717,7 @@ model AnnouncementRevision {
 model AnnouncementAttachment {
   announcementId BigInt @map("announcement_id")
   fileId         BigInt @map("file_id")
-  position       Int    @default(0)
+  position       Int    @default(0) @db.SmallInt
 
   announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
   file         PrivateFile  @relation(fields: [fileId], references: [id], onDelete: Cascade)
@@ -726,6 +736,8 @@ enum AgentActionStatus {
   FAILED
   // Bước 39: kế hoạch nhiều bước đang chạy (PENDING → RUNNING bằng cập nhật có điều kiện, chỉ chạy một lần).
   RUNNING
+
+  @@map("agent_action_status")
 }
 
 // Thao tác của agent chờ người dùng bấm Xác nhận/Huỷ trên Telegram (A08).
@@ -752,14 +764,15 @@ enum AgentPlanStepStatus {
   DONE
   FAILED
   NOT_RUN
+
+  @@map("plan_step_status")
 }
 
 // Bước 39: từng bước của một kế hoạch (agent_actions.tool_name = 'propose_plan'). Dữ liệu đã chuẩn hoá lúc đề xuất;
 // `selected` đổi được (bỏ chọn) chỉ khi kế hoạch còn PENDING. Bước sau tham chiếu kết quả bước trước bằng {{buocN.…}}.
 model AgentActionStep {
-  id          BigInt              @id @default(autoincrement())
   actionId    BigInt              @map("action_id")
-  position    Int
+  position    Int                 @db.SmallInt
   kind        String              @db.VarChar(40)
   data        Json
   description String              @db.VarChar(1500)
@@ -769,7 +782,7 @@ model AgentActionStep {
   error       String?             @db.VarChar(500)
   action      AgentAction         @relation(fields: [actionId], references: [id], onDelete: Cascade)
 
-  @@unique([actionId, position])
+  @@id([actionId, position])
   @@map("agent_action_steps")
 }
 
@@ -777,12 +790,13 @@ enum AgentPreferenceKind {
   BRIEF
   // Bước 39: bản tin tuần cho người giao việc nhiều người.
   TASK_DIGEST
+
+  @@map("agent_pref_kind")
 }
 
 // Bước 38: cài đặt agent chủ động của từng người (không dùng system_settings cho dữ liệu từng người).
 // `enabled` rỗng = theo mặc định của vai trò (BGH, ADMIN bật; giáo viên tắt). `last_sent_on`: chống gửi trùng trong ngày.
 model AgentPreference {
-  id         BigInt              @id @default(autoincrement())
   userId     BigInt              @map("user_id")
   kind       AgentPreferenceKind
   enabled    Boolean?
@@ -792,13 +806,15 @@ model AgentPreference {
   updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz
   user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, kind])
+  @@id([userId, kind])
   @@map("agent_preferences")
 }
 
 enum AgentRoutineFrequency {
   DAILY
   WEEKLY
+
+  @@map("routine_frequency")
 }
 
 // Bước 38: tác vụ định kỳ chỉ đọc (chỉ tạo qua xác nhận 2 bước). Chạy thay mặt chủ, quyền tính lại mỗi lần chạy.
@@ -814,7 +830,7 @@ model AgentRoutine {
   enabled        Boolean               @default(true)
   lastRunAt      DateTime?             @map("last_run_at") @db.Timestamptz
   lastOk         Boolean?              @map("last_ok")
-  failCount      Int                   @default(0) @map("fail_count")
+  failCount      Int                   @default(0) @map("fail_count") @db.SmallInt
   disabledReason String?               @map("disabled_reason") @db.VarChar(200)
   createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz
@@ -846,6 +862,8 @@ model AuditLog {
 enum AgentFeedbackRating {
   UP
   DOWN
+
+  @@map("feedback_rating")
 }
 
 enum AgentFeedbackReason {
@@ -854,6 +872,8 @@ enum AgentFeedbackReason {
   NO_SOURCE
   SLOW
   OTHER
+
+  @@map("feedback_reason")
 }
 
 // Bước 42 – đánh giá 👍/👎 một lượt trả lời của chatbot. KHÔNG có cột nội dung (câu hỏi, câu trả lời): chỉ lượt (dòng audit
@@ -929,7 +949,7 @@ model Semester {
 
 model Grade {
   id           BigInt               @id @default(autoincrement())
-  level        Int                  @unique
+  level        Int                  @unique @db.SmallInt
   name         String               @db.VarChar(20)
   classes      SchoolClass[]
   periodQuotas SubjectPeriodQuota[]
@@ -949,6 +969,8 @@ model Department {
 enum GradingType {
   SCORE
   COMMENT
+
+  @@map("grading_type")
 }
 
 model Subject {
@@ -1043,7 +1065,7 @@ model TeacherProfile {
   teacherCode  String  @unique @map("teacher_code") @db.VarChar(20)
   departmentId BigInt? @map("department_id")
   // Định mức tiết/tuần riêng của giáo viên (giảm tiết cho chủ nhiệm, tổ trưởng…); rỗng = dùng mặc định chung (teaching.default_quota).
-  weeklyQuota  Int?    @map("weekly_quota")
+  weeklyQuota  Int?    @map("weekly_quota") @db.SmallInt
 
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
@@ -1054,6 +1076,8 @@ model TeacherProfile {
 enum Gender {
   MALE
   FEMALE
+
+  @@map("gender")
 }
 
 model StudentProfile {
@@ -1093,6 +1117,8 @@ enum EnrollmentStatus {
   DROPPED
   // Ra trường (bước 35).
   GRADUATED
+
+  @@map("enrollment_status")
 }
 
 // Lịch sử chuyển lớp trong một năm học (bước 33). Điểm vẫn giữ lớp lúc nhập (scores.class_id); sổ điểm đọc theo học sinh.
@@ -1122,31 +1148,29 @@ model ClassTransfer {
 
 // Số tiết/tuần của một môn theo khối và năm học (vd. Toán khối 10: 3 tiết).
 model SubjectPeriodQuota {
-  id             BigInt @id @default(autoincrement())
   schoolYearId   BigInt @map("school_year_id")
   gradeId        BigInt @map("grade_id")
   subjectId      BigInt @map("subject_id")
-  periodsPerWeek Int    @map("periods_per_week")
+  periodsPerWeek Int    @map("periods_per_week") @db.SmallInt
 
   schoolYear SchoolYear @relation(fields: [schoolYearId], references: [id], onDelete: Cascade)
   grade      Grade      @relation(fields: [gradeId], references: [id])
   subject    Subject    @relation(fields: [subjectId], references: [id])
 
-  @@unique([schoolYearId, gradeId, subjectId])
+  @@id([schoolYearId, gradeId, subjectId])
   @@map("subject_period_quotas")
 }
 
 // Ghi đè định mức môn cho một lớp cụ thể (lớp chuyên, tổ hợp khác).
 model ClassPeriodQuota {
-  id             BigInt @id @default(autoincrement())
   classId        BigInt @map("class_id")
   subjectId      BigInt @map("subject_id")
-  periodsPerWeek Int    @map("periods_per_week")
+  periodsPerWeek Int    @map("periods_per_week") @db.SmallInt
 
   class   SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
   subject Subject     @relation(fields: [subjectId], references: [id])
 
-  @@unique([classId, subjectId])
+  @@id([classId, subjectId])
   @@map("class_period_quotas")
 }
 
@@ -1158,7 +1182,7 @@ model TeachingAssignment {
   classId        BigInt   @map("class_id")
   subjectId      BigInt   @map("subject_id")
   teacherId      BigInt   @map("teacher_id")
-  periodsPerWeek Int      @map("periods_per_week")
+  periodsPerWeek Int      @map("periods_per_week") @db.SmallInt
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   semester Semester?   @relation(fields: [semesterId], references: [id])
@@ -1182,12 +1206,16 @@ enum ClassSessions {
   MORNING
   AFTERNOON
   BOTH
+
+  @@map("class_sessions")
 }
 
 enum TimetableStatus {
   DRAFT
   PUBLISHED
   ARCHIVED
+
+  @@map("timetable_status")
 }
 
 // Một phiên bản thời khoá biểu của một học kỳ. Nhiều bản PUBLISHED có thể cùng tồn tại với ngày hiệu lực khác nhau:
@@ -1219,8 +1247,8 @@ model Timetable {
 model TimetableSlot {
   id           BigInt   @id @default(autoincrement())
   timetableId  BigInt   @map("timetable_id")
-  day          Int
-  period       Int
+  day          Int      @map("day_of_week") @db.SmallInt
+  period       Int      @db.SmallInt
   classId      BigInt   @map("class_id")
   assignmentId BigInt   @map("assignment_id")
   teacherId    BigInt   @map("teacher_id")
@@ -1244,6 +1272,8 @@ model TimetableSlot {
 enum FixedPeriodKind {
   SCHOOL
   CLASS_MEETING
+
+  @@map("fixed_period_kind")
 }
 
 // Tiết cố định áp cho cả trường (grade_level rỗng) hoặc một khối: Chào cờ, Sinh hoạt lớp...
@@ -1252,8 +1282,8 @@ model FixedPeriod {
   id         BigInt          @id @default(autoincrement())
   name       String          @db.VarChar(80)
   kind       FixedPeriodKind @default(SCHOOL)
-  day        Int
-  period     Int
+  day        Int             @map("day_of_week") @db.SmallInt
+  period     Int             @db.SmallInt
   gradeLevel Int?            @map("grade_level")
 
   @@map("fixed_periods")
@@ -1261,15 +1291,14 @@ model FixedPeriod {
 
 // Tiết bận do giáo viên đăng ký: chỉ để BGH tham khảo (không chặn). Xếp đè lên thì cần xác nhận và ghi audit_logs.
 model TeacherUnavailability {
-  id        BigInt  @id @default(autoincrement())
   teacherId BigInt  @map("teacher_id")
-  day       Int
-  period    Int
+  day       Int     @map("day_of_week") @db.SmallInt
+  period    Int     @db.SmallInt
   note      String? @db.VarChar(200)
 
   teacher User @relation(fields: [teacherId], references: [id], onDelete: Cascade)
 
-  @@unique([teacherId, day, period])
+  @@id([teacherId, day, period])
   @@map("teacher_unavailability")
 }
 
@@ -1281,6 +1310,8 @@ enum TimetableSuggestionStatus {
   DONE
   FAILED
   CANCELLED
+
+  @@map("job_status")
 }
 
 // Một lần chạy bộ gợi ý xếp lịch (hàng đợi `timetable`, worker_threads). Kết quả là một phiên bản DRAFT mới; không bao giờ
@@ -1288,12 +1319,12 @@ enum TimetableSuggestionStatus {
 model TimetableSuggestion {
   id              BigInt                    @id @default(autoincrement())
   semesterId      BigInt                    @map("semester_id")
-  baseVersionId   BigInt?                   @map("base_version_id")
-  resultVersionId BigInt?                   @map("result_version_id")
+  baseVersionId   BigInt?                   @map("base_timetable_id")
+  resultVersionId BigInt?                   @map("result_timetable_id")
   name            String                    @db.VarChar(120)
   params          Json // trọng số, N tiết/môn/ngày, hạt giống, thời gian tối đa
   status          TimetableSuggestionStatus @default(QUEUED)
-  progress        Int                       @default(0)
+  progress        Int                       @default(0) @db.SmallInt
   result          Json? // số tiết đã/chưa xếp, lý do, điểm phạt, cảnh báo
   error           String?                   @db.VarChar(500)
   createdBy       BigInt                    @map("created_by")
@@ -1314,6 +1345,8 @@ enum AbsenceSession {
   FULL_DAY
   MORNING
   AFTERNOON
+
+  @@map("absence_session")
 }
 
 // Giáo viên nghỉ (tập huấn, ốm…) theo khoảng ngày và buổi. Người đang nghỉ không bao giờ được gợi ý/chọn dạy thay.
@@ -1346,8 +1379,8 @@ enum SubstitutionStatus {
 // Duy nhất khi ACTIVE (index một phần trong migration): (ngày, tiết, lớp) và (ngày, tiết, người dạy thay).
 model TimetableSubstitution {
   id                  BigInt             @id @default(autoincrement())
-  date                DateTime           @db.Date
-  period              Int
+  date                DateTime           @map("sub_date") @db.Date
+  period              Int                @db.SmallInt
   classId             BigInt             @map("class_id")
   assignmentId        BigInt             @map("assignment_id")
   originalTeacherId   BigInt             @map("original_teacher_id")
@@ -1393,6 +1426,8 @@ enum AssessmentType {
   THUONG_XUYEN
   GIUA_KY
   CUOI_KY
+
+  @@map("assessment_type")
 }
 
 enum AssessmentClassStatus {
@@ -1404,6 +1439,8 @@ enum ScoreStatus {
   GRADED
   ABSENT
   EXEMPT
+
+  @@map("score_status")
 }
 
 // Kết quả một lần đánh giá của môn đánh giá bằng nhận xét (bước 34): lưu ở verdict, value để trống.
@@ -1411,6 +1448,8 @@ enum ScoreStatus {
 enum ScoreVerdict {
   PASS
   FAIL
+
+  @@map("score_verdict")
 }
 
 // Đợt thi/kiểm tra có mã duy nhất (KT-2026-HK1-TOAN-10A1-003). Đợt thường xuyên do giáo viên tạo cho một lớp;
@@ -1453,7 +1492,6 @@ model Assessment {
 
 // Lớp áp dụng đợt thi; trạng thái nháp/công bố theo từng lớp (giáo viên công bố cho lớp mình).
 model AssessmentClass {
-  id           BigInt                @id @default(autoincrement())
   assessmentId BigInt                @map("assessment_id")
   classId      BigInt                @map("class_id")
   status       AssessmentClassStatus @default(DRAFT)
@@ -1464,14 +1502,13 @@ model AssessmentClass {
   class      SchoolClass @relation(fields: [classId], references: [id])
   publisher  User?       @relation("AssessmentPublisher", fields: [publishedBy], references: [id])
 
-  @@unique([assessmentId, classId])
+  @@id([assessmentId, classId])
   @@index([classId])
   @@map("assessment_classes")
 }
 
 // Mỗi học sinh một điểm cho mỗi đợt. class_id: lớp của học sinh lúc nhập (học sinh phải thuộc một lớp của đợt).
 model Score {
-  id           BigInt        @id @default(autoincrement())
   assessmentId BigInt        @map("assessment_id")
   studentId    BigInt        @map("student_id")
   classId      BigInt        @map("class_id")
@@ -1488,7 +1525,7 @@ model Score {
   class         SchoolClass @relation(fields: [classId], references: [id])
   enteredByUser User        @relation("ScoreEnteredBy", fields: [enteredBy], references: [id])
 
-  @@unique([assessmentId, studentId])
+  @@id([assessmentId, studentId])
   @@index([classId])
   @@map("scores")
 }
@@ -1526,9 +1563,8 @@ model ScoreHistory {
 
 // Hạn nhập điểm chung theo học kỳ và loại đợt. Hạn riêng của đợt (assessments.entry_deadline) được ưu tiên hơn.
 model ScoreDeadline {
-  id         BigInt         @id @default(autoincrement())
   semesterId BigInt         @map("semester_id")
-  type       AssessmentType
+  type       AssessmentType @map("assessment_type")
   deadline   DateTime       @db.Timestamptz
   updatedBy  BigInt         @map("updated_by")
   updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz
@@ -1536,7 +1572,7 @@ model ScoreDeadline {
   semester Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade)
   updater  User     @relation("ScoreDeadlineUpdater", fields: [updatedBy], references: [id])
 
-  @@unique([semesterId, type])
+  @@id([semesterId, type])
   @@map("score_deadlines")
 }
 
@@ -1558,6 +1594,8 @@ enum ScoreAdjustmentStatus {
   APPROVED
   REJECTED
   CANCELLED
+
+  @@map("request_status")
 }
 
 // Đề nghị điều chỉnh một điểm đã khoá (quá hạn hoặc khoá sổ). old_* là ảnh chụp lúc gửi: khi duyệt mà điểm hiện tại
@@ -1600,20 +1638,21 @@ enum ResultLevel {
   KHA
   DAT
   CHUA_DAT
+
+  @@map("result_level")
 }
 
 // Kết quả rèn luyện theo học kỳ do giáo viên chủ nhiệm đánh giá (cả năm tính từ hai học kỳ, không lưu riêng), kèm tổng số
 // buổi nghỉ trong học kỳ (chưa có điểm danh). class_id: lớp của em lúc đánh giá. Khoá theo khoá sổ học kỳ (score_locks) và
 // hạn chung cuối kỳ (score_deadlines); BGH mở lại theo lớp ở conduct_reopens.
 model ConductRating {
-  id                BigInt      @id @default(autoincrement())
   studentId         BigInt      @map("student_id")
   semesterId        BigInt      @map("semester_id")
   classId           BigInt      @map("class_id")
   level             ResultLevel
   comment           String?     @db.VarChar(500)
-  absencesExcused   Int         @default(0) @map("absences_excused")
-  absencesUnexcused Int         @default(0) @map("absences_unexcused")
+  absencesExcused   Int         @default(0) @map("absences_excused") @db.SmallInt
+  absencesUnexcused Int         @default(0) @map("absences_unexcused") @db.SmallInt
   ratedBy           BigInt      @map("rated_by")
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz
@@ -1623,7 +1662,7 @@ model ConductRating {
   class    SchoolClass @relation(fields: [classId], references: [id])
   rater    User        @relation("ConductRater", fields: [ratedBy], references: [id])
 
-  @@unique([studentId, semesterId])
+  @@id([studentId, semesterId])
   @@index([classId, semesterId])
   @@map("conduct_ratings")
 }
@@ -1637,10 +1676,10 @@ model ConductHistory {
   action               String       @db.VarChar(10) // CREATE | UPDATE | DELETE
   oldLevel             ResultLevel? @map("old_level")
   newLevel             ResultLevel? @map("new_level")
-  oldAbsencesExcused   Int?         @map("old_absences_excused")
-  newAbsencesExcused   Int?         @map("new_absences_excused")
-  oldAbsencesUnexcused Int?         @map("old_absences_unexcused")
-  newAbsencesUnexcused Int?         @map("new_absences_unexcused")
+  oldAbsencesExcused   Int?         @map("old_absences_excused") @db.SmallInt
+  newAbsencesExcused   Int?         @map("new_absences_excused") @db.SmallInt
+  oldAbsencesUnexcused Int?         @map("old_absences_unexcused") @db.SmallInt
+  newAbsencesUnexcused Int?         @map("new_absences_unexcused") @db.SmallInt
   comment              String?      @db.VarChar(500)
   source               String       @db.VarChar(10) // GRID | REOPEN (sửa trong thời gian BGH mở lại)
   changedBy            BigInt       @map("changed_by")
@@ -1662,11 +1701,15 @@ enum YearOutcome {
   REN_LUYEN_HE
   KIEM_TRA_LAI_REN_LUYEN_HE
   O_LAI_LOP
+
+  @@map("year_outcome")
 }
 
 enum StudentTitle {
   XUAT_SAC
   GIOI
+
+  @@map("student_title")
 }
 
 // Bản chụp tổng kết khi BGH chốt (học kỳ đã khoá sổ; cả năm: cả hai học kỳ). semester_id rỗng = cả năm. Xem lại luôn đọc
@@ -1730,6 +1773,8 @@ enum LibraryKind {
   AUDIO
   VIDEO
   LINK // bước 44: liên kết ngoài (không có tệp, không lập chỉ mục)
+
+  @@map("library_kind")
 }
 
 // ───────────── Trợ lý tìm tài liệu (bước 44) ─────────────
@@ -1737,17 +1782,23 @@ enum LibraryKind {
 enum LibraryOrigin {
   MANUAL
   AI_SCOUT
+
+  @@map("library_origin")
 }
 
 enum LibrarySourceKind {
   GOVERNMENT
   OPEN_LICENSE
   PUBLIC_DOMAIN
+
+  @@map("library_source_kind")
 }
 
 enum LibraryStoreLevel {
   FILE
   LINK
+
+  @@map("library_store_level")
 }
 
 enum LibraryCandidateType {
@@ -1755,6 +1806,8 @@ enum LibraryCandidateType {
   READING
   LEARNING
   GUIDANCE
+
+  @@map("library_candidate_type")
 }
 
 enum LibraryCandidateStatus {
@@ -1763,11 +1816,15 @@ enum LibraryCandidateStatus {
   REJECTED
   EXPIRED
   DISCARDED
+
+  @@map("library_candidate_status")
 }
 
 enum LibraryAnswerKey {
   OFFICIAL
   NONE
+
+  @@map("library_answer_key")
 }
 
 enum LibraryHiddenReason {
@@ -1775,6 +1832,8 @@ enum LibraryHiddenReason {
   SOURCE_CHANGED
   SUPERSEDED
   REPORTS
+
+  @@map("library_hidden_reason")
 }
 
 enum LibraryReportReason {
@@ -1783,6 +1842,8 @@ enum LibraryReportReason {
   BROKEN_LINK
   COPYRIGHT
   OTHER
+
+  @@map("library_report_reason")
 }
 
 // Nguồn được phép của trợ lý tìm tài liệu: khớp đúng tên miền hoặc tên miền con (không khớp chuỗi con). Mức lưu tối đa:
@@ -1802,7 +1863,7 @@ model LibraryAllowedSource {
   // về 0; lượt chỉ toàn lỗi → cộng số lần lỗi. last_error đã làm sạch (không URL đầy đủ), ≤ 200 ký tự. Không tự tắt nguồn.
   lastOkAt    DateTime?         @map("last_ok_at") @db.Timestamptz
   lastFailAt  DateTime?         @map("last_fail_at") @db.Timestamptz
-  failStreak  Int               @default(0) @map("fail_streak")
+  failStreak  Int               @default(0) @map("fail_streak") @db.SmallInt
   lastError   String?           @map("last_error") @db.VarChar(200)
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz
@@ -1816,6 +1877,8 @@ model LibraryAllowedSource {
 enum LibraryScoutTrigger {
   AUTO
   MANUAL
+
+  @@map("scout_trigger")
 }
 
 enum LibraryScoutRunEnd {
@@ -1824,6 +1887,8 @@ enum LibraryScoutRunEnd {
   TURNS
   ERROR
   BLOCKED
+
+  @@map("scout_run_end")
 }
 
 enum LibraryScoutRunStatus {
@@ -1832,6 +1897,8 @@ enum LibraryScoutRunStatus {
   DONE
   FAILED
   SKIPPED
+
+  @@map("scout_run_status")
 }
 
 // Bước 45 – mỗi lượt tìm của trợ lý thư viện (tự động hằng ngày hoặc thủ thư/BGH bấm "Yêu cầu đề xuất thêm").
@@ -1842,23 +1909,23 @@ model LibraryScoutRun {
   trigger         LibraryScoutTrigger
   requestedBy     BigInt?               @map("requested_by")
   // Số đề xuất xin và số được chạy (trần toàn trường còn ít hơn thì chạy với số còn lại).
-  requested       Int
-  count           Int
+  requested       Int                   @db.SmallInt
+  count           Int                   @map("run_count") @db.SmallInt
   subjectId       BigInt?               @map("subject_id")
   gradeLevel      Int?                  @map("grade_level")
-  type            LibraryCandidateType?
+  type            LibraryCandidateType? @map("candidate_type")
   note            String?               @db.VarChar(150)
   status          LibraryScoutRunStatus @default(QUEUED)
   proposed        Int                   @default(0)
   discarded       Int                   @default(0)
   // Bị luật định hướng/đa dạng nguồn từ chối (trước khi tải).
-  rejectedByRules Int                   @default(0) @map("rejected_by_rules")
-  sourcesUsed     Int                   @default(0) @map("sources_used")
-  sourcesFailed   Int                   @default(0) @map("sources_failed")
+  rejectedByRules Int                   @default(0) @map("rejected_by_rules") @db.SmallInt
+  sourcesUsed     Int                   @default(0) @map("sources_used") @db.SmallInt
+  sourcesFailed   Int                   @default(0) @map("sources_failed") @db.SmallInt
   reason          String?               @db.VarChar(300)
   // Bước 46: chi phí Claude của lượt (ước tính theo giá Anthropic, có cả lượt lỗi), số vòng, model, cách kết thúc.
   costUsd         Decimal?              @map("cost_usd") @db.Decimal(10, 4)
-  turns           Int?
+  turns           Int?                  @db.SmallInt
   model           String?               @db.VarChar(80)
   endKind         LibraryScoutRunEnd?   @map("end_kind")
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz
@@ -1895,7 +1962,7 @@ model LibraryCandidate {
   title         String                 @db.VarChar(200)
   author        String?                @db.VarChar(200)
   publisher     String?                @db.VarChar(200)
-  publishYear   Int?                   @map("publish_year")
+  publishYear   Int?                   @map("publish_year") @db.SmallInt
   type          LibraryCandidateType
   subjectId     BigInt?                @map("subject_id")
   gradeLevel    Int?                   @map("grade_level")
@@ -1903,16 +1970,16 @@ model LibraryCandidate {
   gradeLevels   Int[]                  @default([]) @map("grade_levels")
   license       String                 @db.VarChar(500)
   points        Json                   @default("[]")
-  ageScore      Int                    @map("age_score")
+  ageScore      Int                    @map("age_score") @db.SmallInt
   ageReason     String                 @map("age_reason") @db.VarChar(300)
   examName      String?                @map("exam_name") @db.VarChar(200)
-  examYear      Int?                   @map("exam_year")
+  examYear      Int?                   @map("exam_year") @db.SmallInt
   answerKey     LibraryAnswerKey       @default(NONE) @map("answer_key")
   answerUrl     String?                @map("answer_url") @db.VarChar(1000)
   answerFileKey String?                @unique @map("answer_file_key") @db.VarChar(120)
   answerSha256  String?                @map("answer_sha256") @db.Char(64)
   // Số ý mô tả bị bỏ vì sai trích dẫn (thống kê trang Giám sát AI).
-  droppedPoints Int                    @default(0) @map("dropped_points")
+  droppedPoints Int                    @default(0) @map("dropped_points") @db.SmallInt
   rejectReason  String?                @map("reject_reason") @db.VarChar(500)
   reviewedBy    BigInt?                @map("reviewed_by")
   reviewedAt    DateTime?              @map("reviewed_at") @db.Timestamptz
@@ -1959,6 +2026,8 @@ enum LibraryStatus {
   PUBLISHED
   REJECTED
   ARCHIVED
+
+  @@map("library_status")
 }
 
 enum LibraryAudience {
@@ -1966,6 +2035,8 @@ enum LibraryAudience {
   GRADE
   CLASS
   TEACHERS_ONLY
+
+  @@map("library_audience")
 }
 
 enum LibraryIndexStatus {
@@ -1974,17 +2045,19 @@ enum LibraryIndexStatus {
   READY
   SCANNED
   FAILED
+
+  @@map("library_index_status")
 }
 
 // Bước 41 – đoạn chữ của tài liệu PDF (chia theo trang, gối đầu `overlap_chars` ký tự lặp từ đoạn trước) cho Trợ lý học tập
 // và nháp câu hỏi trắc nghiệm. Tìm không dấu bằng `search_text` (normalizeSearch) + index pg_trgm; không dùng embedding.
 model LibraryItemChunk {
   id            BigInt @id @default(autoincrement())
-  libraryItemId BigInt @map("library_item_id")
+  libraryItemId BigInt @map("item_id")
   seq           Int
   page          Int?
   overlapChars  Int    @default(0) @map("overlap_chars")
-  text          String
+  text          String @map("content")
   searchText    String @map("search_text")
 
   item LibraryItem @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
@@ -2000,6 +2073,8 @@ enum LibrarySource {
   TEACHER_CONTRIBUTED
   PUBLIC_RELEASE
   LICENSED
+
+  @@map("library_provenance")
 }
 
 model LibraryCategory {
@@ -2024,14 +2099,14 @@ model LibraryItem {
   slug              String                @unique @db.VarChar(220)
   author            String?               @db.VarChar(200)
   publisher         String?               @db.VarChar(200)
-  publishYear       Int?                  @map("publish_year")
+  publishYear       Int?                  @map("publish_year") @db.SmallInt
   description       String?
   coverUrl          String?               @map("cover_url") @db.VarChar(500)
   kind              LibraryKind
   categoryId        BigInt                @map("category_id")
   subjectId         BigInt?               @map("subject_id")
   gradeLevel        Int?                  @map("grade_level") // khối liên quan (để lọc), khác đối tượng xem
-  source            LibrarySource
+  source            LibrarySource         @map("provenance")
   license           String                @db.VarChar(500) // ghi chú giấy phép / xuất xứ
   allowDownload     Boolean               @default(false) @map("allow_download")
   audience          LibraryAudience       @default(ALL)
@@ -2068,7 +2143,7 @@ model LibraryItem {
   sourcePageUrl     String?               @map("source_page_url") @db.VarChar(1000)
   sourceSha256      String?               @map("source_sha256") @db.Char(64)
   sourceCheckedAt   DateTime?             @map("source_checked_at") @db.Timestamptz
-  linkFailCount     Int                   @default(0) @map("link_fail_count")
+  linkFailCount     Int                   @default(0) @map("link_fail_count") @db.SmallInt
   linkFailedAt      DateTime?             @map("link_failed_at") @db.Timestamptz
   guidanceCheckedAt DateTime?             @map("guidance_checked_at") @db.Timestamptz
   hiddenReason      LibraryHiddenReason?  @map("hidden_reason")
@@ -2140,8 +2215,8 @@ model LibraryReadingProgress {
 // Lượt đọc gộp theo ngày (giờ Việt Nam); không lưu từng lượt hay IP.
 model LibraryViewDaily {
   itemId BigInt   @map("item_id")
-  day    DateTime @db.Date
-  count  Int      @default(0)
+  day    DateTime @map("view_date") @db.Date
+  count  Int      @default(0) @map("view_count")
 
   item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
@@ -2157,6 +2232,8 @@ enum QuizStatus {
   DRAFT
   PUBLISHED
   ARCHIVED
+
+  @@map("quiz_status")
 }
 
 model Quiz {
@@ -2168,8 +2245,8 @@ model Quiz {
   // Đối tượng làm bài, cùng mô hình với thư viện số (ALL/GRADE/CLASS; quiz không dùng TEACHERS_ONLY).
   audience         LibraryAudience @default(GRADE)
   gradeLevels      Int[]           @default([]) @map("grade_levels")
-  durationMinutes  Int?            @map("duration_minutes")
-  maxAttempts      Int?            @map("max_attempts")
+  durationMinutes  Int?            @map("duration_minutes") @db.SmallInt
+  maxAttempts      Int?            @map("max_attempts") @db.SmallInt
   shuffleQuestions Boolean         @default(false) @map("shuffle_questions")
   shuffleOptions   Boolean         @default(false) @map("shuffle_options")
   showAnswers      Boolean         @default(true) @map("show_answers")
@@ -2213,7 +2290,7 @@ model QuizClass {
 model QuizQuestion {
   id          BigInt  @id @default(autoincrement())
   quizId      BigInt  @map("quiz_id")
-  position    Int
+  position    Int     @db.SmallInt
   content     String // HTML đã làm sạch (sanitizeContent, chỉ ảnh từ kho media của hệ thống)
   explanation String?
 
@@ -2228,7 +2305,7 @@ model QuizQuestion {
 model QuizOption {
   id         BigInt  @id @default(autoincrement())
   questionId BigInt  @map("question_id")
-  position   Int
+  position   Int     @db.SmallInt
   content    String  @db.VarChar(1000)
   isCorrect  Boolean @default(false) @map("is_correct")
 
@@ -2284,6 +2361,8 @@ enum HealthStatus {
   DEGRADED
   DOWN
   OFF
+
+  @@map("health_status")
 }
 
 // Kết quả kiểm tra sức khoẻ định kỳ (mỗi phút, mỗi dịch vụ một dòng). Giữ 7 ngày.
@@ -2303,6 +2382,8 @@ model SystemHealthCheck {
 enum SystemErrorSource {
   HTTP
   JOB
+
+  @@map("error_source")
 }
 
 // Lỗi 5xx và job thất bại, gom theo dấu vân tay. Chỉ route/tên job, mã lỗi và thông điệp đã làm sạch:
@@ -2312,9 +2393,9 @@ model SystemError {
   fingerprint String            @unique @db.Char(64)
   source      SystemErrorSource
   route       String            @db.VarChar(200)
-  statusCode  Int?              @map("status_code")
+  statusCode  Int?              @map("status_code") @db.SmallInt
   message     String            @db.VarChar(500)
-  count       Int               @default(1)
+  count       Int               @default(1) @map("occurrences")
   firstSeenAt DateTime          @default(now()) @map("first_seen_at") @db.Timestamptz
   lastSeenAt  DateTime          @default(now()) @map("last_seen_at") @db.Timestamptz
   resolvedAt  DateTime?         @map("resolved_at") @db.Timestamptz
@@ -2327,7 +2408,7 @@ model SystemError {
 model SystemAlert {
   id          BigInt    @id @default(autoincrement())
   kind        String    @db.VarChar(40)
-  key         String    @db.VarChar(160)
+  key         String    @map("alert_key") @db.VarChar(160)
   title       String    @db.VarChar(200)
   detail      String?   @db.VarChar(1000)
   openedAt    DateTime  @default(now()) @map("opened_at") @db.Timestamptz
@@ -2349,6 +2430,8 @@ enum BackupStatus {
   RUNNING
   SUCCESS
   FAILED
+
+  @@map("backup_status")
 }
 
 model Backup {
@@ -2410,7 +2493,7 @@ model EmailDelivery {
   linkPath  String?   @map("link_path") @db.VarChar(300)
   important Boolean   @default(false)
   status    String    @default("QUEUED") @db.VarChar(10)
-  attempts  Int       @default(0)
+  attempts  Int       @default(0) @db.SmallInt
   sendAfter DateTime  @default(now()) @map("send_after") @db.Timestamptz
   // Nhắc sự kiện hết hạn lúc sự kiện bắt đầu; thông báo quan trọng sau 3 ngày. Quá hạn mà chưa gửi → SKIPPED.
   expiresAt DateTime? @map("expires_at") @db.Timestamptz
@@ -2432,17 +2515,16 @@ model EmailDelivery {
 
 // Bước 43 – đã nhắc sự kiện cho người này ở mốc này với giờ bắt đầu này (đổi giờ thì nhắc theo giờ mới, không trùng).
 model EventReminder {
-  id        BigInt   @id @default(autoincrement())
   eventId   BigInt   @map("event_id")
   userId    BigInt   @map("user_id")
-  offsetMin Int      @map("offset_min")
+  offsetMin Int      @map("offset_minutes")
   startAt   DateTime @map("start_at") @db.Timestamptz
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([eventId, userId, offsetMin, startAt])
+  @@id([eventId, userId, offsetMin, startAt])
   @@index([createdAt])
   @@map("event_reminders")
 }
@@ -2468,6 +2550,8 @@ model NotificationPreference {
 enum ReportPeriodKind {
   MID
   TERM
+
+  @@map("report_period_kind")
 }
 
 enum ReportRelation {
@@ -2475,6 +2559,8 @@ enum ReportRelation {
   MOTHER
   GUARDIAN
   STUDENT
+
+  @@map("report_relation")
 }
 
 model ReportPeriod {
@@ -2569,11 +2655,15 @@ model ReportAck {
 enum SocialChannel {
   FACEBOOK
   ZALO
+
+  @@map("social_channel")
 }
 
 enum SocialAccountStatus {
   ACTIVE
   NEEDS_RECONNECT
+
+  @@map("social_account_status")
 }
 
 enum SocialSourceKind {
@@ -2585,6 +2675,8 @@ enum SocialSourceKind {
 enum SocialTargetMode {
   API
   MANUAL
+
+  @@map("social_publish_mode")
 }
 
 enum SocialStatus {
@@ -2597,6 +2689,8 @@ enum SocialStatus {
   SKIPPED
   CANCELLED
   REMOVED
+
+  @@map("social_status")
 }
 
 model SocialAccount {
@@ -2659,27 +2753,25 @@ model SocialPost {
 }
 
 model SocialPostMedia {
-  id           BigInt @id @default(autoincrement())
   socialPostId BigInt @map("social_post_id")
   mediaId      BigInt @map("media_id")
-  position     Int
+  position     Int    @db.SmallInt
 
   socialPost SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
   media      Media      @relation(fields: [mediaId], references: [id], onDelete: Cascade)
 
-  @@unique([socialPostId, position])
+  @@id([socialPostId, position])
   @@map("social_post_media")
 }
 
 model SocialPostTarget {
-  id           BigInt           @id @default(autoincrement())
   socialPostId BigInt           @map("social_post_id")
   channel      SocialChannel
   mode         SocialTargetMode
   title        String?          @db.VarChar(150)
-  text         String
+  text         String           @map("body")
   status       SocialStatus     @default(DRAFT)
-  attempts     Int              @default(0)
+  attempts     Int              @default(0) @db.SmallInt
   externalId   String?          @map("external_id") @db.VarChar(100)
   externalUrl  String?          @map("external_url") @db.VarChar(300)
   publishedAt  DateTime?        @map("published_at") @db.Timestamptz
@@ -2690,7 +2782,7 @@ model SocialPostTarget {
   socialPost SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
   doer       User?      @relation("SocialTargetDoneBy", fields: [doneBy], references: [id], onDelete: SetNull)
 
-  @@unique([socialPostId, channel])
+  @@id([socialPostId, channel])
   @@index([status])
   @@map("social_post_targets")
 }
@@ -2700,11 +2792,15 @@ model SocialPostTarget {
 enum SocialOccasionCalendar {
   SOLAR
   LUNAR
+
+  @@map("occasion_calendar")
 }
 
 enum SocialSuggestionStage {
   D7
   D1
+
+  @@map("suggestion_stage")
 }
 
 enum SocialSuggestionStatus {
@@ -2712,6 +2808,8 @@ enum SocialSuggestionStatus {
   FAILED
   USED
   DISMISSED
+
+  @@map("suggestion_status")
 }
 
 // Dịp riêng của trường. year rỗng = lặp hằng năm; có = một lần (năm dương lịch với SOLAR, năm âm lịch với LUNAR).
@@ -2775,8 +2873,8 @@ model SocialOccasionSuggestion {
 
 // Hồ sơ trường cho AI (một dòng, id = 1). Chỉ thông tin chung của trường, không dữ liệu cá nhân.
 model SchoolProfile {
-  id           Int      @id @default(1)
-  foundedYear  Int?     @map("founded_year")
+  id           Int      @id @default(1) @db.SmallInt
+  foundedYear  Int?     @map("founded_year") @db.SmallInt
   motto        String?  @db.VarChar(150)
   traditions   String?  @db.VarChar(600)
   achievements String?  @db.VarChar(600)

@@ -170,8 +170,8 @@ export class SystemErrorsService implements ErrorSink {
     const fingerprint = errorFingerprint(source, route, statusCode, message);
     await this.prisma.$executeRaw`
       INSERT INTO system_errors (fingerprint, source, route, status_code, message)
-      VALUES (${fingerprint}, ${source}::"SystemErrorSource", ${route}, ${statusCode}, ${message})
+      VALUES (${fingerprint}, ${source}::"error_source", ${route}, ${statusCode}, ${message})
       ON CONFLICT (fingerprint) DO UPDATE
-        SET count = system_errors.count + 1, last_seen_at = now(), resolved_at = NULL, message = EXCLUDED.message`;
+        SET occurrences = system_errors.occurrences + 1, last_seen_at = now(), resolved_at = NULL, message = EXCLUDED.message`;
   }
 }

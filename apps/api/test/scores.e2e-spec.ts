@@ -245,15 +245,16 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
     });
 
     it('CSDL chặn điểm ngoài 0–10, chữ, trùng (đợt, học sinh) và điểm của học sinh vắng', async () => {
-      const id = (await prisma.score.findFirstOrThrow({ where: { assessmentId: BigInt(tx.id) } })).id;
-      await expect(prisma.$executeRawUnsafe(`UPDATE scores SET value = 10.5 WHERE id = ${id}`)).rejects.toThrow();
-      await expect(prisma.$executeRawUnsafe(`UPDATE scores SET value = -1 WHERE id = ${id}`)).rejects.toThrow();
-      await expect(prisma.$executeRawUnsafe(`UPDATE scores SET value = 'abc' WHERE id = ${id}`)).rejects.toThrow();
-      await expect(prisma.$executeRawUnsafe(`UPDATE scores SET status = 'ABSENT' WHERE id = ${id}`)).rejects.toThrow();
+      const one = await prisma.score.findFirstOrThrow({ where: { assessmentId: BigInt(tx.id) } });
+      const key = `assessment_id = ${one.assessmentId} AND student_id = ${one.studentId}`;
+      await expect(prisma.$executeRawUnsafe(`UPDATE scores SET value = 10.5 WHERE ${key}`)).rejects.toThrow();
+      await expect(prisma.$executeRawUnsafe(`UPDATE scores SET value = -1 WHERE ${key}`)).rejects.toThrow();
+      await expect(prisma.$executeRawUnsafe(`UPDATE scores SET value = 'abc' WHERE ${key}`)).rejects.toThrow();
+      await expect(prisma.$executeRawUnsafe(`UPDATE scores SET status = 'ABSENT' WHERE ${key}`)).rejects.toThrow();
       await expect(
         prisma.$executeRawUnsafe(
           `INSERT INTO scores (assessment_id, student_id, class_id, value, entered_by, updated_at)
-           SELECT assessment_id, student_id, class_id, 5, entered_by, now() FROM scores WHERE id = ${id}`,
+           SELECT assessment_id, student_id, class_id, 5, entered_by, now() FROM scores WHERE ${key}`,
         ),
       ).rejects.toThrow();
     });

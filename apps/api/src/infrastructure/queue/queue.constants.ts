@@ -42,10 +42,10 @@ export const JOB_BACKUP = 'backup'; // bước 32: sao lưu CSDL mỗi đêm the
 export const JOB_GRADUATE_LOCK = 'graduate-lock'; // bước 35: khoá tài khoản học sinh ra trường quá N ngày, mỗi ngày
 export const JOB_RETENTION = 'retention'; // bước 37: dọn dữ liệu cũ theo retention.*, mỗi đêm
 export const JOB_SOCIAL_CHECK = 'social-check'; // bước 54: kiểm mã truy cập Fanpage mỗi ngày
-export const JOB_SOCIAL_PUBLISH = 'social-publish'; // bước 54: một kênh của một bài tới giờ, data { targetId }
+export const JOB_SOCIAL_PUBLISH = 'social-publish'; // bước 54: một kênh của một bài tới giờ, data { postId, channel }
 export const JOB_SOCIAL_SWEEP = 'social-sweep'; // bước 54: mỗi phút đăng bù, gỡ bài kẹt, bỏ qua Zalo chờ quá 72 giờ
 export const SCHEDULER_SOCIAL_SWEEP = 'social-sweep';
-export const socialJobId = (targetId: string, at: Date) => `social-${targetId}-${at.getTime()}`;
+export const socialJobId = (postId: string, channel: string, at: Date) => `social-${postId}-${channel}-${at.getTime()}`;
 export const JOB_SOCIAL_OCCASIONS = 'social-occasions'; // bước 55: soạn nháp + nhắc trước dịp 7 ngày và 1 ngày
 export const SCHEDULER_SOCIAL_OCCASIONS = 'social-occasions-daily';
 export const SOCIAL_OCCASIONS_CRON = '0 6 * * *'; // 06:00 giờ Việt Nam

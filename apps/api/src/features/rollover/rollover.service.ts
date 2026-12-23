@@ -740,16 +740,16 @@ export class RolloverService {
     const [classes, enrollments, gradeQuotas, classQuotas, assignments] = await Promise.all([
       db.schoolClass.findMany({ where: { schoolYearId: yearId }, select: { id: true, ...CLASS_NAME_SELECT, homeroomTeacherId: true, combination: { select: { name: true } }, sessions: true } }),
       db.classEnrollment.findMany({ where: { class: { schoolYearId: yearId } }, select: { id: true, status: true } }),
-      db.subjectPeriodQuota.findMany({ where: { schoolYearId: yearId }, select: { id: true, periodsPerWeek: true } }),
-      db.classPeriodQuota.findMany({ where: { class: { schoolYearId: yearId } }, select: { id: true, periodsPerWeek: true } }),
+      db.subjectPeriodQuota.findMany({ where: { schoolYearId: yearId }, select: { gradeId: true, subjectId: true, periodsPerWeek: true } }),
+      db.classPeriodQuota.findMany({ where: { class: { schoolYearId: yearId } }, select: { classId: true, subjectId: true, periodsPerWeek: true } }),
       db.teachingAssignment.findMany({ where: { class: { schoolYearId: yearId } }, select: { id: true, teacherId: true, periodsPerWeek: true, semesterId: true } }),
     ]);
     return {
       classes: classes.map((c) => ({ id: c.id.toString(), name: className(c), homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null, subjectCombo: c.combination?.name ?? null, sessions: c.sessions })),
       enrollmentIds: enrollments.map((e) => e.id.toString()),
       enrollmentsNotStudying: enrollments.filter((e) => e.status !== 'STUDYING').length,
-      gradeQuotas: gradeQuotas.map((q) => ({ id: q.id.toString(), periodsPerWeek: q.periodsPerWeek })),
-      classQuotas: classQuotas.map((q) => ({ id: q.id.toString(), periodsPerWeek: q.periodsPerWeek })),
+      gradeQuotas: gradeQuotas.map((q) => ({ id: `${q.gradeId}:${q.subjectId}`, periodsPerWeek: q.periodsPerWeek })),
+      classQuotas: classQuotas.map((q) => ({ id: `${q.classId}:${q.subjectId}`, periodsPerWeek: q.periodsPerWeek })),
       assignments: assignments.map((a) => ({ id: a.id.toString(), teacherId: a.teacherId.toString(), periodsPerWeek: a.periodsPerWeek, semesterId: a.semesterId?.toString() ?? null })),
     };
   }

@@ -191,9 +191,9 @@ export class LibraryIndexService implements OnApplicationBootstrap, OnModuleDest
     );
     const rows = await this.prisma.$queryRaw<{ library_item_id: bigint; page: number | null; text: string; score: number }[]>`
       SELECT library_item_id, page, text, score FROM (
-        SELECT library_item_id, page, text, seq, (${score}) AS score
+        SELECT item_id AS library_item_id, page, content AS text, seq, (${score}) AS score
         FROM library_item_chunks
-        WHERE library_item_id IN (${Prisma.join(items.map((i) => i.id))}) AND (${anyTerm})
+        WHERE item_id IN (${Prisma.join(items.map((i) => i.id))}) AND (${anyTerm})
       ) ranked
       WHERE score >= ${minScore}
       ORDER BY score DESC, library_item_id ASC, seq ASC

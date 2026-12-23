@@ -156,7 +156,7 @@ export class TelegramLinkService {
   // Chat của mọi tài khoản có vai trò này đã liên kết Telegram (quản trị đổi quyền của vai trò → đặt lại menu lệnh).
   async chatsOfRole(roleId: string): Promise<string[]> {
     const rows = await this.prisma.user.findMany({
-      where: { telegramChatId: { not: null }, roles: { some: { roleId: BigInt(roleId) } } },
+      where: { telegramChatId: { not: null }, roles: { some: { roleId: Number(roleId) } } },
       select: { telegramChatId: true },
     });
     return rows.flatMap((r) => (r.telegramChatId ? [r.telegramChatId] : []));

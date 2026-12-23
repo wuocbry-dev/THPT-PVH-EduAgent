@@ -107,7 +107,7 @@ export class ConductService {
           }
           let action: 'CREATE' | 'UPDATE' | 'DELETE';
           if (!next) {
-            await tx.conductRating.delete({ where: { id: current!.id } });
+            await tx.conductRating.delete({ where: { studentId_semesterId: { studentId: sid, semesterId: access.semester.id } } });
             action = 'DELETE';
             result.deleted++;
           } else if (!current) {
@@ -117,7 +117,7 @@ export class ConductService {
             action = 'CREATE';
             result.created++;
           } else {
-            await tx.conductRating.update({ where: { id: current.id }, data: { ...next, classId: access.cls.id, ratedBy: BigInt(actor.id) } });
+            await tx.conductRating.update({ where: { studentId_semesterId: { studentId: sid, semesterId: access.semester.id } }, data: { ...next, classId: access.cls.id, ratedBy: BigInt(actor.id) } });
             action = 'UPDATE';
             result.updated++;
           }

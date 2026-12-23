@@ -266,7 +266,7 @@ export class AgentActionsService {
     const step = await this.prisma.agentActionStep.findUnique({ where: { actionId_position: { actionId: action.id, position } } });
     if (!step) throw new NotFoundException('Không có bước này trong kế hoạch');
     const { count } = await this.prisma.agentActionStep.updateMany({
-      where: { id: step.id, selected: step.selected, action: { status: 'PENDING', expiresAt: { gt: new Date() } } },
+      where: { actionId: action.id, position, selected: step.selected, action: { status: 'PENDING', expiresAt: { gt: new Date() } } },
       data: { selected: !step.selected },
     });
     if (count === 0) {

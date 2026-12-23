@@ -536,7 +536,7 @@ export class ScoresService {
     await this.limitWrites(actor);
     if (ctx.ac.status !== 'PUBLISHED') {
       await this.prisma.assessmentClass.update({
-        where: { id: ctx.ac.id },
+        where: { assessmentId_classId: { assessmentId: ctx.ac.assessmentId, classId: ctx.ac.classId } },
         data: { status: 'PUBLISHED', publishedAt: new Date(), publishedBy: BigInt(actor.id) },
       });
       await this.notifyPublished(ctx);
@@ -566,13 +566,13 @@ export class ScoresService {
     await this.prisma.$transaction(async (tx) => {
       if (input.exempt) {
         const data = { value: null, verdict: null, status: 'EXEMPT' as const, note: input.note!.trim(), enteredBy: BigInt(actor.id), classId: ctx.ac.classId };
-        if (current) await tx.score.update({ where: { id: current.id }, data });
+        if (current) await tx.score.update({ where: { assessmentId_studentId: { assessmentId: ctx.ac.assessmentId, studentId: sid } }, data });
         else await tx.score.create({ data: { ...data, assessmentId: ctx.ac.assessmentId, studentId: sid } });
         await tx.scoreHistory.create({
           data: this.historyRow(actor, ctx.ac.assessmentId, sid, current ? 'UPDATE' : 'CREATE', current, { value: null, verdict: null, status: 'EXEMPT', note: data.note }, 'EXEMPT', data.note),
         });
       } else if (current?.status === 'EXEMPT') {
-        await tx.score.delete({ where: { id: current.id } });
+        await tx.score.delete({ where: { assessmentId_studentId: { assessmentId: ctx.ac.assessmentId, studentId: sid } } });
         await tx.scoreHistory.create({
           data: this.historyRow(actor, ctx.ac.assessmentId, sid, 'DELETE', current, null, 'EXEMPT', input.note?.trim() || 'Bỏ miễn'),
         });
@@ -879,7 +879,7 @@ export class ScoresService {
             throw new ConflictException('Có học sinh được Ban giám hiệu miễn, không sửa được điểm của học sinh đó');
           }
           if (change === 'DELETE') {
-            await tx.score.delete({ where: { id: current!.id } });
+            await tx.score.delete({ where: { assessmentId_studentId: { assessmentId, studentId } } });
             result.deleted++;
           } else {
             const data = {
@@ -894,7 +894,7 @@ export class ScoresService {
               await tx.score.create({ data: { ...data, assessmentId, studentId } });
               result.created++;
             } else {
-              await tx.score.update({ where: { id: current!.id }, data });
+              await tx.score.update({ where: { assessmentId_studentId: { assessmentId, studentId } }, data });
               result.updated++;
             }
           }

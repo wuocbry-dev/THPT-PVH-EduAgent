@@ -84,8 +84,8 @@ export class RetentionService {
         // Tổng lượt đọc của từng tài liệu nằm ở library_items.view_count nên vẫn giữ.
         return this.prisma.$executeRaw(Prisma.sql`
           DELETE FROM "library_views" v USING (
-            SELECT "item_id", "day" FROM "library_views" WHERE "day" < ${cutoff}::date LIMIT ${limit}) x
-          WHERE v."item_id" = x."item_id" AND v."day" = x."day"`);
+            SELECT "item_id", "view_date" FROM "library_views" WHERE "view_date" < ${cutoff}::date LIMIT ${limit}) x
+          WHERE v."item_id" = x."item_id" AND v."view_date" = x."view_date"`);
       case 'quiz_attempts':
         // Chỉ bài đã ẩn (ARCHIVED); câu trả lời (quiz_answers) xoá dây chuyền. Không đụng bảng điểm học tập.
         return this.prisma.$executeRaw(Prisma.sql`

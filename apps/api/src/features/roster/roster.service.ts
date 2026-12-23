@@ -276,7 +276,7 @@ export class RosterService {
     rows: RosterData[],
     yearId: bigint | null,
     actorId: string,
-    extraRoleIds: bigint[] = [],
+    extraRoleIds: number[] = [],
   ): Promise<AccountSlipDto[]> {
     if (rows.length === 0) return [];
     const role = await tx.role.findUniqueOrThrow({ where: { code: kind === 'STUDENT' ? 'STUDENT' : 'TEACHER' } });

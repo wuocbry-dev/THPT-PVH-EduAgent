@@ -379,7 +379,7 @@ export class UsersAdminService {
     return user;
   }
 
-  private async roleIds(codes: Role[]): Promise<bigint[]> {
+  private async roleIds(codes: Role[]): Promise<number[]> {
     const roles = await this.prisma.role.findMany({
       where: { code: { in: codes } },
     });

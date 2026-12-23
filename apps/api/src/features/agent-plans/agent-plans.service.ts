@@ -290,7 +290,7 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
       if (failed || !pick.run) {
         const status = failed ? 'NOT_RUN' : 'SKIPPED';
         const message = failed ? `${label}: chưa chạy vì bước trước bị lỗi` : `${label}: bỏ qua (${pick.reason})`;
-        await this.prisma.agentActionStep.update({ where: { id: s.id }, data: { status, result: { message } } });
+        await this.prisma.agentActionStep.update({ where: { actionId_position: { actionId: s.actionId, position: s.position } }, data: { status, result: { message } } });
         summary.push({ position: s.position, status, message });
         continue;
       }
@@ -298,12 +298,12 @@ export class AgentPlansService implements PlanRunner, OnModuleInit {
         const step = planStepSchema.parse(substitute(s.data, results, ['content']));
         const out = await this.execute(user, step, meta, freeRows);
         results.set(s.position, out.fields);
-        await this.prisma.agentActionStep.update({ where: { id: s.id }, data: { status: 'DONE', result: { message: out.message, link: out.link } } });
+        await this.prisma.agentActionStep.update({ where: { actionId_position: { actionId: s.actionId, position: s.position } }, data: { status: 'DONE', result: { message: out.message, link: out.link } } });
         summary.push({ position: s.position, status: 'DONE', message: out.message, link: out.link });
       } catch (err) {
         failed = true;
         const reason = messageOf(err).slice(0, 400);
-        await this.prisma.agentActionStep.update({ where: { id: s.id }, data: { status: 'FAILED', error: `${label}: ${reason}` } });
+        await this.prisma.agentActionStep.update({ where: { actionId_position: { actionId: s.actionId, position: s.position } }, data: { status: 'FAILED', error: `${label}: ${reason}` } });
         summary.push({ position: s.position, status: 'FAILED', message: `${label}: ${reason}` });
       }
     }

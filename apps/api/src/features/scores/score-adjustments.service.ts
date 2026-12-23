@@ -147,7 +147,7 @@ export class ScoreAdjustmentsService {
       const stored = current ? { value: num(current.value), verdict: current.verdict, status: current.status, note: current.note } : null;
       const change = diffScore(stored, desired);
       if (change === 'DELETE') {
-        await tx.score.delete({ where: { id: current!.id } });
+        await tx.score.delete({ where: { assessmentId_studentId: { assessmentId: adj.assessmentId, studentId: adj.studentId } } });
       } else if (change) {
         const data = {
           value: desired!.value,
@@ -158,7 +158,7 @@ export class ScoreAdjustmentsService {
           classId: adj.classId,
         };
         if (change === 'CREATE') await tx.score.create({ data: { ...data, assessmentId: adj.assessmentId, studentId: adj.studentId } });
-        else await tx.score.update({ where: { id: current!.id }, data });
+        else await tx.score.update({ where: { assessmentId_studentId: { assessmentId: adj.assessmentId, studentId: adj.studentId } }, data });
       }
       if (change) {
         await tx.scoreHistory.create({
