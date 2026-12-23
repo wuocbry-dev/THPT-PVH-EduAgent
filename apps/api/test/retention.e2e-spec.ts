@@ -109,12 +109,12 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
       prisma.quiz.create({
         data: {
           title: `${TAG} q ${status}`,
-          subjectId: subject.id,
-          gradeLevel: 10,
+          subject: { connect: { id: subject.id } },
+          grade: { connect: { level: 10 } },
           audience: 'ALL',
           status,
-          createdBy: adminId,
-          attempts: { create: { studentId, startedAt: ago(800), questionOrder: [], optionOrder: {}, totalCount: 0 } },
+          creator: { connect: { id: adminId } },
+          attempts: { create: { studentId, startedAt: ago(800) } },
         },
         include: { attempts: true },
       });

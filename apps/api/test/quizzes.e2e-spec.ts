@@ -300,7 +300,7 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
       expect(new Date(attempt.deadline!).getTime() - new Date(attempt.startedAt).getTime()).toBe(60_000);
       await hs10.put(`/quizzes/attempts/${attempt.id}/answers`).send({ questionId: qOf(attempt, 'A1'), optionIds: [opt(attempt, 'A1')] }).expect(204);
       // Giả lập đã quá giờ (vượt cả thời gian bù mạng).
-      await prisma.quizAttempt.update({ where: { id: BigInt(attempt.id) }, data: { deadline: new Date(Date.now() - 60_000) } });
+      await prisma.quizAttempt.update({ where: { id: BigInt(attempt.id) }, data: { startedAt: new Date(Date.now() - 120_000), deadline: new Date(Date.now() - 60_000) } });
 
       await hs10.put(`/quizzes/attempts/${attempt.id}/answers`).send({ questionId: qOf(attempt, 'B3'), optionIds: [opt(attempt, 'B3')] }).expect(409);
       const late = await hs10
@@ -313,13 +313,13 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
 
       // Lần làm bỏ dở quá hạn được tự nộp khi xem danh sách; nộp sau hạn thì 409.
       const third = (await hs10.post(`/quizzes/${quiz.id}/attempts`).expect(200)).body as QuizAttemptDto;
-      await prisma.quizAttempt.update({ where: { id: BigInt(third.id) }, data: { deadline: new Date(Date.now() - 60_000) } });
+      await prisma.quizAttempt.update({ where: { id: BigInt(third.id) }, data: { startedAt: new Date(Date.now() - 120_000), deadline: new Date(Date.now() - 60_000) } });
       const list = (await hs10.get('/quizzes/available').expect(200)).body as QuizAvailableDto[];
       expect(list.find((q) => q.id === quiz.id)!.inProgressId).toBeNull();
       expect((await prisma.quizAttempt.findUniqueOrThrow({ where: { id: BigInt(third.id) } })).autoSubmitted).toBe(true);
 
       const fourth = (await hs10.post(`/quizzes/${quiz.id}/attempts`).expect(200)).body as QuizAttemptDto;
-      await prisma.quizAttempt.update({ where: { id: BigInt(fourth.id) }, data: { deadline: new Date(Date.now() - 60_000) } });
+      await prisma.quizAttempt.update({ where: { id: BigInt(fourth.id) }, data: { startedAt: new Date(Date.now() - 120_000), deadline: new Date(Date.now() - 60_000) } });
       expect((await hs10.post(`/quizzes/attempts/${fourth.id}/submit`).send({ answers: [] })).status).toBe(409);
     });
   });
@@ -419,7 +419,7 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
       // Giả lập đã qua giờ đóng (quá thời gian bù mạng): lần dở tự nộp phần đã lưu, không bắt đầu lần mới.
       const past = new Date(Date.now() - 5 * 60_000);
       await prisma.quiz.update({ where: { id: BigInt(quiz.id) }, data: { closesAt: past } });
-      await prisma.quizAttempt.update({ where: { id: BigInt(attempt.id) }, data: { deadline: past } });
+      await prisma.quizAttempt.update({ where: { id: BigInt(attempt.id) }, data: { startedAt: new Date(past.getTime() - 60_000), deadline: past } });
       const done = (await hs10.get(`/quizzes/attempts/${attempt.id}`).expect(200)).body as QuizAttemptDto;
       expect(done).toMatchObject({ autoSubmitted: true });
       expect(done.submittedAt).not.toBeNull();

@@ -295,21 +295,21 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
       override({ 'agent.students_enabled': 'true' });
       const chat = vi.spyOn(agentService, 'execute');
       const quiz = await prisma.quiz.create({
-        data: { title: `Ôn tập ${RUN}`, subjectId: mathId, gradeLevel: 10, audience: 'ALL', status: 'PUBLISHED', createdBy: principalId },
+        data: { title: `Ôn tập ${RUN}`, subject: { connect: { id: mathId } }, grade: { connect: { level: 10 } }, audience: 'ALL', status: 'PUBLISHED', creator: { connect: { id: principalId } } },
       });
       quizIds.push(quiz.id);
       const attempt = await prisma.quizAttempt.create({
-        data: { quizId: quiz.id, studentId, deadline: new Date(Date.now() + 10 * 60_000), questionOrder: [], optionOrder: {}, totalCount: 0 },
+        data: { quizId: quiz.id, studentId, deadline: new Date(Date.now() + 10 * 60_000) },
       });
       const status = (await student.get('/study/status').expect(200)).body as StudyStatusDto;
       expect(status).toMatchObject({ enabled: true, blocked: 'quiz' });
       expect((await student.post('/study/ask').send({ message: 'Câu 3 chọn đáp án nào?' }).expect(423)).body.message).toContain(`Ôn tập ${RUN}`);
 
-      await prisma.quizAttempt.update({ where: { id: attempt.id }, data: { submittedAt: new Date(), score: 0, correctCount: 0 } });
+      await prisma.quizAttempt.update({ where: { id: attempt.id }, data: { submittedAt: new Date() } });
       expect(((await student.get('/study/status').expect(200)).body as StudyStatusDto).blocked).toBeNull();
 
       const open = await prisma.quizAttempt.create({
-        data: { quizId: quiz.id, studentId, startedAt: new Date(Date.now() - 3600_000), questionOrder: [], optionOrder: {}, totalCount: 0 },
+        data: { quizId: quiz.id, studentId, startedAt: new Date(Date.now() - 3600_000) },
       });
       expect(((await student.get('/study/status').expect(200)).body as StudyStatusDto).blocked).toBe('quiz');
       await prisma.quizAttempt.update({ where: { id: open.id }, data: { startedAt: new Date(Date.now() - 4 * 3600_000) } });
@@ -459,7 +459,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
 
     beforeAll(async () => {
       quizId = (
-        await prisma.quiz.create({ data: { title: `Nháp AI ${RUN}`, subjectId: mathId, gradeLevel: 10, audience: 'GRADE', gradeLevels: [10], createdBy: principalId } })
+        await prisma.quiz.create({ data: { title: `Nháp AI ${RUN}`, subject: { connect: { id: mathId } }, grade: { connect: { level: 10 } }, audience: 'GRADE', grades: { create: { grade: { connect: { level: 10 } } } }, creator: { connect: { id: principalId } } } })
       ).id;
       quizIds.push(quizId);
     });
@@ -506,7 +506,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
       await limits.increment('quiz-ai-draft', principalId.toString(), 3600, 10);
       expect((await principal.post(`/quizzes/${quizId}/ai-draft`).send(body()).expect(429)).body.message).toMatch(/10 lần/);
       await limits.reset('quiz-ai-draft', principalId.toString());
-      await prisma.quizAttempt.create({ data: { quizId, studentId, submittedAt: new Date(), score: 0, correctCount: 0, questionOrder: [], optionOrder: {}, totalCount: 0 } });
+      await prisma.quizAttempt.create({ data: { quizId, studentId, submittedAt: new Date() } });
       await principal.post(`/quizzes/${quizId}/ai-draft`).send(body()).expect(409);
       expect(chat).not.toHaveBeenCalled();
     });
