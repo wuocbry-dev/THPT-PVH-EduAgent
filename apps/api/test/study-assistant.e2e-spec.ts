@@ -99,17 +99,15 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
         title: `${label} ${RUN}`,
         slug: `s41-${label}-${RUN}`,
         kind: 'PDF',
-        categoryId,
+        category: { connect: { id: categoryId } },
         source: 'SELF_AUTHORED',
         license: 'Tài liệu thử của e2e bước 41',
         audience,
-        gradeLevels: extra.gradeLevels ?? [],
+        grades: { create: (extra.gradeLevels ?? []).map((level) => ({ grade: { connect: { level } } })) },
         status: extra.status ?? 'PUBLISHED',
         publishedAt: extra.status === 'DRAFT' ? null : new Date(),
-        submittedBy: librarianId,
-        fileKey: key,
-        fileMime: 'application/pdf',
-        fileSize: pdf.length,
+        submitter: { connect: { id: librarianId } },
+        file: { create: { key, purpose: 'LIBRARY', filename: `${label}.pdf`, mimeType: 'application/pdf', size: BigInt(pdf.length), status: 'READY' } },
         ...(audience === 'CLASS' ? { classes: { create: { classId } } } : {}),
       },
     });
@@ -196,8 +194,8 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
     try {
       await prisma.quizAttempt.deleteMany({ where: { quizId: { in: quizIds } } });
       await prisma.quiz.deleteMany({ where: { id: { in: quizIds } } });
-      const rows = await prisma.libraryItem.findMany({ where: { title: { endsWith: ` ${RUN}` } } });
-      for (const r of rows) if (r.fileKey) await files.delete(r.fileKey).catch(() => undefined);
+      const rows = await prisma.libraryItem.findMany({ where: { title: { endsWith: ` ${RUN}` } }, include: { file: true } });
+      for (const r of rows) if (r.file) await files.delete(r.file.key).catch(() => undefined);
       await prisma.auditLog.deleteMany({
         where: {
           OR: [
@@ -209,6 +207,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
         },
       });
       await prisma.libraryItem.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
+      await prisma.privateFile.deleteMany({ where: { id: { in: rows.flatMap((r) => r.fileId ?? []) } } });
       await withHistoryPurge(prisma, (tx) => tx.post.deleteMany({ where: { slug: { startsWith: `s41-${RUN}` } } }));
       await prisma.event.deleteMany({ where: { title: { endsWith: ` ${RUN}` } } });
       await prisma.systemAlert.deleteMany({ where: { openedAt: { gte: started }, kind: 'agent_quota' } });
@@ -226,7 +225,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
       expect(chung).toEqual({ indexStatus: 'READY', indexPages: 2 });
       const chunks = await prisma.libraryItemChunk.findMany({ where: { libraryItemId: items.chung }, orderBy: { seq: 'asc' } });
       expect(chunks.map((c) => c.page)).toEqual([1, 2]);
-      expect(chunks[0].searchText).toContain(`luc lap ${RUN}`);
+      expect(chunks[0].text).toContain(`lap ${RUN}`);
       expect((await prisma.libraryItem.findUniqueOrThrow({ where: { id: items.scan } })).indexStatus).toBe('SCANNED');
       expect(await prisma.libraryItemChunk.count({ where: { libraryItemId: items.scan } })).toBe(0);
     });

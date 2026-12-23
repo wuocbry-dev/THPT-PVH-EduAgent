@@ -99,8 +99,7 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
         source: 'SELF_AUTHORED',
         license: 'Nội bộ',
         submittedBy: adminId,
-        viewCount: 9,
-        views: { create: [{ day: ago(400), count: 4 }, { day: ago(3), count: 5 }] },
+        views: { create: [{ day: ago(410), count: 1 }, { day: ago(400), count: 3 }, { day: ago(3), count: 5 }] },
       },
     });
 
@@ -167,13 +166,14 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
       noteRecent: 1,
       readExpired: 0,
       readLive: 1,
-      viewsLeft: 1,
+      viewsLeft: 2,
       attemptArchived: 0,
       attemptOpen: 1,
       actionDone: 0,
       actionPending: 1,
     });
-    expect((await prisma.libraryItem.findUniqueOrThrow({ where: { id: item.id } })).viewCount).toBe(9);
+    // Các ngày cũ dồn vào một dòng, tổng lượt đọc của tài liệu không đổi.
+    expect((await prisma.libraryViewDaily.aggregate({ where: { itemId: item.id }, _sum: { count: true } }))._sum.count).toBe(9);
     // Bảng điểm, tổng kết, xếp lớp, chuyển lớp không đổi.
     expect({
       scores: await prisma.score.count(),
@@ -211,7 +211,8 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
     const admin = await loginAs(ADMIN);
     const tables = (await admin.get('/monitoring/tables').expect(200)).body as TableSizeDto[];
     expect(tables.length).toBeGreaterThan(3);
-    expect(tables.map((t) => t.table)).toContain('audit_logs');
+    const [largest] = await prisma.$queryRaw<{ name: string }[]>`SELECT relname AS name FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC, relname LIMIT 1`;
+    expect(tables.map((t) => t.table)).toContain(largest.name);
     expect(tables[0].bytes).toBeGreaterThanOrEqual(tables[tables.length - 1].bytes);
     const teacher = await loginAs('gv.toan@pvh.edu.vn');
     await teacher.get('/monitoring/tables').expect(403);

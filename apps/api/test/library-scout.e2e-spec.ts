@@ -24,6 +24,7 @@ import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.
 import { makePdf } from './fixtures/make-documents.js';
 import { resetLimits } from './reset-limits.js';
 import { hasLogin } from '../src/features/users/user-emails.js';
+import { PrivateStorageService } from '../src/infrastructure/storage/private-storage.service.js';
 
 const PASSWORD = 'Pvh@2026';
 const RUN = String(Date.now()).slice(-7);
@@ -152,7 +153,7 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
       [LINK_DOMAIN, 'LINK'],
     ] as const) {
       const s = await prisma.libraryAllowedSource.create({
-        data: { domain, name: `Nguồn thử ${domain}`, kind: 'GOVERNMENT', maxLevel, license: 'Nguồn thử của e2e bước 44', catalogUrls: [] },
+        data: { domain, name: `Nguồn thử ${domain}`, kind: 'GOVERNMENT', maxLevel, license: 'Nguồn thử của e2e bước 44' },
       });
       sourceIds.push(s.id);
     }
@@ -166,12 +167,12 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
 
   afterAll(async () => {
     vi.restoreAllMocks();
-    const items = await prisma.libraryItem.findMany({ where: { OR: [{ scoutSourceId: { in: sourceIds } }, { id: { in: extraItemIds } }] }, select: { id: true, coverUrl: true } });
+    const items = await prisma.libraryItem.findMany({ where: { OR: [{ scoutSourceId: { in: sourceIds } }, { id: { in: extraItemIds } }] }, select: { id: true, coverMediaId: true } });
     const itemIds = items.map((i) => i.id);
     await prisma.libraryReport.deleteMany({ where: { itemId: { in: itemIds } } });
     await prisma.libraryCandidate.deleteMany({ where: { sourceId: { in: sourceIds } } });
     await prisma.libraryItem.deleteMany({ where: { id: { in: itemIds } } });
-    await prisma.media.deleteMany({ where: { storageKey: { in: items.flatMap((i) => (i.coverUrl ? [i.coverUrl.split('/').pop()!] : [])) } } });
+    await prisma.media.deleteMany({ where: { id: { in: items.flatMap((i) => i.coverMediaId ?? []) } } });
     await prisma.libraryScoutRun.deleteMany({ where: { createdAt: { gte: started } } });
     await prisma.libraryAllowedSource.deleteMany({ where: { id: { in: sourceIds } } });
     await prisma.notification.deleteMany({ where: { createdAt: { gte: started }, category: { in: ['library_candidates', 'library_flag'] } } });
@@ -233,7 +234,7 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
       expect(json.status).toBe('DISCARDED');
       expect(state).toMatchObject({ proposed: 0, discarded: 1 });
       const row = await prisma.libraryCandidate.findFirstOrThrow({ where: { title: `Đề bịa ${RUN}` } });
-      expect(row).toMatchObject({ status: 'DISCARDED', fileKey: null, droppedPoints: 2 });
+      expect(row).toMatchObject({ status: 'DISCARDED', fileId: null, droppedPoints: 2 });
       examBody = examPdf();
     });
 
@@ -256,7 +257,7 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
       });
       expect(json).toMatchObject({ ok: true, level: 'LINK', answerKey: 'NONE' });
       const row = await prisma.libraryCandidate.findUniqueOrThrow({ where: { id: BigInt(String(json.candidateId)) } });
-      expect(row).toMatchObject({ level: 'LINK', fileKey: null, sha256: null, coverKey: null, sourceUrl: url(LINK_DOMAIN, '/ngu-van-10') });
+      expect(row).toMatchObject({ level: 'LINK', fileId: null, coverFileId: null, sourceUrl: url(LINK_DOMAIN, '/ngu-van-10') });
     });
 
     it('tệp khác nguồn với trang mô tả, điểm lứa tuổi thấp → không nhận', async () => {
@@ -343,8 +344,8 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
       expect(done.libraryItemId).toBe(examItemId);
       const editable = (await principal.get(`/library/items/${examItemId}`).expect(200)).body as LibraryItemDto;
       expect(editable.status).toBe('PUBLISHED');
-      expect(exam).toMatchObject({ status: 'PUBLISHED', origin: 'AI_SCOUT', kind: 'PDF', scoutType: 'EXAM', sourceUrl: url(FILE_DOMAIN, '/files/de-toan.pdf') });
-      expect(exam.coverUrl).toBeTruthy();
+      expect(exam).toMatchObject({ status: 'PUBLISHED', origin: 'AI_SCOUT', kind: 'PDF', sourceUrl: url(FILE_DOMAIN, '/files/de-toan.pdf') });
+      expect(exam.coverMediaId).toBeTruthy();
       expect(items.find((i) => i.id !== exam.id)?.title).toMatch(/^Đáp án:/);
       // Lập chỉ mục chạy ở hàng đợi library-index (hoặc chạy thẳng): chờ tới khi xong.
       const index = app.get(LibraryIndexService);
@@ -460,7 +461,21 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
           publishedAt: new Date(),
           submittedBy: lib.id,
           origin: 'AI_SCOUT',
-          scoutType: 'GUIDANCE',
+          candidate: {
+            create: {
+              sourceId: sourceIds[0],
+              level: 'LINK',
+              sourceUrl: url(FILE_DOMAIN, `/cong-van?de-xuat=${RUN}`),
+              pageUrl: url(FILE_DOMAIN, '/cong-van'),
+              title: `Công văn 12 ${RUN}`,
+              type: 'GUIDANCE',
+              audience: 'ALL',
+              license: 'Văn bản công khai',
+              ageScore: 90,
+              ageReason: 'Văn bản hành chính',
+              status: 'APPROVED',
+            },
+          },
           scoutSourceId: sourceIds[0],
           sourceUrl: url(FILE_DOMAIN, '/cong-van'),
           sourcePageUrl: url(FILE_DOMAIN, '/cong-van'),
@@ -529,11 +544,13 @@ describe('Trợ lý tìm tài liệu (bước 44, e2e)', () => {
       );
       expect(json.status).toBe('PENDING');
       const id = BigInt(String(json.candidateId));
-      const before = await prisma.libraryCandidate.findUniqueOrThrow({ where: { id } });
-      expect(before.fileKey).toBeTruthy();
+      const before = await prisma.libraryCandidate.findUniqueOrThrow({ where: { id }, include: { file: true } });
+      expect(await app.get(PrivateStorageService).head(before.file!.key)).not.toBeNull();
       await prisma.libraryCandidate.update({ where: { id }, data: { createdAt: new Date(Date.now() - 15 * 24 * 3600_000) } });
       expect(await app.get(LibraryCandidatesService).expireStale()).toBeGreaterThanOrEqual(1);
-      expect(await prisma.libraryCandidate.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'EXPIRED', fileKey: null });
+      expect(await prisma.libraryCandidate.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'EXPIRED' });
+      // Tệp thật bị xoá khỏi kho, chỉ còn dòng ghi băm để không đề xuất lại đúng tệp đó.
+      expect(await app.get(PrivateStorageService).head(before.file!.key)).toBeNull();
     });
   });
 });

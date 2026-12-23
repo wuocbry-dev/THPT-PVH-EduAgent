@@ -111,8 +111,8 @@ describe('Ngân sách và đọc gọn của trợ lý thư viện (bước 46, 
 
   async function waitRun(runId: string) {
     for (let i = 0; i < 100; i++) {
-      const row = await prisma.libraryScoutRun.findUniqueOrThrow({ where: { id: BigInt(runId) } });
-      if (row.status !== 'QUEUED' && row.status !== 'RUNNING') return row;
+      const row = await prisma.libraryScoutRun.findUniqueOrThrow({ where: { id: BigInt(runId) }, include: { grade: true, candidates: true } });
+      if (row.status !== 'QUEUED' && row.status !== 'RUNNING') return { ...row, proposed: row.candidates.filter((c) => c.status !== 'DISCARDED').length };
       await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error('Lượt tìm chưa xong');
@@ -159,7 +159,7 @@ describe('Ngân sách và đọc gọn của trợ lý thư viện (bước 46, 
     scout = app.get(LibraryScoutService);
     for (const domain of [A_DOMAIN, B_DOMAIN]) {
       const s = await prisma.libraryAllowedSource.create({
-        data: { domain, name: `Nguồn ${domain}`, kind: 'GOVERNMENT', maxLevel: 'FILE', license: 'Nguồn thử của e2e bước 46', catalogUrls: [] },
+        data: { domain, name: `Nguồn ${domain}`, kind: 'GOVERNMENT', maxLevel: 'FILE', license: 'Nguồn thử của e2e bước 46' },
       });
       sourceIds.push(s.id);
     }
@@ -203,7 +203,9 @@ describe('Ngân sách và đọc gọn của trợ lý thư viện (bước 46, 
       expect(Number(run.costUsd)).toBe(0.8);
       expect(run.reason).toMatch(/^Dừng vì hết ngân sách lượt \(1,00 USD\) – đã đề xuất 1/);
       expect(await prisma.libraryCandidate.count({ where: { runId: run.id, status: 'PENDING' } })).toBe(1);
-      expect(await prisma.notification.count({ where: { createdAt: { gte: started }, category: 'library_candidates', refType: 'library_scout' } })).toBeGreaterThan(0);
+      // Thông báo gửi ngay sau khi lượt chuyển sang DONE nên có thể tới chậm một nhịp.
+      const reviewers = () => prisma.notification.count({ where: { createdAt: { gte: started }, category: 'library_candidates', refType: 'library_scout' } });
+      await vi.waitFor(async () => expect(await reviewers()).toBeGreaterThan(0), { timeout: 5000, interval: 50 });
       expect((await micro('agent-cost-library')) - costBefore).toBe(800_000);
       // Model, trần mỗi lượt riêng của trợ lý thư viện (không phải AGENT_MAX_BUDGET_USD của chat).
       const opts = calls[calls.length - 1];

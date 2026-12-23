@@ -110,8 +110,8 @@ describe('Yêu cầu trợ lý thư viện đề xuất thêm (bước 45, e2e)'
 
   async function waitRun(runId: string) {
     for (let i = 0; i < 100; i++) {
-      const row = await prisma.libraryScoutRun.findUniqueOrThrow({ where: { id: BigInt(runId) } });
-      if (row.status !== 'QUEUED' && row.status !== 'RUNNING') return row;
+      const row = await prisma.libraryScoutRun.findUniqueOrThrow({ where: { id: BigInt(runId) }, include: { grade: true, candidates: true } });
+      if (row.status !== 'QUEUED' && row.status !== 'RUNNING') return { ...row, proposed: row.candidates.filter((c) => c.status !== 'DISCARDED').length };
       await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error('Lượt tìm chưa xong');
@@ -157,7 +157,7 @@ describe('Yêu cầu trợ lý thư viện đề xuất thêm (bước 45, e2e)'
 
     for (const domain of [A_DOMAIN, B_DOMAIN]) {
       const s = await prisma.libraryAllowedSource.create({
-        data: { domain, name: `Nguồn ${domain}`, kind: 'GOVERNMENT', maxLevel: 'FILE', license: 'Nguồn thử của e2e bước 45', catalogUrls: [] },
+        data: { domain, name: `Nguồn ${domain}`, kind: 'GOVERNMENT', maxLevel: 'FILE', license: 'Nguồn thử của e2e bước 45' },
       });
       sourceIds.push(s.id);
     }
@@ -247,7 +247,7 @@ describe('Yêu cầu trợ lý thư viện đề xuất thêm (bước 45, e2e)'
       expect(await used(librarianId)).toBe(usedBefore + 1);
 
       const run = await waitRun(res.runId);
-      expect(run).toMatchObject({ trigger: 'MANUAL', status: 'DONE', proposed: 2, rejectedByRules: 2, type: 'EXAM', subjectId: subject.id, gradeLevel: 12, note: NOTE });
+      expect(run).toMatchObject({ trigger: 'MANUAL', status: 'DONE', proposed: 2, rejectedByRules: 2, type: 'EXAM', subjectId: subject.id, grade: { level: 12 }, note: NOTE });
       expect(results.map((r) => r.status)).toEqual(['RULE', 'PENDING', 'PENDING', 'RULE']);
       expect(String(results[0].reason)).toMatch(/^Không đúng yêu cầu: cần Đề thi · Lịch sử · Khối 12/);
       expect(String(results[3].reason)).toMatch(/Đã đủ 2 đề xuất từ Nguồn/);
@@ -390,8 +390,9 @@ describe('Yêu cầu trợ lý thư viện đề xuất thêm (bước 45, e2e)'
       expect(await app.get(LibraryScoutService).run()).toEqual({ ran: true, proposed: 2, discarded: 0 });
       expect(results.map((r) => r.status)).toEqual(['PENDING', 'PENDING', 'RULE']);
       expect((await limits.peek('library-scout-day', day())).count).toBe(2);
-      const run = await prisma.libraryScoutRun.findFirstOrThrow({ where: { trigger: 'AUTO', status: 'DONE' }, orderBy: { id: 'desc' } });
-      expect(run).toMatchObject({ proposed: 2, rejectedByRules: 1, sourcesUsed: 1, sourcesFailed: 1 });
+      const run = await prisma.libraryScoutRun.findFirstOrThrow({ where: { trigger: 'AUTO', status: 'DONE' }, include: { candidates: true }, orderBy: { id: 'desc' } });
+      expect(run.candidates).toHaveLength(2);
+      expect(run).toMatchObject({ rejectedByRules: 1, sourcesUsed: 1, sourcesFailed: 1 });
       expect(run.reason).toMatch(/Chỉ đọc được 1 nguồn/);
       await limits.reset('library-scout-manual-day', day());
 

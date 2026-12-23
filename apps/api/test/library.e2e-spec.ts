@@ -132,10 +132,12 @@ describe('Thư viện số (bước 21, e2e)', () => {
     hs11 = await loginAs(emails.hs11);
   });
 
+  const viewsOf = async (id: string) => (await prisma.libraryViewDaily.aggregate({ where: { itemId: BigInt(id) }, _sum: { count: true } }))._sum.count ?? 0;
+
   afterAll(async () => {
-    const items = await prisma.libraryItem.findMany({ where: { title: { endsWith: RUN } } });
-    for (const i of items) for (const key of [i.fileKey, i.pendingKey]) if (key) await files.delete(key);
-    const media = await prisma.media.findMany({ where: { storageKey: { in: items.flatMap((i) => (i.coverUrl ? [i.coverUrl.split('/').pop()!] : [])) } } });
+    const items = await prisma.libraryItem.findMany({ where: { title: { endsWith: RUN } }, include: { file: true, pendingFile: true, coverMedia: true } });
+    for (const i of items) for (const f of [i.file, i.pendingFile]) if (f) await files.delete(f.key);
+    const media = items.flatMap((i) => i.coverMedia ?? []);
     for (const m of media) await app.get(StorageService).delete(m.storageKey);
     const librarianId = (await prisma.user.findFirstOrThrow({ where: { emails: hasLogin(LIBRARIAN) } })).id;
     await prisma.auditLog.deleteMany({
@@ -210,8 +212,8 @@ describe('Thư viện số (bước 21, e2e)', () => {
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/không đúng loại/);
       const row = await prisma.libraryItem.findUniqueOrThrow({ where: { id: BigInt(item.id) } });
-      expect(row.pendingKey).toBeNull();
-      expect(row.fileKey).toBeNull();
+      expect(row.pendingFileId).toBeNull();
+      expect(row.fileId).toBeNull();
       const rejected = await prisma.auditLog.findFirstOrThrow({ where: { action: 'library.file_reject', targetId: BigInt(item.id) } });
       expect(rejected.payload).toMatchObject({ ok: false, params: { reason: 'content_mismatch' } });
       // Chưa có file thì chưa gửi duyệt được.
@@ -329,7 +331,7 @@ describe('Thư viện số (bước 21, e2e)', () => {
       expect(range.headers['cache-control']).toBe('private, no-store');
       expect(range.headers['content-disposition']).toBe('inline');
 
-      const key = (await prisma.libraryItem.findUniqueOrThrow({ where: { id: BigInt(all.id) } })).fileKey!;
+      const key = (await prisma.libraryItem.findUniqueOrThrow({ where: { id: BigInt(all.id) }, include: { file: true } })).file!.key;
       const expired = files.signToken({ op: 'get', id: all.id, key, mimeType: 'application/pdf', exp: Math.floor(Date.now() / 1000) - 1 });
       await http().get(`/library/files/${all.id}?token=${expired}`).expect(403);
       const token = new URL(res.url, 'http://x').searchParams.get('token')!;
@@ -376,7 +378,7 @@ describe('Thư viện số (bước 21, e2e)', () => {
 
     it('thống kê lượt: mở lại trong 30 phút chỉ tính một lượt; tài liệu đọc nhiều nhất', async () => {
       const before = (await librarian.get('/library/stats').expect(200)).body as LibraryStatsDto;
-      const viewsBefore = (await prisma.libraryItem.findUniqueOrThrow({ where: { id: BigInt(audio.id) } })).viewCount;
+      const viewsBefore = await viewsOf(audio.id);
       await access(teacher, audio.id).expect(200);
       await access(teacher, audio.id).expect(200);
       await access(hs10, audio.id).expect(200);
@@ -384,7 +386,7 @@ describe('Thư viện số (bước 21, e2e)', () => {
       expect(after.views.today - before.views.today).toBe(2);
       expect(after.views.total - before.views.total).toBe(2);
       expect(after.views.thisMonth - before.views.thisMonth).toBe(2);
-      expect((await prisma.libraryItem.findUniqueOrThrow({ where: { id: BigInt(audio.id) } })).viewCount).toBe(viewsBefore + 2);
+      expect(await viewsOf(audio.id)).toBe(viewsBefore + 2);
       expect(after.items.published).toBeGreaterThanOrEqual(5);
       expect(after.top.length).toBeGreaterThan(0);
     });
