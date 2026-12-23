@@ -444,7 +444,7 @@ describe('Telegram báo người duyệt khi có bài gửi duyệt (bước 13,
       // Yêu cầu mới rồi để hết hạn.
       await webhook(buttonUpdate(chats[PRINCIPAL], `rv:a:${post.id}`));
       const id2 = (edits().at(-1)!.reply_markup.inline_keyboard[0][0].callback_data as string).split(':')[2];
-      await prisma.agentAction.update({ where: { id: BigInt(id2) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await prisma.agentAction.update({ where: { id: BigInt(id2) }, data: { createdAt: new Date(Date.now() - 600_000), expiresAt: new Date(Date.now() - 1000) } });
       await webhook(buttonUpdate(chats[PRINCIPAL], `aa:c:${id2}`));
       expect((await dbPost(post.id)).status).toBe('PENDING_REVIEW');
 

@@ -324,7 +324,7 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
       const [bấm, quét] = t.ctx.pendingActions!;
 
       // Quá 10 phút: một yêu cầu bị bấm sau hạn, một yêu cầu để job quét.
-      await prisma.agentAction.updateMany({ where: { id: { in: [BigInt(bấm.id), BigInt(quét.id)] } }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await prisma.agentAction.updateMany({ where: { id: { in: [BigInt(bấm.id), BigInt(quét.id)] } }, data: { createdAt: new Date(Date.now() - 600_000), expiresAt: new Date(Date.now() - 1000) } });
       const web = await loginAs(PRINCIPAL);
       // Yêu cầu quá hạn không còn nằm trong danh sách đang chờ (các yêu cầu chờ của test khác thì vẫn còn).
       const stillPending = (await web.get('/agent/actions').expect(200)).body.map((a: AgentActionDto) => a.id);
@@ -349,7 +349,7 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
       const t = sensitiveTools(await authUser(PRINCIPAL));
       await t.call('reschedule_post', { postId: post.id, publishAt: new Date(Date.now() + 5 * HOUR).toISOString() });
       const id = t.ctx.pendingActions![0].id;
-      await prisma.agentAction.update({ where: { id: BigInt(id) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await prisma.agentAction.update({ where: { id: BigInt(id) }, data: { createdAt: new Date(Date.now() - 600_000), expiresAt: new Date(Date.now() - 1000) } });
 
       // Lịch lặp mỗi phút đã được đăng ký khi khởi động; chạy ngay một lượt thay vì chờ.
       const queue = queues.queue(AGENT_ACTION_QUEUE)!;
@@ -536,7 +536,7 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
       await post(textUpdate(principal, 'Dời bài lần nữa'));
       await telegram.idle();
       const id2 = (prompts()[0].payload.reply_markup.inline_keyboard[0][0].callback_data as string).split(':')[2];
-      await prisma.agentAction.update({ where: { id: BigInt(id2) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await prisma.agentAction.update({ where: { id: BigInt(id2) }, data: { createdAt: new Date(Date.now() - 600_000), expiresAt: new Date(Date.now() - 1000) } });
       calls = [];
       await post(buttonUpdate(principal, `aa:c:${id2}`));
       expect(calls.find((c) => c.method === 'editMessageText')!.payload.text).toContain('hết hạn');

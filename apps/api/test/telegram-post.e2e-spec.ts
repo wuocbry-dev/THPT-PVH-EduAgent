@@ -601,7 +601,7 @@ describe('Soạn và đăng bài từ Telegram qua AI Agent (bước 12, e2e)', 
       calls = [];
       const second = await composeAndPropose(PRINCIPAL, {}, 'bài hết hạn');
       const id2 = (prompts()[0].payload.reply_markup.inline_keyboard[0][0].callback_data as string).split(':')[2];
-      await prisma.agentAction.update({ where: { id: BigInt(id2) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await prisma.agentAction.update({ where: { id: BigInt(id2) }, data: { createdAt: new Date(Date.now() - 600_000), expiresAt: new Date(Date.now() - 1000) } });
       calls = [];
       await webhook(buttonUpdate(second.chat, `aa:c:${id2}`));
       expect(calls.find((c) => c.method === 'editMessageText')!.payload.text).toContain('hết hạn');

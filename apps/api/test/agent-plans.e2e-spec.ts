@@ -301,7 +301,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       const { action } = await propose('principal', { title: 'hết hạn', steps: [fill(meetingPlan(title)).steps[0]] });
       await (await login('principal2')).post(`/agent/actions/${action!.id}/confirm`).send({}).expect(404);
       await expect(actions.toggleStep(await auth(ids.principal2), action!.id, 1, 'telegram')).rejects.toThrow(/Không tìm thấy/);
-      await prisma.agentAction.update({ where: { id: BigInt(action!.id) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await prisma.agentAction.update({ where: { id: BigInt(action!.id) }, data: { createdAt: new Date(Date.now() - 600_000), expiresAt: new Date(Date.now() - 1000) } });
       const res = (await (await login('principal')).post(`/agent/actions/${action!.id}/confirm`).send({}).expect(201)).body as AgentActionDto;
       expect(res.status).toBe('EXPIRED');
       expect(await eventsTitled(title)).toHaveLength(0);

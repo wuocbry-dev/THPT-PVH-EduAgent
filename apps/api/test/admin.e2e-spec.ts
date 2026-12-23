@@ -358,7 +358,7 @@ describe('Nhật ký, cấu hình, dashboard (F16, F17, e2e)', () => {
         await editor.post('/posts').send({ title: `${TAG} chờ duyệt`, content: '<p>Nội dung</p>' }).expect(201)
       ).body;
       await editor.post(`/posts/${post.id}/submit`).expect(200);
-      await prisma.contact.create({ data: { fullName: TAG, subject: TAG, message: 'Nội dung liên hệ thử' } });
+      await prisma.contact.create({ data: { fullName: TAG, phone: '0900000000', subject: TAG, message: 'Nội dung liên hệ thử' } });
       const task = await prisma.task.create({
         data: taskFor(BigInt(await meId(editor)), {
           title: `${TAG} quá hạn`,
