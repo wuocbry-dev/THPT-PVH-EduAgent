@@ -67,7 +67,7 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
     // Hai lớp khối 12 năm hiện hành (tên để kiểm sắp tự nhiên), có chủ nhiệm – tên chủ nhiệm không được lọt ra.
     for (const [suffix, combo] of [['A10', null], ['A2', '  ']] as const) {
       const cls = await prisma.schoolClass.create({
-        data: { name: `T${RUN}${suffix}`, gradeId: grade.id, schoolYearId: year.id, sessions: 'MORNING', combinationId: await ensureCombination(prisma, combo), homeroomTeacherId: homeroom.id },
+        data: { section: `T${RUN}${suffix}`, gradeId: grade.id, schoolYearId: year.id, sessions: 'MORNING', combinationId: await ensureCombination(prisma, combo), homeroomTeacherId: homeroom.id },
       });
       classIds.push(cls.id);
     }
@@ -75,7 +75,7 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
     oldYearId = (
       await prisma.schoolYear.create({ data: { name: `Y${RUN}`, startDate: new Date('2090-09-01'), endDate: new Date('2091-05-31'), isCurrent: false } })
     ).id;
-    const oldClass = await prisma.schoolClass.create({ data: { name: `OLD${RUN}`, gradeId: grade.id, schoolYearId: oldYearId } });
+    const oldClass = await prisma.schoolClass.create({ data: { section: `OLD${RUN}`, gradeId: grade.id, schoolYearId: oldYearId } });
     classIds.push(oldClass.id);
 
     // Học sinh: 1 đang học (được đếm); 1 đang học nhưng tài khoản khoá; 1 đã chuyển đi; 1 đã nghỉ; 1 ở lớp năm cũ.
@@ -144,12 +144,12 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
     for (const l of [10, 11]) expect(after.grades.find((g) => g.level === l)).toEqual(before.grades.find((g) => g.level === l));
 
     // Lớp: chỉ tên, buổi, tổ hợp (trống → null); sắp tự nhiên; lớp năm cũ không lọt vào.
-    const mine = a.classes.filter((c) => c.name.startsWith(`T${RUN}`));
+    const mine = a.classes.filter((c) => c.name.startsWith(`${LEVEL}T${RUN}`));
     expect(mine).toEqual([
-      { name: `T${RUN}A2`, sessions: 'MORNING', subjectCombo: null },
-      { name: `T${RUN}A10`, sessions: 'MORNING', subjectCombo: null },
+      { name: `${LEVEL}T${RUN}A2`, sessions: 'MORNING', subjectCombo: null },
+      { name: `${LEVEL}T${RUN}A10`, sessions: 'MORNING', subjectCombo: null },
     ]);
-    expect(after.grades.flatMap((g) => g.classes).some((c) => c.name === `OLD${RUN}`)).toBe(false);
+    expect(after.grades.flatMap((g) => g.classes).some((c) => c.name.endsWith(`OLD${RUN}`))).toBe(false);
     for (const c of after.grades.flatMap((g) => g.classes)) expect(Object.keys(c).sort()).toEqual(['name', 'sessions', 'subjectCombo']);
 
     // Môn: định mức vừa thêm; môn bắt buộc đứng trước môn lựa chọn.

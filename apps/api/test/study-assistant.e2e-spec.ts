@@ -138,7 +138,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
 
     const year = await prisma.schoolYear.findFirstOrThrow({ where: { isCurrent: true } });
     const grade10 = await prisma.grade.findUniqueOrThrow({ where: { level: 10 } });
-    classId = (await prisma.schoolClass.create({ data: { name: `S41${RUN}`, gradeId: grade10.id, schoolYearId: year.id } })).id;
+    classId = (await prisma.schoolClass.create({ data: { section: `S41${RUN}`, gradeId: grade10.id, schoolYearId: year.id } })).id;
     const seed = await prisma.user.findUniqueOrThrow({ where: { email: 'gv.toan@pvh.edu.vn' } });
     const studentRole = await prisma.role.findUniqueOrThrow({ where: { code: 'STUDENT' } });
     const created = await prisma.user.create({

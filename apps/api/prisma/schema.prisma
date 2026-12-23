@@ -979,7 +979,8 @@ model Room {
 // Model tên SchoolClass vì `Class` dễ trùng từ khoá; bảng vẫn là `classes`.
 model SchoolClass {
   id                BigInt  @id @default(autoincrement())
-  name              String  @db.VarChar(20)
+  // Phần tên sau số khối ("A1", " Toán"); tên lớp = số khối + section, xem className() ở class-name.ts.
+  section           String  @db.VarChar(20)
   gradeId           BigInt  @map("grade_id")
   schoolYearId      BigInt  @map("school_year_id")
   combinationId     BigInt? @map("combination_id")
@@ -1014,7 +1015,7 @@ model SchoolClass {
   reportEntries  ReportEntry[]
   reportCards    ReportCard[]
 
-  @@unique([schoolYearId, name])
+  @@unique([schoolYearId, gradeId, section])
   @@index([homeroomTeacherId])
   @@index([combinationId])
   @@map("classes")

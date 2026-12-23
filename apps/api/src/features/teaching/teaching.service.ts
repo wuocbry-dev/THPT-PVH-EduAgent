@@ -44,6 +44,7 @@ import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { activeTeacherProfileWhere, activeTeacherWhere } from '../academic/teacher.js';
 import { currentSemester } from '../academic/semester.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className } from '../academic/class-name.js';
 
 const ASSIGNMENT_INCLUDE = {
   semester: true,
@@ -133,7 +134,7 @@ export class TeachingService {
       });
     }
     await this.record(actor, 'teaching.class_quota.set', 'class', cls.id, ip, {
-      class: cls.name,
+      class: className(cls),
       subject: subject.code,
       periodsPerWeek: input.periodsPerWeek,
     });
@@ -153,7 +154,7 @@ export class TeachingService {
         semesterId: query.semesterId ? parseId(query.semesterId) : undefined,
       },
       include: ASSIGNMENT_INCLUDE,
-      orderBy: [{ class: { name: 'asc' } }, { subject: { name: 'asc' } }],
+      orderBy: [{ class: { grade: { level: 'asc' } } }, { class: { section: 'asc' } }, { subject: { name: 'asc' } }],
     });
     return rows.map(toAssignmentDto);
   }
@@ -183,7 +184,7 @@ export class TeachingService {
         });
       });
       await this.record(actor, 'teaching.assign', 'class', cls.id, ip, {
-        class: cls.name,
+        class: className(cls),
         subject: subject.code,
         teacher: teacher.teacherProfile?.teacherCode,
         periodsPerWeek: input.periodsPerWeek,
@@ -192,7 +193,7 @@ export class TeachingService {
       });
       return toAssignmentDto(row);
     } catch (err) {
-      throw isUniqueViolation(err) ? new ConflictException(`Lớp ${cls.name} môn ${subject.name} đã có giáo viên`) : err;
+      throw isUniqueViolation(err) ? new ConflictException(`Lớp ${className(cls)} môn ${subject.name} đã có giáo viên`) : err;
     }
   }
 
@@ -244,14 +245,14 @@ export class TeachingService {
         : err;
     }
     if (teacherChanged && publishedAffected > 0) {
-      const text = `Lịch dạy thay đổi: lớp ${current.class.name} môn ${current.subject.name} đã đổi giáo viên. Xem lại thời khoá biểu của bạn.`;
+      const text = `Lịch dạy thay đổi: lớp ${className(current.class)} môn ${current.subject.name} đã đổi giáo viên. Xem lại thời khoá biểu của bạn.`;
       await this.notifications.notify([
         { userId: current.teacherId, title: 'Thay đổi thời khoá biểu', body: text },
         { userId: row.teacherId, title: 'Thay đổi thời khoá biểu', body: text },
       ]);
     }
     await this.record(actor, 'teaching.update', 'class', current.classId, ip, {
-      class: current.class.name,
+      class: className(current.class),
       subject: current.subject.code,
       teacher: row.teacher.teacherProfile?.teacherCode,
       periodsPerWeek: row.periodsPerWeek,
@@ -302,13 +303,13 @@ export class TeachingService {
           teacherId: teacher.id,
           OR: slots.map((s) => ({ timetableId: s.timetableId, day: s.day, period: s.period })),
         },
-        include: { class: { select: { name: true } }, timetable: { select: { name: true } } },
+        include: { class: { select: { ...CLASS_NAME_SELECT } }, timetable: { select: { name: true } } },
         orderBy: [{ day: 'asc' }, { period: 'asc' }],
       });
       if (clashes.length > 0) {
         throw new ConflictException(
           `Giáo viên ${teacher.fullName} đã có tiết trùng giờ: ${clashes
-            .map((c) => `${TIMETABLE_DAY_NAMES[c.day] ?? `thứ ${c.day + 1}`} tiết ${c.period} lớp ${c.class.name} (${c.timetable.name})`)
+            .map((c) => `${TIMETABLE_DAY_NAMES[c.day] ?? `thứ ${c.day + 1}`} tiết ${c.period} lớp ${className(c.class)} (${c.timetable.name})`)
             .join('; ')}. Hãy dời các tiết đó trước khi đổi giáo viên.`,
         );
       }
@@ -354,7 +355,7 @@ export class TeachingService {
       where: { status: 'PENDING', requestedBy: current.teacherId, classId: current.classId, assessment: { subjectId: current.subjectId } },
     });
     const scope = earlier.length ? `từ ${semesterName(from)}` : current.semester ? semesterName(current.semester) : 'cả năm';
-    const text = `Lớp ${current.class.name} môn ${current.subject.name} đổi giáo viên ${scope}: ${current.teacher.fullName} → ${teacher.fullName}.${
+    const text = `Lớp ${className(current.class)} môn ${current.subject.name} đổi giáo viên ${scope}: ${current.teacher.fullName} → ${teacher.fullName}.${
       slots.length ? ' Xem lại thời khoá biểu của bạn.' : ''
     }`;
     await this.notifications.notify(
@@ -365,7 +366,7 @@ export class TeachingService {
       'web',
     );
     await this.record(actor, 'teaching.reassign', 'class', current.classId, ip, {
-      class: current.class.name,
+      class: className(current.class),
       subject: current.subject.code,
       from: current.teacher.teacherProfile?.teacherCode,
       to: teacher.teacherProfile?.teacherCode,
@@ -402,7 +403,7 @@ export class TeachingService {
       this.prisma.teachingAssignment.delete({ where: { id: current.id } }),
     ]);
     await this.record(actor, 'teaching.unassign', 'class', current.classId, ip, {
-      class: current.class.name,
+      class: className(current.class),
       subject: current.subject.code,
       teacher: current.teacher.teacherProfile?.teacherCode,
     });
@@ -424,12 +425,12 @@ export class TeachingService {
       include: ASSIGNMENT_INCLUDE,
     });
     const targetClasses = new Map(
-      (await this.prisma.schoolClass.findMany({ where: { schoolYearId: toYear.id } })).map((c) => [c.name, c]),
+      (await this.prisma.schoolClass.findMany({ where: { schoolYearId: toYear.id }, include: { grade: true } })).map((c) => [className(c), c]),
     );
     const result: CopyAssignmentsResultDto = { copied: 0, skipped: [] };
     for (const row of source) {
-      const skip = (reason: string) => result.skipped.push({ className: row.class.name, subjectName: row.subject.name, reason });
-      const cls = targetClasses.get(row.class.name);
+      const skip = (reason: string) => result.skipped.push({ className: className(row.class), subjectName: row.subject.name, reason });
+      const cls = targetClasses.get(className(row.class));
       if (!cls) {
         skip('Lớp không có trong năm học đích');
         continue;
@@ -477,7 +478,7 @@ export class TeachingService {
     const defaultQuota = await this.defaultQuota();
 
     const [classes, subjects, gradeQuotas, classQuotas, assignments, teachers] = await Promise.all([
-      this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id }, include: { grade: true }, orderBy: [{ grade: { level: 'asc' } }, { name: 'asc' }] }),
+      this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id }, include: { grade: true }, orderBy: CLASS_ORDER }),
       this.prisma.subject.findMany({ include: { department: true } }),
       this.prisma.subjectPeriodQuota.findMany({ where: { schoolYearId: year.id }, include: { grade: true } }),
       this.prisma.classPeriodQuota.findMany({ where: { class: { schoolYearId: year.id } } }),
@@ -493,7 +494,7 @@ export class TeachingService {
     ]);
 
     const result = computeSummary({
-      classes: classes.map((c) => ({ id: c.id.toString(), name: c.name, gradeLevel: c.grade.level })),
+      classes: classes.map((c) => ({ id: c.id.toString(), name: className(c), gradeLevel: c.grade.level })),
       subjects: subjects.map((s) => ({ id: s.id.toString(), code: s.code, name: s.name, departmentName: s.department?.name ?? null })),
       gradeQuotas: new Map(gradeQuotas.map((q) => [`${q.grade.level}:${q.subjectId}`, q.periodsPerWeek])),
       classQuotas: new Map(classQuotas.map((q) => [`${q.classId}:${q.subjectId}`, q.periodsPerWeek])),
@@ -578,8 +579,8 @@ export class TeachingService {
     }
     const rows = await this.prisma.teachingAssignment.findMany({
       where: { class: { schoolYearId: year.id }, teacherId: userId },
-      include: { class: { include: { _count: { select: { enrollments: { where: activeEnrollmentWhere() } } } } }, subject: true, semester: true },
-      orderBy: [{ class: { name: 'asc' } }, { subject: { name: 'asc' } }],
+      include: { class: { include: { grade: true, _count: { select: { enrollments: { where: activeEnrollmentWhere() } } } } }, subject: true, semester: true },
+      orderBy: [{ class: { grade: { level: 'asc' } } }, { class: { section: 'asc' } }, { subject: { name: 'asc' } }],
     });
     // Tổng tiết = phân công cả năm + phân công của học kỳ hiện tại (bước 52: currentSemester). Danh sách vẫn đủ cả năm.
     const current = await currentSemester(this.prisma);
@@ -592,7 +593,7 @@ export class TeachingService {
       totalPeriods: total,
       items: rows.map((r) => ({
         classId: r.classId.toString(),
-        className: r.class.name,
+        className: className(r.class),
         studentCount: r.class._count.enrollments,
         subjectCode: r.subject.code,
         subjectName: r.subject.name,
@@ -628,7 +629,7 @@ export class TeachingService {
   }
 
   private async classOrThrow(id: string) {
-    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(id) } });
+    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(id) }, include: { grade: true } });
     if (!cls) throw new NotFoundException('Không tìm thấy lớp');
     return cls;
   }
@@ -694,12 +695,12 @@ export class TeachingService {
         // Trùng nếu: một trong hai là cả năm, hoặc cùng học kỳ.
         ...(semesterId === null ? {} : { OR: [{ semesterId: null }, { semesterId }] }),
       },
-      include: { teacher: { select: { fullName: true } }, class: true, subject: true },
+      include: { teacher: { select: { fullName: true } }, class: { include: { grade: true } }, subject: true },
     });
     const clash = existing[0];
     if (clash) {
       throw new ConflictException(
-        `Lớp ${clash.class.name} môn ${clash.subject.name} đã có giáo viên ${clash.teacher.fullName}${clash.semesterId ? ' (theo học kỳ)' : ' (cả năm)'}, hãy sửa hoặc xóa phân công đó trước`,
+        `Lớp ${className(clash.class)} môn ${clash.subject.name} đã có giáo viên ${clash.teacher.fullName}${clash.semesterId ? ' (theo học kỳ)' : ' (cả năm)'}, hãy sửa hoặc xóa phân công đó trước`,
       );
     }
   }
@@ -734,7 +735,7 @@ function toAssignmentDto(a: AssignmentRow): TeachingAssignmentDto {
     semesterId: a.semesterId?.toString() ?? null,
     semesterName: (a.semester ? semesterName(a.semester) : null),
     classId: a.classId.toString(),
-    className: a.class.name,
+    className: className(a.class),
     gradeLevel: a.class.grade.level,
     subjectId: a.subjectId.toString(),
     subjectCode: a.subject.code,

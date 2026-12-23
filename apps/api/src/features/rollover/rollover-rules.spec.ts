@@ -234,6 +234,10 @@ describe('checkPlan', () => {
     expect(text).toMatch(/Năm học 2026-2027 đã có/);
     expect(text).toMatch(/Chưa xếp HS4/);
     expect(text).toMatch(/Tên lớp 11A1 bị trùng/);
+    // Tên lớp dựng từ số khối nên phải bắt đầu bằng đúng số khối; phần sau được có dấu và khoảng trắng.
+    const renamed = base();
+    renamed.classes[0]!.name = 'Chuyên Toán';
+    expect(checkPlan(renamed, facts, 0).errors.join(' ')).toMatch(/phải bắt đầu bằng số khối/);
     expect(text).toMatch(/HS2 không học lớp 12/);
     expect(text).toMatch(/HS5 đã nghỉ học/);
     expect(text).toMatch(/Thầy Z đã bị khoá/);

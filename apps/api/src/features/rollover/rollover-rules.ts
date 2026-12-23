@@ -247,6 +247,7 @@ export function checkPlan(plan: RolloverPlanInput, facts: PlanFacts, gradeQuotaC
     if (!n) errors.push('Có lớp chưa đặt tên');
     else if (names.has(n)) errors.push(`Tên lớp ${c.name} bị trùng`);
     else names.set(n, c.key);
+    if (!new RegExp(`^${c.gradeLevel}\\s*\\S`).test(n)) errors.push(`Lớp ${c.name}: tên lớp phải bắt đầu bằng số khối ${c.gradeLevel}`);
     if (!facts.gradeLevels.has(c.gradeLevel)) errors.push(`Lớp ${c.name}: khối ${c.gradeLevel} không tồn tại`);
     if (c.fromClassId && !facts.oldClassIds.has(c.fromClassId)) errors.push(`Lớp ${c.name}: lớp năm cũ không thuộc năm học ${facts.fromYear.name}`);
     if (c.homeroomTeacherId) {

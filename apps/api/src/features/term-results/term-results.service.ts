@@ -65,6 +65,7 @@ import { ScoresService } from '../scores/scores.service.js';
 import { byVietnameseName } from '../scores/scores.service.js';
 import type { FinalizeInput, PeriodQuery, PublishInput, SummaryQuery, SummerInput, YearQuery } from './dto/term-results.dto.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className } from '../academic/class-name.js';
 
 // Quy tắc đã dùng để tính một bản chụp (lưu ở term_results.rules).
 interface UsedRules {
@@ -156,7 +157,7 @@ export class TermResultsService implements OnModuleInit {
         { views: ['PRINCIPAL', 'HOMEROOM'], message: 'Bạn chỉ xem được tổng kết lớp mình chủ nhiệm' },
       )
     ).view as ScoreView;
-    const cls: ClassInfo = { id: row.id, schoolYearId: row.schoolYearId, name: row.name, gradeLevel: row.grade.level };
+    const cls: ClassInfo = { id: row.id, schoolYearId: row.schoolYearId, name: className(row), gradeLevel: row.grade.level };
     const period = await this.period(cls.schoolYearId, q.semesterId);
     await this.views.limitReadsFor(actor);
 
@@ -264,7 +265,7 @@ export class TermResultsService implements OnModuleInit {
     const classes = await this.prisma.schoolClass.findMany({
       where: { schoolYearId: year.id, grade: q.gradeLevel ? { level: q.gradeLevel } : undefined },
       include: { grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } },
-      orderBy: { name: 'asc' },
+      orderBy: CLASS_ORDER,
     });
     const blockedClasses: TermBlockedClassDto[] = [];
     const school = this.group('school', 'Toàn trường', null, null);
@@ -272,9 +273,9 @@ export class TermResultsService implements OnModuleInit {
     const byClass: TermSummaryGroupDto[] = [];
     const students: TermSummaryStudentDto[] = [];
     for (const c of classes) {
-      const cls: ClassInfo = { id: c.id, schoolYearId: c.schoolYearId, name: c.name, gradeLevel: c.grade.level };
+      const cls: ClassInfo = { id: c.id, schoolYearId: c.schoolYearId, name: className(c), gradeLevel: c.grade.level };
       const rows = await this.classRows(cls, period.semesterId);
-      const classGroup = this.group(`c:${c.id}`, c.name, c.grade.level, c.id.toString());
+      const classGroup = this.group(`c:${c.id}`, className(c), c.grade.level, c.id.toString());
       const gradeGroup = byGrade.get(c.grade.level) ?? this.group(`g:${c.grade.level}`, `Khối ${c.grade.level}`, c.grade.level, null);
       byGrade.set(c.grade.level, gradeGroup);
       for (const r of rows) {
@@ -285,7 +286,7 @@ export class TermResultsService implements OnModuleInit {
             studentCode: r.studentCode,
             fullName: r.fullName,
             classId: c.id.toString(),
-            className: c.name,
+            className: className(c),
             gradeLevel: c.grade.level,
             learning: r.learning,
             conduct: r.conduct,
@@ -296,7 +297,7 @@ export class TermResultsService implements OnModuleInit {
       }
       byClass.push(classGroup);
       const blocked = yearClosed ? null : this.blockedBy(c, rows);
-      if (blocked) blockedClasses.push({ classId: c.id.toString(), className: c.name, gradeLevel: c.grade.level, ...blocked });
+      if (blocked) blockedClasses.push({ classId: c.id.toString(), className: className(c), gradeLevel: c.grade.level, ...blocked });
     }
     const year2 = await this.prisma.semester.findMany({ where: { schoolYearId: year.id }, orderBy: { number: 'asc' }, include: { scoreLock: true } });
     const manager = can(actor, 'assessment:manage');
@@ -864,16 +865,16 @@ export class TermResultsService implements OnModuleInit {
 
   private async classInfo(classId: bigint): Promise<ClassInfo | null> {
     const c = await this.prisma.schoolClass.findUnique({ where: { id: classId }, include: { grade: true } });
-    return c ? { id: c.id, schoolYearId: c.schoolYearId, name: c.name, gradeLevel: c.grade.level } : null;
+    return c ? { id: c.id, schoolYearId: c.schoolYearId, name: className(c), gradeLevel: c.grade.level } : null;
   }
 
   private async classesOf(schoolYearId: bigint, gradeLevel?: number): Promise<ClassInfo[]> {
     const rows = await this.prisma.schoolClass.findMany({
       where: { schoolYearId, grade: gradeLevel ? { level: gradeLevel } : undefined },
       include: { grade: true },
-      orderBy: { name: 'asc' },
+      orderBy: CLASS_ORDER,
     });
-    return rows.map((c) => ({ id: c.id, schoolYearId: c.schoolYearId, name: c.name, gradeLevel: c.grade.level }));
+    return rows.map((c) => ({ id: c.id, schoolYearId: c.schoolYearId, name: className(c), gradeLevel: c.grade.level }));
   }
 
   // Em đã rời lớp sau cuối kỳ (chuyển lớp, nghỉ học): vẫn trong bảng của kỳ đó, có đánh dấu.
@@ -881,7 +882,7 @@ export class TermResultsService implements OnModuleInit {
     if (studentIds.length === 0) return new Map();
     const rows = await this.prisma.classEnrollment.findMany({
       where: { class: { schoolYearId: cls.schoolYearId }, studentId: { in: studentIds } },
-      include: { class: { select: { name: true } } },
+      include: { class: { select: { ...CLASS_NAME_SELECT } } },
     });
     const result = new Map<string, RosterMarkDto>();
     // Năm đã kết thúc (bước 35): em học trọn năm (ra trường, rời trường sau cuối năm) không bị gắn nhãn.
@@ -890,7 +891,7 @@ export class TermResultsService implements OnModuleInit {
       : null;
     for (const e of rows) {
       const leftStatus = e.status !== 'STUDYING' && !(closedEnd && enrolledThroughYear(e, closedEnd)) ? e.status : null;
-      const movedToClassName = e.classId !== cls.id ? e.class.name : null;
+      const movedToClassName = e.classId !== cls.id ? className(e.class) : null;
       if (leftStatus || movedToClassName) {
         result.set(e.studentId.toString(), { leftStatus, leftAt: e.leftAt?.toISOString().slice(0, 10) ?? null, movedToClassName });
       }

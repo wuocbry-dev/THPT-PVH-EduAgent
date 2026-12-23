@@ -49,6 +49,7 @@ import {
 } from './rollover-rules.js';
 import { ensureCombination } from '../academic/catalog.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className, classSection } from '../academic/class-name.js';
 
 // Những gì một lần chuyển năm học đã tạo (cột year_rollovers.created): để hoàn tác và kiểm tra "chưa có dữ liệu mới".
 interface RolloverCreated extends Snapshot {
@@ -149,10 +150,10 @@ export class RolloverService {
       this.prisma.semester.findMany({ where: { schoolYearId: year.id }, orderBy: { number: 'asc' } }),
       this.prisma.teachingAssignment.findMany({
         where: { class: { schoolYearId: year.id } },
-        include: { class: true, subject: true, teacher: { select: { fullName: true, status: true } }, semester: true },
+        include: { class: { include: { grade: true } }, subject: true, teacher: { select: { fullName: true, status: true } }, semester: true },
       }),
       this.prisma.subjectPeriodQuota.findMany({ where: { schoolYearId: year.id }, include: { grade: true } }),
-      this.prisma.classPeriodQuota.findMany({ where: { class: { schoolYearId: year.id } }, include: { class: true, subject: true } }),
+      this.prisma.classPeriodQuota.findMany({ where: { class: { schoolYearId: year.id } }, include: { class: { include: { grade: true } }, subject: true } }),
       this.prisma.subject.findMany({ select: { id: true, name: true } }),
     ]);
     const classes = draftClasses(facts.classes);
@@ -161,7 +162,7 @@ export class RolloverService {
     const { suggestions, skipped } = suggestAssignments(
       oldAssignments.map((a) => ({
         classId: a.classId.toString(),
-        className: a.class.name,
+        className: className(a.class),
         subjectId: a.subjectId.toString(),
         subjectName: a.subject.name,
         teacherId: a.teacherId.toString(),
@@ -206,7 +207,7 @@ export class RolloverService {
       overrides: suggestOverrides(
         overrides.map((o) => ({
           fromClassId: o.classId.toString(),
-          fromClassName: o.class.name,
+          fromClassName: className(o.class),
           subjectId: o.subjectId.toString(),
           subjectName: subjectName.get(o.subjectId.toString()) ?? o.subject.name,
           periodsPerWeek: o.periodsPerWeek,
@@ -262,7 +263,7 @@ export class RolloverService {
           for (const c of plan.classes) {
             const row = await tx.schoolClass.create({
               data: {
-                name: c.name.trim(),
+                section: classSection(c.name, c.gradeLevel),
                 gradeId: grades.get(c.gradeLevel)!,
                 schoolYearId: year.id,
                 combinationId: await ensureCombination(tx, c.subjectCombo),
@@ -591,13 +592,13 @@ export class RolloverService {
     const inYear = { semester: { schoolYearId: year.id } };
     const [semesters, studying, snaps, drafts, adjustments, timetables, rolled] = await Promise.all([
       this.prisma.semester.findMany({ where: { schoolYearId: year.id }, include: { scoreLock: true }, orderBy: { number: 'asc' } }),
-      this.prisma.classEnrollment.findMany({ where: { class: { schoolYearId: year.id }, status: 'STUDYING' }, select: { studentId: true, class: { select: { name: true } } } }),
+      this.prisma.classEnrollment.findMany({ where: { class: { schoolYearId: year.id }, status: 'STUDYING' }, select: { studentId: true, class: { select: { ...CLASS_NAME_SELECT } } } }),
       this.prisma.termResult.findMany({
         where: { schoolYearId: year.id, semesterId: null },
-        select: { studentId: true, outcome: true, learning: true, conduct: true, publishedAt: true, class: { select: { name: true } }, data: true },
+        select: { studentId: true, outcome: true, learning: true, conduct: true, publishedAt: true, class: { select: { ...CLASS_NAME_SELECT } }, data: true },
       }),
-      this.prisma.assessmentClass.findMany({ where: { status: 'DRAFT', assessment: { ...inYear, status: 'ACTIVE' } }, select: { class: { select: { name: true } }, assessment: { select: { code: true } } } }),
-      this.prisma.scoreAdjustment.findMany({ where: { status: 'PENDING', assessment: inYear }, select: { class: { select: { name: true } }, assessment: { select: { code: true } } } }),
+      this.prisma.assessmentClass.findMany({ where: { status: 'DRAFT', assessment: { ...inYear, status: 'ACTIVE' } }, select: { class: { select: { ...CLASS_NAME_SELECT } }, assessment: { select: { code: true } } } }),
+      this.prisma.scoreAdjustment.findMany({ where: { status: 'PENDING', assessment: inYear }, select: { class: { select: { ...CLASS_NAME_SELECT } }, assessment: { select: { code: true } } } }),
       this.prisma.timetable.findMany({ where: { status: 'DRAFT', ...inYear }, select: { name: true } }),
       this.prisma.yearRollover.count({ where: { fromYearId: year.id, undoneAt: null } }),
     ]);
@@ -620,18 +621,18 @@ export class RolloverService {
     const unpublished = snaps.filter((s) => !s.publishedAt);
     const items = [
       item('SEMESTER_UNLOCKED', unlocked.length + (semesters.length === 0 ? 1 : 0), semesters.length === 0 ? ['Năm học chưa có học kỳ'] : unlocked.map(semesterName)),
-      item('YEAR_NOT_FINALIZED', notFinal.length, byClass(notFinal.map((e) => e.class.name))),
-      item('UNPUBLISHED_ASSESSMENTS', drafts.length, drafts.map((d) => `${d.assessment.code} – lớp ${d.class.name}`)),
-      item('PENDING_ADJUSTMENTS', adjustments.length, adjustments.map((a) => `${a.assessment.code} – lớp ${a.class.name}`)),
+      item('YEAR_NOT_FINALIZED', notFinal.length, byClass(notFinal.map((e) => className(e.class)))),
+      item('UNPUBLISHED_ASSESSMENTS', drafts.length, drafts.map((d) => `${d.assessment.code} – lớp ${className(d.class)}`)),
+      item('PENDING_ADJUSTMENTS', adjustments.length, adjustments.map((a) => `${a.assessment.code} – lớp ${className(a.class)}`)),
       item(
         'INCOMPLETE_RESULTS',
         incomplete.length,
         incomplete.map((s) => {
           const d = s.data as unknown as { studentCode?: string; fullName?: string };
-          return `${d.studentCode ?? ''} ${d.fullName ?? ''} (${s.class.name})`.trim();
+          return `${d.studentCode ?? ''} ${d.fullName ?? ''} (${className(s.class)})`.trim();
         }),
       ),
-      item('UNPUBLISHED_RESULTS', unpublished.length, byClass(unpublished.map((s) => s.class.name))),
+      item('UNPUBLISHED_RESULTS', unpublished.length, byClass(unpublished.map((s) => className(s.class)))),
       item('DRAFT_TIMETABLES', timetables.length, timetables.map((t) => t.name)),
     ].filter((i) => i.count > 0);
     return { fromYear: yearRef, items, alreadyRolled: rolled > 0 };
@@ -668,7 +669,7 @@ export class RolloverService {
           studentCode: e.student.studentProfile?.studentCode ?? '',
           fullName: e.student.fullName,
           fromClassId: cls.id.toString(),
-          fromClassName: cls.name,
+          fromClassName: className(cls),
           gradeLevel: cls.grade.level,
           status: e.status,
           group: rolloverGroup({ status: e.status, outcome, gradeLevel: cls.grade.level }),
@@ -681,7 +682,7 @@ export class RolloverService {
       year,
       classes: classes.map((c) => ({
         id: c.id.toString(),
-        name: c.name,
+        name: className(c),
         gradeLevel: c.grade.level,
         subjectCombo: c.combination?.name ?? null,
         sessions: c.sessions,
@@ -737,14 +738,14 @@ export class RolloverService {
   // Ảnh chụp dữ liệu năm mới để so sánh khi hoàn tác.
   private async snapshotOf(db: Prisma.TransactionClient | PrismaService, yearId: bigint): Promise<Snapshot & { enrollmentsNotStudying: number }> {
     const [classes, enrollments, gradeQuotas, classQuotas, assignments] = await Promise.all([
-      db.schoolClass.findMany({ where: { schoolYearId: yearId }, select: { id: true, name: true, homeroomTeacherId: true, combination: { select: { name: true } }, sessions: true } }),
+      db.schoolClass.findMany({ where: { schoolYearId: yearId }, select: { id: true, ...CLASS_NAME_SELECT, homeroomTeacherId: true, combination: { select: { name: true } }, sessions: true } }),
       db.classEnrollment.findMany({ where: { class: { schoolYearId: yearId } }, select: { id: true, status: true } }),
       db.subjectPeriodQuota.findMany({ where: { schoolYearId: yearId }, select: { id: true, periodsPerWeek: true } }),
       db.classPeriodQuota.findMany({ where: { class: { schoolYearId: yearId } }, select: { id: true, periodsPerWeek: true } }),
       db.teachingAssignment.findMany({ where: { class: { schoolYearId: yearId } }, select: { id: true, teacherId: true, periodsPerWeek: true, semesterId: true } }),
     ]);
     return {
-      classes: classes.map((c) => ({ id: c.id.toString(), name: c.name, homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null, subjectCombo: c.combination?.name ?? null, sessions: c.sessions })),
+      classes: classes.map((c) => ({ id: c.id.toString(), name: className(c), homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null, subjectCombo: c.combination?.name ?? null, sessions: c.sessions })),
       enrollmentIds: enrollments.map((e) => e.id.toString()),
       enrollmentsNotStudying: enrollments.filter((e) => e.status !== 'STUDYING').length,
       gradeQuotas: gradeQuotas.map((q) => ({ id: q.id.toString(), periodsPerWeek: q.periodsPerWeek })),
@@ -818,11 +819,11 @@ export class RolloverService {
     const [facts, placed, classes] = await Promise.all([
       this.facts(rollover.fromYear),
       this.prisma.classEnrollment.findMany({ where: { class: { schoolYearId: current.id } }, select: { studentId: true } }),
-      this.prisma.schoolClass.findMany({ where: { schoolYearId: current.id }, include: { grade: true }, orderBy: { name: 'asc' } }),
+      this.prisma.schoolClass.findMany({ where: { schoolYearId: current.id }, include: { grade: true }, orderBy: CLASS_ORDER }),
     ]);
     const placedIds = new Set(placed.map((p) => p.studentId.toString()));
     const classMap = (rollover.created as unknown as RolloverCreated).classMap ?? {};
-    const classList = classes.map((c) => ({ id: c.id.toString(), name: c.name, gradeLevel: c.grade.level }));
+    const classList = classes.map((c) => ({ id: c.id.toString(), name: className(c), gradeLevel: c.grade.level }));
     const students = facts.students
       .filter((s) => s.status === 'STUDYING' && !placedIds.has(s.studentId))
       .map((s) => {

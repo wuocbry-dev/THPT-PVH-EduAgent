@@ -132,9 +132,9 @@ describe('Đang dạy lớp theo học kỳ, lớp thiếu chủ nhiệm hoạt 
     tD = await makeUser('TEACHER', `GVD${RUN}`);
     student = await makeUser('STUDENT', `HSX${RUN}`);
     classXName = `11T${RUN}`;
-    classX = (await prisma.schoolClass.create({ data: { name: classXName, gradeId: grade.id, schoolYearId: yearId } })).id;
-    classZ = (await prisma.schoolClass.create({ data: { name: `11U${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: tC.id } })).id;
-    classW = (await prisma.schoolClass.create({ data: { name: `11V${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: tD.id } })).id;
+    classX = (await prisma.schoolClass.create({ data: { section: classXName.slice(2), gradeId: grade.id, schoolYearId: yearId } })).id;
+    classZ = (await prisma.schoolClass.create({ data: { section: `U${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: tC.id } })).id;
+    classW = (await prisma.schoolClass.create({ data: { section: `V${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: tD.id } })).id;
     subjectName = `Môn hiệu lực ${RUN}`;
     subject = (await prisma.subject.create({ data: { code: `H${RUN}`, name: subjectName } })).id;
     await prisma.classEnrollment.create({ data: { studentId: student.id, classId: classX } });

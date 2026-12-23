@@ -21,10 +21,11 @@ import type {
   ListEventsQuery,
   UpdateEventInput,
 } from './dto/events.dto.js';
+import { CLASS_NAME_SELECT, classNameOf, type ClassNameParts } from '../academic/class-name.js';
 
 const MAX_LIST = 300;
-const WITH_CLASS = { class: { select: { name: true } } } satisfies Prisma.EventInclude;
-type EventRow = Event & { class: { name: string } | null };
+const WITH_CLASS = { class: { select: { ...CLASS_NAME_SELECT } } } satisfies Prisma.EventInclude;
+type EventRow = Event & { class: ClassNameParts | null };
 
 // F15 – lịch sự kiện của trường. Xem: công khai (chỉ sự kiện toàn trường); trong cổng thêm sự kiện theo khối/lớp/chỉ
 // nhân sự đúng đối tượng (bước 20). Thêm/sửa/xóa: cần post:approve (biên tập, BGH).
@@ -233,7 +234,7 @@ function toEventDto(event: EventRow): EventDto {
     audience: event.audience,
     gradeLevel: event.gradeLevel,
     classId: event.classId?.toString() ?? null,
-    className: event.class?.name ?? null,
+    className: classNameOf(event.class) ?? null,
     remindOffsets: event.remindOffsets,
     important: event.important,
   };

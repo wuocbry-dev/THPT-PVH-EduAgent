@@ -28,6 +28,7 @@ import { RolloverService } from './../src/features/rollover/rollover.service.js'
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
 import { ensureCombination } from '../src/features/academic/catalog.js';
+import { classNameOf } from '../src/features/academic/class-name.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -172,7 +173,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
 
   const yearBId = async () => (await prisma.schoolYear.findUnique({ where: { name: YEAR_B } }))?.id ?? null;
   const enrollmentIn = async (p: Person, yearId: bigint) =>
-    prisma.classEnrollment.findFirst({ where: { studentId: p.id, class: { schoolYearId: yearId } }, include: { class: true } });
+    prisma.classEnrollment.findFirst({ where: { studentId: p.id, class: { schoolYearId: yearId } }, include: { class: { include: { grade: true } } } });
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -219,7 +220,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
       ['11Z1', 11, 'Khoa học tự nhiên', tLocked.id],
       ['12Z1', 12, 'Khoa học tự nhiên', null],
     ] as const) {
-      const c = await prisma.schoolClass.create({ data: { name, gradeId: grades.get(level)!, schoolYearId: yearA.id, combinationId: await ensureCombination(prisma, combo), homeroomTeacherId: homeroom } });
+      const c = await prisma.schoolClass.create({ data: { section: name.slice(2), gradeId: grades.get(level)!, schoolYearId: yearA.id, combinationId: await ensureCombination(prisma, combo), homeroomTeacherId: homeroom } });
       cls[name] = c.id;
     }
     st.promote = await makeUser('STUDENT', `HSP${RUN}`, { classId: cls['10Z1'] });
@@ -371,9 +372,9 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     expect(status.pendingCount).toBe(1);
 
     const b = (await yearBId())!;
-    expect((await enrollmentIn(st.promote, b))?.class.name).toBe('11Z1');
-    expect((await enrollmentIn(st.repeat, b))?.class.name).toBe('10Z1');
-    expect(await enrollmentIn(st.low, b)).toMatchObject({ note: 'Xếp lại theo tổ hợp', class: expect.objectContaining({ name: '11Z1' }) });
+    expect(classNameOf((await enrollmentIn(st.promote, b))?.class)).toBe('11Z1');
+    expect(classNameOf((await enrollmentIn(st.repeat, b))?.class)).toBe('10Z1');
+    expect(await enrollmentIn(st.low, b)).toMatchObject({ note: 'Xếp lại theo tổ hợp', class: expect.objectContaining({ section: 'Z1', grade: expect.objectContaining({ level: 11 }) }) });
     expect(await enrollmentIn(st.retest, b)).toBeNull();
     expect(await enrollmentIn(st.dropped, b)).toBeNull();
     expect(await enrollmentIn(st.grad, b)).toBeNull();
@@ -383,7 +384,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     // Năm cũ giữ nguyên lớp của em đã học (điểm, tổng kết năm cũ không đổi).
     expect((await enrollmentIn(st.promote, yearA.id))?.status).toBe('STUDYING');
 
-    const b11 = await prisma.schoolClass.findFirstOrThrow({ where: { schoolYearId: b, name: '11Z1' } });
+    const b11 = await prisma.schoolClass.findFirstOrThrow({ where: { schoolYearId: b, grade: { level: 11 }, section: 'Z1' } });
     expect(b11.homeroomTeacherId).toBe(tH.id);
     expect(await prisma.teachingAssignment.findMany({ where: { class: { schoolYearId: b } }, select: { classId: true, teacherId: true, periodsPerWeek: true } })).toEqual([
       { classId: b11.id, teacherId: tH.id, periodsPerWeek: 4 },
@@ -475,7 +476,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     await principal.post('/rollover/pending/place').send({ items: [{ studentId: st.retest.id.toString(), action: 'GRADUATE', classId: null, note: null }] }).expect(400);
     const placed = (await principal.post('/rollover/pending/place').send({ items: [{ studentId: st.retest.id.toString(), action: 'CLASS', classId: b12.id, note: null }] }).expect(200)).body;
     expect(placed).toEqual({ placed: 1, graduated: 0 });
-    expect((await enrollmentIn(st.retest, (await yearBId())!))?.class.name).toBe('12Z1');
+    expect(classNameOf((await enrollmentIn(st.retest, (await yearBId())!))?.class)).toBe('12Z1');
     expect(((await principal.get('/rollover/pending').expect(200)).body as RolloverPendingDto).students).toEqual([]);
   });
 
@@ -483,7 +484,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     const body = { assessmentId: pubAssessment.toString(), classId: cls['10Z1']!.toString(), studentId: st.promote.id.toString(), value: '8', reason: 'Chấm nhầm câu 3' };
     const before = await teacher.post('/scores/adjustments').send(body).expect(409);
     expect(before.body.message).toMatch(/chưa được mở lại/);
-    const b10 = await prisma.schoolClass.findFirstOrThrow({ where: { schoolYearId: (await yearBId())!, name: '10Z1' } });
+    const b10 = await prisma.schoolClass.findFirstOrThrow({ where: { schoolYearId: (await yearBId())!, grade: { level: 10 }, section: 'Z1' } });
     await principal.post('/scores/adjustments/reopens').send({ classId: b10.id.toString(), reason: 'Lớp năm hiện hành', days: 3 }).expect(400);
     await principal.post('/scores/adjustments/reopens').send({ classId: cls['10Z1']!.toString(), reason: 'Sửa điểm chấm nhầm', days: 3 }).expect(201);
     expect(((await principal.get('/scores/adjustments/reopens').expect(200)).body as { className: string }[]).map((r) => r.className)).toContain('10Z1');

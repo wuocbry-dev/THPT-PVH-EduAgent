@@ -50,6 +50,7 @@ import { periodsPerWeekMap } from './score-periods.js';
 import { effectiveDeadline, isLocked, ScoreCalendarService } from './score-calendar.service.js';
 import { byVietnameseName, OUT_OF_SCOPE, ScoresService } from './scores.service.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { CLASS_NAME_SELECT, className, classNameOf } from '../academic/class-name.js';
 
 // Số lần xem bảng điểm/thống kê và xuất Excel tối đa mỗi phút cho một tài khoản.
 export const SCORE_READS_PER_MIN = 240;
@@ -132,7 +133,7 @@ export class ScoreViewsService {
   async gradebook(actor: AuthUser, q: GradebookQuery): Promise<GradebookDto> {
     this.assertAnyScoreRole(actor);
     const [cls, subject, semester] = await Promise.all([
-      this.prisma.schoolClass.findUnique({ where: { id: parseId(q.classId) } }),
+      this.prisma.schoolClass.findUnique({ where: { id: parseId(q.classId) }, include: { grade: true } }),
       this.prisma.subject.findUnique({ where: { id: parseId(q.subjectId) } }),
       this.prisma.semester.findUnique({ where: { id: parseId(q.semesterId) }, include: { schoolYear: true } }),
     ]);
@@ -260,7 +261,7 @@ export class ScoreViewsService {
 
     return {
       classId: cls.id.toString(),
-      className: cls.name,
+      className: className(cls),
       subjectId: subject.id.toString(),
       subjectName: subject.name,
       gradingType: subject.gradingType,
@@ -291,7 +292,7 @@ export class ScoreViewsService {
 
   async classSummary(actor: AuthUser, classId: string, q: ClassSummaryQuery): Promise<ClassSummaryDto> {
     this.assertAnyScoreRole(actor);
-    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { schoolYear: { include: { semesters: { orderBy: { number: 'asc' } } } } } });
+    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { grade: true, schoolYear: { include: { semesters: { orderBy: { number: 'asc' } } } } } });
     const reader = can(actor, 'score:read:all');
     if (!cls) {
       if (reader) throw new NotFoundException('Lớp không tồn tại');
@@ -367,7 +368,7 @@ export class ScoreViewsService {
 
     return {
       classId: cls.id.toString(),
-      className: cls.name,
+      className: className(cls),
       schoolYearName: cls.schoolYear.name,
       semesterId: semester?.id.toString() ?? null,
       periodName: semester ? semesterName(semester) : 'Cả năm',
@@ -556,9 +557,9 @@ export class ScoreViewsService {
       const sub = subjects.get(item.subjectId.toString());
       if (!cls || !sub) continue;
       const level = cls.grade.level;
-      add({ key: `cs:${cls.id}:${sub.id}`, label: `${cls.name} – ${sub.name}`, gradeLevel: level, classId: cls.id.toString(), subjectId: sub.id.toString() }, avg);
+      add({ key: `cs:${cls.id}:${sub.id}`, label: `${className(cls)} – ${sub.name}`, gradeLevel: level, classId: cls.id.toString(), subjectId: sub.id.toString() }, avg);
       add({ key: `s:${level}:${sub.id}`, label: `${sub.name} – khối ${level}`, gradeLevel: level, classId: null, subjectId: sub.id.toString() }, avg);
-      add({ key: `c:${cls.id}`, label: cls.name, gradeLevel: level, classId: cls.id.toString(), subjectId: null }, avg);
+      add({ key: `c:${cls.id}`, label: className(cls), gradeLevel: level, classId: cls.id.toString(), subjectId: null }, avg);
       add({ key: `g:${level}`, label: `Khối ${level}`, gradeLevel: level, classId: null, subjectId: null }, avg);
     }
     const summarize = (prefix: string) =>
@@ -695,7 +696,7 @@ export class ScoreViewsService {
 
     const enrollment = await this.prisma.classEnrollment.findFirst({
       where: { studentId, class: { schoolYearId: year.id } },
-      include: { class: true },
+      include: { class: { include: { grade: true } } },
     });
     const classId = enrollment?.classId ?? null;
     // Lớp của em lúc cuối mỗi học kỳ: số tiết/tuần dùng khi tính ĐTB (giống sổ điểm và thống kê).
@@ -769,7 +770,7 @@ export class ScoreViewsService {
       .filter((r) => r.has)
       .map(({ has: _has, ...r }) => r);
 
-    return { ...base, className: enrollment?.class.name ?? null, schoolYearId: year.id.toString(), schoolYearName: year.name, semesters, year: yearRows };
+    return { ...base, className: classNameOf(enrollment?.class) ?? null, schoolYearId: year.id.toString(), schoolYearName: year.name, semesters, year: yearRows };
   }
 
   // Ai được xem sổ điểm lớp–môn–học kỳ và xem ở chế độ nào (bước 53: qua scoreAccess).
@@ -824,8 +825,8 @@ export class ScoreViewsService {
   private async classNames(ids: bigint[]): Promise<Map<string, string>> {
     const unique = [...new Set(ids.map(String))].map((id) => BigInt(id));
     if (unique.length === 0) return new Map();
-    const rows = await this.prisma.schoolClass.findMany({ where: { id: { in: unique } }, select: { id: true, name: true } });
-    return new Map(rows.map((r) => [r.id.toString(), r.name]));
+    const rows = await this.prisma.schoolClass.findMany({ where: { id: { in: unique } }, select: { id: true, ...CLASS_NAME_SELECT } });
+    return new Map(rows.map((r) => [r.id.toString(), className(r)]));
   }
 
   // ĐTB môn học kỳ của MỘT học sinh – dùng chung cho sổ điểm, bảng tổng hợp, trang điểm của học sinh, thống kê, nên cùng

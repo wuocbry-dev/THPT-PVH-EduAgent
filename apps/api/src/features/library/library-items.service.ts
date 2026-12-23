@@ -50,6 +50,7 @@ import {
 } from './dto/library.dto.js';
 import { LibraryIndexService } from './library-index.service.js';
 import { ITEM_INCLUDE, toItem, type ItemRow } from './library-mappers.js';
+import { CLASS_ORDER, className } from '../academic/class-name.js';
 
 // Trạng thái mà người gửi còn tự sửa/xoá/tải file được (đang chờ duyệt hay đã đăng thì chỉ người quản lý sửa).
 const OWNER_EDITABLE: LibraryStatus[] = ['DRAFT', 'REJECTED'];
@@ -79,14 +80,14 @@ export class LibraryItemsService {
       this.prisma.libraryCategory.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       this.prisma.subject.findMany({ orderBy: { name: 'asc' } }),
       year
-        ? this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id }, include: { grade: true }, orderBy: { name: 'asc' } })
+        ? this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id }, include: { grade: true }, orderBy: CLASS_ORDER })
         : Promise.resolve([]),
     ]);
     return {
       categories: categories.map((c) => ({ id: c.id.toString(), name: c.name, parentId: c.parentId?.toString() ?? null })),
       subjects: subjects.map((s) => ({ id: s.id.toString(), name: s.name })),
       grades: [10, 11, 12],
-      classes: classes.map((c) => ({ id: c.id.toString(), name: c.name, gradeLevel: c.grade.level })),
+      classes: classes.map((c) => ({ id: c.id.toString(), name: className(c), gradeLevel: c.grade.level })),
       canManage: can(user, 'library:manage'),
     };
   }

@@ -94,9 +94,9 @@ describe('Thông báo theo đối tượng, sự kiện theo lớp, lớp chủ 
     yearId = (await prisma.schoolYear.findFirstOrThrow({ where: { isCurrent: true } })).id;
 
     subjectId = (await admin.post('/academic/subjects').send({ code: tag('TB'), name: `Môn TB ${RUN}` }).expect(201)).body.id;
-    clsP = (await admin.post('/academic/classes').send({ name: tag('TP'), gradeLevel: 11 }).expect(201)).body;
-    clsQ = (await admin.post('/academic/classes').send({ name: tag('TQ'), gradeLevel: 11 }).expect(201)).body;
-    clsR = (await admin.post('/academic/classes').send({ name: tag('TR'), gradeLevel: 12 }).expect(201)).body;
+    clsP = (await admin.post('/academic/classes').send({ name: tag('11TP'), gradeLevel: 11 }).expect(201)).body;
+    clsQ = (await admin.post('/academic/classes').send({ name: tag('11TQ'), gradeLevel: 11 }).expect(201)).body;
+    clsR = (await admin.post('/academic/classes').send({ name: tag('12TR'), gradeLevel: 12 }).expect(201)).body;
     t1 = await makeUser('TEACHER', tag('E20A'));
     t2 = await makeUser('TEACHER', tag('E20B'));
     sP = await makeUser('STUDENT', tag('TP1H'), clsP.id);

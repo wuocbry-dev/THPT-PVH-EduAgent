@@ -150,7 +150,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
     await prisma.scoreLock.deleteMany({ where: { semesterId: { in: semIds } } });
     await prisma.systemSetting.deleteMany({ where: { key: 'scores.ranking' } });
 
-    cls = (await admin.post('/academic/classes').send({ name: tag('TK'), gradeLevel: 11 }).expect(201)).body;
+    cls = (await admin.post('/academic/classes').send({ name: tag('11TK'), gradeLevel: 11 }).expect(201)).body;
     tH = await makeUser('TEACHER', tag('E34H'), 'GV Chủ Nhiệm');
     tC = await makeUser('TEACHER', tag('E34C'), 'GV Trải Nghiệm');
     for (const [i, name] of ['An', 'Bình', 'Chi', 'Dũng'].entries()) students.push(await makeUser('STUDENT', tag(`TK${i}H`), `Học Sinh ${name}`));

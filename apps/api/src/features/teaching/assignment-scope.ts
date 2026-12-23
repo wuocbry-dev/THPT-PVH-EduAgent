@@ -2,6 +2,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { currentSemester } from '../academic/semester.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className } from '../academic/class-name.js';
 
 // "Giáo viên đang dạy lớp" (bước 52) ở MỘT chỗ: phân công còn hiệu lực = năm học hiện hành **và** (cả năm **hoặc** đúng học
 // kỳ hiện tại). Cùng ý nghĩa với `assignmentCovers` (score-rules.ts) khi học kỳ là học kỳ hiện tại; quyền điểm vẫn xét theo
@@ -53,12 +54,12 @@ export async function handoverProblem(
   if (past.length === 0) return null;
   const now = await prisma.teachingAssignment.findMany({
     where: activeAssignmentWhere(ctx, { classId, subjectId: { in: [...new Set(past.map((p) => p.subjectId))] }, teacherId: { not: teacherId } }),
-    include: { class: { select: { name: true } }, subject: { select: { name: true } }, teacher: { select: { fullName: true } } },
+    include: { class: { select: { ...CLASS_NAME_SELECT } }, subject: { select: { name: true } }, teacher: { select: { fullName: true } } },
     orderBy: { subject: { name: 'asc' } },
   });
   if (now.length === 0) return null;
   const parts = now.map((a) => `môn ${a.subject.name} do ${a.teacher.fullName} dạy`);
-  return `Từ ${ctx.semesterName}, lớp ${now[0]!.class.name} ${parts.join(', ')}`;
+  return `Từ ${ctx.semesterName}, lớp ${className(now[0]!.class)} ${parts.join(', ')}`;
 }
 
 type LeftDb = AssignmentDb & Pick<PrismaService, 'schoolClass'>;
@@ -70,10 +71,10 @@ export async function teachingLeft(prisma: LeftDb, userId: bigint): Promise<{ ho
   const [homerooms, assignments] = await Promise.all([
     prisma.schoolClass.findMany({
       where: { homeroomTeacherId: userId, schoolYear: { isCurrent: true } },
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
+      select: { id: true, ...CLASS_NAME_SELECT },
+      orderBy: CLASS_ORDER,
     }),
     prisma.teachingAssignment.count({ where: activeAssignmentWhere(ctx, { teacherId: userId }) }),
   ]);
-  return { homerooms, assignments };
+  return { homerooms: homerooms.map((c) => ({ id: c.id, name: className(c) })), assignments };
 }

@@ -191,8 +191,8 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
     t3 = await makeUser('TEACHER', `T3Q${RUN}`);
     t4 = await makeUser('TEACHER', `T4Q${RUN}`);
     t5 = await makeUser('TEACHER', `T5Q${RUN}`);
-    classA1 = (await prisma.schoolClass.create({ data: { name: `11Q${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: BigInt(t2.id) } })).id.toString();
-    classA2 = (await prisma.schoolClass.create({ data: { name: `11W${RUN}`, gradeId: grade.id, schoolYearId: yearId } })).id.toString();
+    classA1 = (await prisma.schoolClass.create({ data: { section: `Q${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: BigInt(t2.id) } })).id.toString();
+    classA2 = (await prisma.schoolClass.create({ data: { section: `W${RUN}`, gradeId: grade.id, schoolYearId: yearId } })).id.toString();
     s1 = await makeUser('STUDENT', `S1Q${RUN}`, classA1);
     s2 = await makeUser('STUDENT', `S2Q${RUN}`, classA2);
     const assign = (classId: string, subjectId: string, teacherId: string, semesterId: string | null = null) => ({

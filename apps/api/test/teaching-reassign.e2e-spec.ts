@@ -84,8 +84,8 @@ describe('Đổi giáo viên giữa năm (bước 36, e2e)', () => {
     await prisma.semester.update({ where: { id: sem1.id }, data: { startDate: new Date(`${iso(-30)}T00:00:00Z`), endDate: new Date(`${iso(30)}T00:00:00Z`) } });
     await prisma.semester.update({ where: { id: sem2.id }, data: { startDate: new Date(`${iso(31)}T00:00:00Z`), endDate: new Date(`${iso(120)}T00:00:00Z`) } });
     const grade = await prisma.grade.findUniqueOrThrow({ where: { level: 11 } });
-    classX = (await prisma.schoolClass.create({ data: { name: `11R${RUN}`, gradeId: grade.id, schoolYearId: year.id } })).id;
-    classY = (await prisma.schoolClass.create({ data: { name: `11S${RUN}`, gradeId: grade.id, schoolYearId: year.id } })).id;
+    classX = (await prisma.schoolClass.create({ data: { section: `R${RUN}`, gradeId: grade.id, schoolYearId: year.id } })).id;
+    classY = (await prisma.schoolClass.create({ data: { section: `S${RUN}`, gradeId: grade.id, schoolYearId: year.id } })).id;
     subject = (await prisma.subject.create({ data: { code: `R${RUN}`, name: `Môn đổi GV ${RUN}` } })).id;
     tA = await makeUser('TEACHER', `GVA${RUN}`);
     tB = await makeUser('TEACHER', `GVB${RUN}`);

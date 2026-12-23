@@ -4,6 +4,7 @@ import { describeError } from '../../common/logging/log-format.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audienceRecipients } from '../notifications/audience-recipients.js';
 import { NotificationsService, type NotificationInput } from '../notifications/notifications.service.js';
+import { CLASS_NAME_SELECT, classNameOf, type ClassNameParts } from '../academic/class-name.js';
 
 const MAX_OFFSET_MIN = Math.max(...EVENT_REMIND_OPTIONS);
 const TWO_HOURS = 2 * 3600_000;
@@ -35,7 +36,7 @@ type EventRow = {
   gradeLevel: number | null;
   classId: bigint | null;
   important: boolean;
-  class: { name: string } | null;
+  class: ClassNameParts | null;
 };
 
 // Bước 43 – nhắc sự kiện trước giờ (quét mỗi phút cùng các nội dung hẹn giờ khác, quét bù khi khởi động).
@@ -71,7 +72,7 @@ export class EventRemindersService {
   private async remindDue(now: Date): Promise<number> {
     const events = await this.prisma.event.findMany({
       where: { startAt: { gt: now, lte: new Date(now.getTime() + MAX_OFFSET_MIN * 60_000 + 60_000) }, NOT: { remindOffsets: { isEmpty: true } } },
-      include: { class: { select: { name: true } } },
+      include: { class: { select: { ...CLASS_NAME_SELECT } } },
       take: 200,
     });
     let total = 0;
@@ -106,7 +107,7 @@ export class EventRemindersService {
   private async rescheduleNotices(now: Date): Promise<number> {
     const due = await this.prisma.event.findMany({
       where: { rescheduleNoticeAt: { lte: now } },
-      include: { class: { select: { name: true } } },
+      include: { class: { select: { ...CLASS_NAME_SELECT } } },
       take: 50,
     });
     let total = 0;
@@ -139,7 +140,7 @@ export class EventRemindersService {
     const body = [
       `${text.prefix ?? ''}Bắt đầu ${vnDateTime(event.startAt)}`,
       event.location ? `Địa điểm: ${event.location}` : null,
-      `Dành cho: ${audienceLabel(event.audience, event.gradeLevel, event.class?.name ?? null)}`,
+      `Dành cho: ${audienceLabel(event.audience, event.gradeLevel, classNameOf(event.class) ?? null)}`,
     ]
       .filter(Boolean)
       .join(' · ');

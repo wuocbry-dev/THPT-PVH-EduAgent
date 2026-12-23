@@ -119,8 +119,8 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
     yearId = year.id;
     sem = (await admin.post('/academic/semesters').send({ schoolYearId: yearId, number: 1, startDate: '2026-01-01', endDate: '2099-12-30' }).expect(201)).body.id;
     await admin.post('/academic/semesters').send({ schoolYearId: yearId, number: 2, startDate: '2099-12-31', endDate: '2100-12-31' }).expect(201);
-    cls.A = (await admin.post('/academic/classes').send({ name: tag('SA'), gradeLevel: 10, schoolYearId: yearId }).expect(201)).body;
-    cls.B = (await admin.post('/academic/classes').send({ name: tag('SB'), gradeLevel: 10, schoolYearId: yearId }).expect(201)).body;
+    cls.A = (await admin.post('/academic/classes').send({ name: tag('10SA'), gradeLevel: 10, schoolYearId: yearId }).expect(201)).body;
+    cls.B = (await admin.post('/academic/classes').send({ name: tag('10SB'), gradeLevel: 10, schoolYearId: yearId }).expect(201)).body;
     await admin.post('/academic/rooms').send({ name: tag('Phòng Tin '), kind: ROOM_KIND }).expect(201);
     // Loại phòng của môn phải là loại phòng đang có.
     await admin.post('/academic/subjects').send({ code: tag('X'), name: 'x', roomKind: 'Tin hoc lạ' }).expect(400);

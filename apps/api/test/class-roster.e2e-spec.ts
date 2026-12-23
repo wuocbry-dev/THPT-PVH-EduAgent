@@ -18,9 +18,9 @@ const ADMIN = 'admin@pvh.edu.vn';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
 
 const RUN = String(Date.now()).slice(-7);
-const CLASS_A = `G${RUN}`; // lớp BGH thêm học sinh
-const CLASS_B = `H${RUN}`; // lớp do giáo viên tạo ở trang Người dùng chủ nhiệm
-const OLD_CLASS = `O${RUN}`; // lớp của năm học không hiện hành
+const CLASS_A = `10G${RUN}`; // lớp BGH thêm học sinh
+const CLASS_B = `10H${RUN}`; // lớp do giáo viên tạo ở trang Người dùng chủ nhiệm
+const OLD_CLASS = `10O${RUN}`; // lớp của năm học không hiện hành
 const OLD_YEAR = `NAM-${RUN}`;
 const code = (s: string) => `C${RUN}${s}`;
 const mail = (s: string) => `c48.${s}.${RUN}@pvh.edu.vn`;
@@ -81,7 +81,7 @@ describe('Thêm học sinh, giáo viên theo hồ sơ (bước 48, e2e)', () => 
     const year = await prisma.schoolYear.create({
       data: { name: OLD_YEAR, startDate: new Date('2001-09-05'), endDate: new Date('2002-05-31'), isCurrent: false },
     });
-    oldClassId = (await prisma.schoolClass.create({ data: { name: OLD_CLASS, gradeId: grade.id, schoolYearId: year.id } })).id.toString();
+    oldClassId = (await prisma.schoolClass.create({ data: { section: OLD_CLASS.slice(2), gradeId: grade.id, schoolYearId: year.id } })).id.toString();
   });
 
   afterEach(async () => {
@@ -107,7 +107,7 @@ describe('Thêm học sinh, giáo viên theo hồ sơ (bước 48, e2e)', () => 
     await prisma.auditLog.deleteMany({ where: { targetType: 'class', targetId: { in: [BigInt(classAId), BigInt(classBId)] } } });
     await prisma.schoolClass.updateMany({ where: { homeroomTeacherId: { in: ids } }, data: { homeroomTeacherId: null } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
-    await prisma.schoolClass.deleteMany({ where: { name: { in: [CLASS_A, CLASS_B, OLD_CLASS] } } });
+    await prisma.schoolClass.deleteMany({ where: { section: { in: [CLASS_A, CLASS_B, OLD_CLASS].map((n) => n.slice(2)) } } });
     await prisma.schoolYear.deleteMany({ where: { name: OLD_YEAR } });
     await app.close();
   });

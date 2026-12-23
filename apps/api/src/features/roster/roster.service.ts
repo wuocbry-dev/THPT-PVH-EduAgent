@@ -34,6 +34,7 @@ import {
   type ValidatedRow,
 } from './roster-validate.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { CLASS_NAME_SELECT, className, classNameOf } from '../academic/class-name.js';
 
 const PREVIEW_TTL_SEC = 30 * 60;
 
@@ -179,7 +180,7 @@ export class RosterService {
       include: {
         studentProfile: true,
         teacherProfile: true,
-        enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: true } },
+        enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { include: { grade: true } } } },
       },
     });
     if (!user) {
@@ -215,7 +216,7 @@ export class RosterService {
       userId: user.id.toString(),
       loginId,
       fullName: user.fullName,
-      className: enrollment?.class.name ?? null,
+      className: classNameOf(enrollment?.class) ?? null,
       email: user.email,
       activationCode: issued.code,
       expiresAt: issued.expiresAt.toISOString(),
@@ -228,7 +229,7 @@ export class RosterService {
     if (!can(actor, 'academic:manage') && !(await isHomeroomOf(this.prisma, actor, parseId(classId)))) {
       assertPermission(actor, 'academic:manage');
     }
-    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { schoolYear: true } });
+    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { grade: true, schoolYear: true } });
     if (!cls) throw new NotFoundException('Không tìm thấy lớp');
     if (!cls.schoolYear.isCurrent) throw new ConflictException('Chỉ in phiếu kích hoạt cho lớp của năm học hiện hành');
     const students = await this.prisma.classEnrollment.findMany({
@@ -245,7 +246,7 @@ export class RosterService {
       action: 'roster.issue_class_codes',
       targetType: 'class',
       targetId: cls.id.toString(),
-      params: { class: cls.name, count: issued.length },
+      params: { class: className(cls), count: issued.length },
       ok: true,
       ip,
     });
@@ -255,7 +256,7 @@ export class RosterService {
         userId: s.studentId.toString(),
         loginId: s.student.studentProfile!.studentCode,
         fullName: s.student.fullName,
-        className: cls.name,
+        className: className(cls),
         email: s.student.email,
         activationCode: codes.get(s.studentId.toString())!.code,
         expiresAt: codes.get(s.studentId.toString())!.expiresAt.toISOString(),
@@ -359,7 +360,7 @@ export class RosterService {
     const [department, homeroom] = await Promise.all([
       this.prisma.department.findUnique({ where: { id: parseId(input.departmentId) }, select: { name: true } }),
       input.homeroomClassId
-        ? this.prisma.schoolClass.findUnique({ where: { id: parseId(input.homeroomClassId) }, select: { name: true, schoolYearId: true } })
+        ? this.prisma.schoolClass.findUnique({ where: { id: parseId(input.homeroomClassId) }, select: { ...CLASS_NAME_SELECT, schoolYearId: true } })
         : null,
     ]);
     if (!department) throw new BadRequestException('Tổ chuyên môn không tồn tại');
@@ -374,7 +375,7 @@ export class RosterService {
         email: account.email ?? '',
         department: department.name,
         phone: account.phone ?? '',
-        homeroomClass: homeroom?.name ?? '',
+        homeroomClass: classNameOf(homeroom) ?? '',
       },
     };
   }
@@ -395,13 +396,13 @@ export class RosterService {
 
   // Lớp đang thêm học sinh: phải thuộc năm học hiện hành và năm còn mở (409 tiếng Việt).
   async classForAdding(classId: string): Promise<AddingClass> {
-    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { schoolYear: true } });
+    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { grade: true, schoolYear: true } });
     if (!cls) throw new NotFoundException('Không tìm thấy lớp');
     if (!cls.schoolYear.isCurrent) {
-      throw new ConflictException(`Lớp ${cls.name} thuộc năm học ${cls.schoolYear.name}, chỉ thêm học sinh vào lớp của năm học hiện hành`);
+      throw new ConflictException(`Lớp ${className(cls)} thuộc năm học ${cls.schoolYear.name}, chỉ thêm học sinh vào lớp của năm học hiện hành`);
     }
     await assertClassOpen(this.prisma, cls.id);
-    return { id: cls.id, name: cls.name, homeroomTeacherId: cls.homeroomTeacherId, schoolYearId: cls.schoolYearId };
+    return { id: cls.id, name: className(cls), homeroomTeacherId: cls.homeroomTeacherId, schoolYearId: cls.schoolYearId };
   }
 
   // Nạp từ CSDL đúng những mã/email/lớp/tổ có trong dữ liệu rồi kiểm tra từng dòng bằng validateRows.
@@ -409,7 +410,7 @@ export class RosterService {
     const codes = [...new Set(raw.map((r) => (r.cells.code ?? '').trim().toUpperCase()).filter(Boolean))];
     const emails = options.profileOnly ? [] : [...new Set(raw.map((r) => (r.cells.email ?? '').trim().toLowerCase()).filter(Boolean))];
     const [classes, departments, students, teachers, users] = await Promise.all([
-      yearId ? this.prisma.schoolClass.findMany({ where: { schoolYearId: yearId } }) : [],
+      yearId ? this.prisma.schoolClass.findMany({ where: { schoolYearId: yearId }, include: { grade: true } }) : [],
       this.prisma.department.findMany(),
       this.prisma.studentProfile.findMany({
         where: { studentCode: { in: codes } },
@@ -420,7 +421,7 @@ export class RosterService {
               fullName: true,
               enrollments: {
                 where: { OR: [{ status: 'GRADUATED' }, { class: { schoolYear: { isCurrent: true } } }] },
-                select: { status: true, class: { select: { name: true, schoolYear: { select: { name: true, isCurrent: true } } } } },
+                select: { status: true, class: { select: { ...CLASS_NAME_SELECT, schoolYear: { select: { name: true, isCurrent: true } } } } },
               },
             },
           },
@@ -437,7 +438,7 @@ export class RosterService {
     const graduated = (s: (typeof students)[number]) => s.user.enrollments.find((e) => e.status === 'GRADUATED');
     const ctx: RosterContext = {
       classes: new Map(
-        classes.map((c) => [classKey(c.name), { id: c.id, name: c.name, homeroomTeacherId: c.homeroomTeacherId }]),
+        classes.map((c) => [classKey(className(c)), { id: c.id, name: className(c), homeroomTeacherId: c.homeroomTeacherId }]),
       ),
       departments: new Map(departments.map((d) => [normalizeHeader(d.name), { id: d.id, name: d.name }])),
       existingStudentCodes: new Set(students.map((s) => s.studentCode)),
@@ -447,7 +448,7 @@ export class RosterService {
       existingStudents: new Map(
         students.map((s) => [
           s.studentCode,
-          { fullName: s.user.fullName, className: s.user.enrollments.find((e) => e.class.schoolYear.isCurrent)?.class.name ?? null },
+          { fullName: s.user.fullName, className: classNameOf(s.user.enrollments.find((e) => e.class.schoolYear.isCurrent)?.class) ?? null },
         ]),
       ),
       fixedClass: options.fixedClass,

@@ -45,6 +45,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import type { AckInput, CreatePeriodInput, MyListQuery, PeriodListQuery, SaveEntriesInput, SendInput, UpdatePeriodInput } from './dto/report-cards.dto.js';
 import { buildReportCard, cardHash, cleanPlainText, type CardFact, type CardOfficial, type CardSubject } from './report-card-rules.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className, type ClassNameParts } from '../academic/class-name.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (text: string) => new Date(`${text}T00:00:00Z`);
@@ -54,7 +55,7 @@ const ONLY_HOMEROOM_WRITES = 'Chỉ giáo viên chủ nhiệm của lớp nhập
 
 const PERIOD_INCLUDE = { semester: true, schoolYear: true, _count: { select: { cards: true } } } satisfies Prisma.ReportPeriodInclude;
 type PeriodRow = Prisma.ReportPeriodGetPayload<{ include: typeof PERIOD_INCLUDE }>;
-type ClassRow = { id: bigint; name: string; schoolYearId: bigint; homeroomTeacherId: bigint | null; homeroomTeacher: { fullName: string; status: string; teacherProfile: unknown; roles: { role: { code: string } }[] } | null };
+type ClassRow = ClassNameParts & { id: bigint; schoolYearId: bigint; homeroomTeacherId: bigint | null; homeroomTeacher: { fullName: string; status: string; teacherProfile: unknown; roles: { role: { code: string } }[] } | null };
 type Student = { id: bigint; code: string; fullName: string };
 type CardRow = Prisma.ReportCardGetPayload<{ include: { ack: true } }>;
 
@@ -81,7 +82,7 @@ export class ReportCardsService {
     const reader = can(actor, 'score:read:all');
     const year = view.year ? await this.prisma.schoolYear.findUnique({ where: { id: BigInt(view.year.id) }, include: { semesters: { orderBy: { number: 'asc' } } } }) : null;
     const homeroomClasses = year && can(actor, 'score:enter')
-      ? await this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id, homeroomTeacherId: BigInt(actor.id) }, orderBy: { name: 'asc' }, select: { id: true, name: true } })
+      ? await this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id, homeroomTeacherId: BigInt(actor.id) }, orderBy: CLASS_ORDER, select: { id: true, ...CLASS_NAME_SELECT } })
       : [];
     if (!reader && homeroomClasses.length === 0) throw new ForbiddenException(NOT_HOMEROOM);
     const periods = year ? await this.prisma.reportPeriod.findMany({ where: { schoolYearId: year.id }, include: PERIOD_INCLUDE, orderBy: [{ toDate: 'desc' }, { id: 'desc' }] }) : [];
@@ -91,7 +92,7 @@ export class ReportCardsService {
       canManage: can(actor, 'assessment:manage') && !view.year?.closed,
       semesters: (year?.semesters ?? []).map((s) => ({ id: s.id.toString(), name: semesterName(s), startDate: day(s.startDate), endDate: day(s.endDate) })),
       currentSemesterId: current?.id.toString() ?? year?.semesters.at(-1)?.id.toString() ?? null,
-      homeroomClasses: homeroomClasses.map((c) => ({ id: c.id.toString(), name: c.name })),
+      homeroomClasses: homeroomClasses.map((c) => ({ id: c.id.toString(), name: className(c) })),
       yearClosed: !!view.year?.closed,
     };
   }
@@ -175,7 +176,7 @@ export class ReportCardsService {
       this.prisma.schoolClass.findMany({
         where: { schoolYearId: period.schoolYearId },
         include: { grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } },
-        orderBy: [{ grade: { level: 'asc' } }, { name: 'asc' }],
+        orderBy: CLASS_ORDER,
       }),
       placementsAt(this.prisma, period.schoolYearId, period.toDate),
       this.prisma.reportCard.findMany({ where: { periodId: period.id }, include: { ack: true }, orderBy: { version: 'desc' } }),
@@ -205,7 +206,7 @@ export class ReportCardsService {
         const mine = studentIds.map((sid) => latest.get(sid)).filter((card): card is CardRow => !!card && card.classId === c.id);
         return {
           classId: c.id.toString(),
-          className: c.name,
+          className: className(c),
           gradeLevel: c.grade.level,
           students: studentIds.length,
           sent: mine.length,
@@ -255,7 +256,7 @@ export class ReportCardsService {
     return {
       period: this.periodDto(period),
       classId: cls.id.toString(),
-      className: cls.name,
+      className: className(cls),
       view,
       canEdit: homeroom && !yearClosed && period.kind === 'MID',
       canSend: homeroom && !yearClosed && blockedReason === null && students.length > 0,
@@ -480,7 +481,7 @@ export class ReportCardsService {
   private async classContext(actor: AuthUser, periodId: string, classId: string): Promise<{ cls: ClassRow; period: PeriodRow; view: 'HOMEROOM' | 'PRINCIPAL' }> {
     this.assertStaffScoreRole(actor);
     const reader = can(actor, 'score:read:all');
-    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } } });
+    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } } });
     if (!cls) {
       if (reader) throw new NotFoundException('Lớp không tồn tại');
       throw new ForbiddenException(NOT_HOMEROOM);
@@ -577,7 +578,7 @@ export class ReportCardsService {
           schoolYearName: period.schoolYear.name,
           semesterName: periodSemesterName,
           student: { id: sid, code: s.code, fullName: s.fullName },
-          className: cls.name,
+          className: className(cls),
           homeroomName: cls.homeroomTeacher?.fullName ?? null,
           subjects: subjectList,
           facts: mine,

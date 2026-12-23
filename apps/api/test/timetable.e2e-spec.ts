@@ -110,8 +110,8 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
     yearId = year.id;
     sem1 = (await admin.post('/academic/semesters').send({ schoolYearId: yearId, number: 1, startDate: '2026-01-01', endDate: '2099-12-30' }).expect(201)).body.id;
     await admin.post('/academic/semesters').send({ schoolYearId: yearId, number: 2, startDate: '2099-12-31', endDate: '2100-12-31' }).expect(201);
-    clsA = (await admin.post('/academic/classes').send({ name: tag('TA'), gradeLevel: 10, schoolYearId: yearId }).expect(201)).body;
-    clsB = (await admin.post('/academic/classes').send({ name: tag('TB'), gradeLevel: 10, schoolYearId: yearId }).expect(201)).body;
+    clsA = (await admin.post('/academic/classes').send({ name: tag('10TA'), gradeLevel: 10, schoolYearId: yearId }).expect(201)).body;
+    clsB = (await admin.post('/academic/classes').send({ name: tag('10TB'), gradeLevel: 10, schoolYearId: yearId }).expect(201)).body;
     subjS1 = (await admin.post('/academic/subjects').send({ code: tag('TS1'), name: `Môn T1 ${RUN}` }).expect(201)).body;
     // Tên môn bắt đầu bằng "=" để kiểm tra chống Excel injection khi xuất.
     subjS2 = (await admin.post('/academic/subjects').send({ code: tag('TS2'), name: '=HYPERLINK("http://evil")' }).expect(201)).body;

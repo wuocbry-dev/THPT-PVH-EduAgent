@@ -1,10 +1,11 @@
 import { libraryAudienceLabel, type LibraryCardDto, type LibraryItemDto } from '@pvh/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { CLASS_NAME_SELECT, className } from '../academic/class-name.js';
 
 export const ITEM_INCLUDE = {
   category: { select: { name: true, slug: true } },
   subject: { select: { name: true } },
-  classes: { select: { classId: true, class: { select: { name: true } } } },
+  classes: { select: { classId: true, class: { select: { ...CLASS_NAME_SELECT } } } },
   submitter: { select: { fullName: true } },
   reviewer: { select: { fullName: true } },
   // Bước 44: tên nguồn của tài liệu do trợ lý tìm, số báo cáo có vấn đề.
@@ -14,7 +15,7 @@ export const ITEM_INCLUDE = {
 
 export type ItemRow = Prisma.LibraryItemGetPayload<{ include: typeof ITEM_INCLUDE }>;
 
-const classNames = (row: ItemRow) => row.classes.map((c) => c.class.name).sort((a, b) => a.localeCompare(b, 'vi'));
+const classNames = (row: ItemRow) => row.classes.map((c) => className(c.class)).sort((a, b) => a.localeCompare(b, 'vi'));
 
 // Thẻ tài liệu: không bao giờ có khoá hay URL của kho riêng tư.
 export function toCard(row: ItemRow): LibraryCardDto {

@@ -13,6 +13,7 @@ import { buildAssessmentCode } from '../src/features/scores/score-rules.js';
 import { PrismaClient, type Prisma } from '../src/generated/prisma/client.js';
 import { createPgAdapter } from '../src/infrastructure/database/pg-adapter.js';
 import { ensureCombination } from '../src/features/academic/catalog.js';
+import { classSection } from '../src/features/academic/class-name.js';
 
 const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
 const PASSWORD = process.env.SEED_PASSWORD ?? 'Pvh@2026';
@@ -102,7 +103,7 @@ async function removeDemo(tx: Tx) {
   ).map((a) => a.id);
   const year = await tx.schoolYear.findFirstOrThrow({ where: { isCurrent: true } });
   const demoClasses = (
-    await tx.schoolClass.findMany({ where: { schoolYearId: year.id, name: { in: CLASSES.map((c) => c.name).filter((n) => !SEED_CLASSES.includes(n)) } }, select: { id: true } })
+    await tx.schoolClass.findMany({ where: { schoolYearId: year.id, OR: CLASSES.filter((c) => !SEED_CLASSES.includes(c.name)).map((c) => ({ grade: { level: c.grade }, section: classSection(c.name, c.grade) })) }, select: { id: true } })
   ).map((c) => c.id);
 
   await tx.$executeRaw`SET LOCAL pvh.allow_score_history_purge = 'on'`;
@@ -168,13 +169,13 @@ async function seedAll(tx: Tx, passwordHash: string) {
   const classes: { id: bigint; name: string; grade: number; homeroom: bigint | null }[] = [];
   for (const c of CLASSES) {
     const homeroom = c.homeroom ? teacherByCode.get(c.homeroom)! : null;
-    const existing = await tx.schoolClass.findUnique({ where: { schoolYearId_name: { schoolYearId: year.id, name: c.name } } });
+    const existing = await tx.schoolClass.findUnique({ where: { schoolYearId_gradeId_section: { schoolYearId: year.id, gradeId: grades.get(c.grade)!, section: classSection(c.name, c.grade) } } });
     const cls = existing
       ? homeroom
         ? await tx.schoolClass.update({ where: { id: existing.id }, data: { homeroomTeacherId: homeroom } })
         : existing
       : await tx.schoolClass.create({
-          data: { name: c.name, gradeId: grades.get(c.grade)!, schoolYearId: year.id, combinationId: await ensureCombination(tx, c.combo), homeroomTeacherId: homeroom },
+          data: { section: classSection(c.name, c.grade), gradeId: grades.get(c.grade)!, schoolYearId: year.id, combinationId: await ensureCombination(tx, c.combo), homeroomTeacherId: homeroom },
         });
     classes.push({ id: cls.id, name: c.name, grade: c.grade, homeroom: cls.homeroomTeacherId });
   }

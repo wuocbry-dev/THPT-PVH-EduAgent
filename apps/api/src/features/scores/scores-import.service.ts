@@ -11,6 +11,7 @@ import { readSheet, safeCell, type RawRow } from '../roster/excel.js';
 import { SCORE_COLUMNS, validateScoreRows, valueColumnLabel, type ImportStudent } from './score-import.js';
 import { ScoresService, type SheetAccess } from './scores.service.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { className } from '../academic/class-name.js';
 
 const PREVIEW_TTL_SEC = 30 * 60;
 
@@ -56,7 +57,7 @@ export class ScoresImportService {
         ['Mã đợt thi', assessment.code],
         ['Loại', ASSESSMENT_TYPE_NAMES[assessment.type]],
         ['Môn', assessment.subject.name],
-        ['Lớp', cls.name],
+        ['Lớp', className(cls)],
         ['Học kỳ', `${semesterName(assessment.semester)} – ${assessment.semester.schoolYear.name}`],
         ['Ngày kiểm tra', assessment.testDate.toISOString().slice(0, 10)],
         [
@@ -71,7 +72,7 @@ export class ScoresImportService {
     info.getColumn(2).width = 60;
 
     const out = await workbook.xlsx.writeBuffer();
-    return { file: Buffer.from(out as ArrayBuffer), filename: `diem-${assessment.code}-${cls.name}.xlsx`.replace(/[^\w.-]/g, '_') };
+    return { file: Buffer.from(out as ArrayBuffer), filename: `diem-${assessment.code}-${className(cls)}.xlsx`.replace(/[^\w.-]/g, '_') };
   }
 
   // Gọi trước khi đọc file tải lên: chỉ giáo viên (score:enter) trong phạm vi lớp–môn.
@@ -101,7 +102,7 @@ export class ScoresImportService {
       action: 'score.import_preview',
       targetType: 'assessment',
       targetId: stored.assessmentId,
-      params: { code: ctx.ac.assessment.code, class: ctx.ac.class.name, rows: rows.length, ok: count('ok'), errors: count('error') },
+      params: { code: ctx.ac.assessment.code, class: className(ctx.ac.class), rows: rows.length, ok: count('ok'), errors: count('error') },
       ok: true,
       ip,
     });
@@ -149,7 +150,7 @@ export class ScoresImportService {
       action: 'score.import',
       targetType: 'assessment',
       targetId: stored.assessmentId,
-      params: { code: ctx.ac.assessment.code, class: ctx.ac.class.name, ...result, skipped },
+      params: { code: ctx.ac.assessment.code, class: className(ctx.ac.class), ...result, skipped },
       ok: true,
       ip,
     });

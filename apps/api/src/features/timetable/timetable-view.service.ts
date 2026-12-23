@@ -13,6 +13,7 @@ import { TimetableService } from './timetable.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { currentSemester } from '../academic/semester.js';
 import { activeAssignmentWhere, assignmentContext } from '../teaching/assignment-scope.js';
+import { CLASS_NAME_SELECT, className, classNameOf } from '../academic/class-name.js';
 
 const dayText = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -36,19 +37,19 @@ export class TimetableViewService {
     }
     const enrollment = await this.prisma.classEnrollment.findFirst({
       where: activeEnrollmentWhere({ studentId: userId, class: { schoolYear: { isCurrent: true } } }),
-      include: { class: true },
+      include: { class: { include: { grade: true } } },
     });
-    if (enrollment) return this.build({ kind: 'class', classId: enrollment.classId, title: `Thời khoá biểu lớp ${enrollment.class.name}` }, date);
+    if (enrollment) return this.build({ kind: 'class', classId: enrollment.classId, title: `Thời khoá biểu lớp ${className(enrollment.class)}` }, date);
     return this.build(null, date, 'Chưa có thời khoá biểu');
   }
 
   async classWeek(actor: AuthUser, classId: string, date?: string): Promise<WeekViewDto> {
-    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) } });
+    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { grade: true } });
     if (!cls) throw new NotFoundException('Không tìm thấy lớp');
     if (!(await this.canViewClass(actor, cls.id))) {
       throw new ForbiddenException('Bạn chỉ xem được thời khoá biểu của lớp mình học hoặc dạy');
     }
-    return this.build({ kind: 'class', classId: cls.id, title: `Thời khoá biểu lớp ${cls.name}` }, date);
+    return this.build({ kind: 'class', classId: cls.id, title: `Thời khoá biểu lớp ${className(cls)}` }, date);
   }
 
   async teacherWeek(actor: AuthUser, teacherId: string, date?: string): Promise<WeekViewDto> {
@@ -97,18 +98,18 @@ export class TimetableViewService {
 
     // Thông tin lớp (khối) hoặc các lớp mà giáo viên chủ nhiệm, để gắn tiết cố định.
     let gradeLevel: number | null = null;
-    let className = '';
+    let classTitle = '';
     let homeroom: { name: string; gradeLevel: number }[] = [];
     if (scope.kind === 'class') {
       const cls = await this.prisma.schoolClass.findUniqueOrThrow({ where: { id: scope.classId }, include: { grade: true } });
       gradeLevel = cls.grade.level;
-      className = cls.name;
+      classTitle = className(cls);
     } else {
       const classes = await this.prisma.schoolClass.findMany({
         where: { homeroomTeacherId: scope.teacherId, schoolYear: { isCurrent: true } },
         include: { grade: true },
       });
-      homeroom = classes.map((c) => ({ name: c.name, gradeLevel: c.grade.level }));
+      homeroom = classes.map((c) => ({ name: className(c), gradeLevel: c.grade.level }));
     }
 
     const days: WeekDayDto[] = [];
@@ -128,7 +129,7 @@ export class TimetableViewService {
           .map((s) => ({
             period: s.period,
             classId: s.classId.toString(),
-            className: s.class.name,
+            className: className(s.class),
             subjectName: s.assignment.subject.name,
             teacherName: s.teacher.fullName,
             roomName: s.room?.name ?? null,
@@ -146,7 +147,7 @@ export class TimetableViewService {
       for (const f of fixed.filter((x) => x.day === d.day)) {
         if (scope.kind === 'class') {
           if (f.gradeLevel === null || f.gradeLevel === gradeLevel) {
-            slots.push({ period: f.period, className, subjectName: null, teacherName: null, roomName: null, fixedName: f.name });
+            slots.push({ period: f.period, className: classTitle, subjectName: null, teacherName: null, roomName: null, fixedName: f.name });
           }
         } else if (f.kind === 'SCHOOL' && f.gradeLevel === null) {
           slots.push({ period: f.period, className: 'Cả trường', subjectName: null, teacherName: null, roomName: null, fixedName: f.name });
@@ -176,7 +177,7 @@ export class TimetableViewService {
         classId: scope.kind === 'class' ? scope.classId : undefined,
         teacherId: scope.kind === 'teacher' ? scope.teacherId : undefined,
       },
-      include: { class: true, assignment: { include: { subject: true } }, teacher: { select: { fullName: true } }, room: true },
+      include: { class: { include: { grade: true } }, assignment: { include: { subject: true } }, teacher: { select: { fullName: true } }, room: true },
     });
   }
 
@@ -186,10 +187,10 @@ export class TimetableViewService {
     let week: WeekViewDto;
     if (input.className) {
       // Ưu tiên lớp của năm học hiện hành; không có thì lớp cùng tên của năm học mới nhất.
-      const byName = { name: { equals: input.className.trim(), mode: 'insensitive' as const } };
-      const cls =
-        (await this.prisma.schoolClass.findFirst({ where: { ...byName, schoolYear: { isCurrent: true } } })) ??
-        (await this.prisma.schoolClass.findFirst({ where: byName, orderBy: { schoolYearId: 'desc' } }));
+      const wanted = input.className.trim().toLowerCase();
+      const classes = await this.prisma.schoolClass.findMany({ select: { id: true, ...CLASS_NAME_SELECT, schoolYear: { select: { isCurrent: true } } }, orderBy: { schoolYearId: 'desc' } });
+      const named = classes.filter((c) => className(c).toLowerCase() === wanted);
+      const cls = named.find((c) => c.schoolYear.isCurrent) ?? named[0];
       if (!cls) throw new NotFoundException(`Không tìm thấy lớp ${input.className}`);
       week = await this.classWeek(actor, cls.id.toString(), date);
     } else if (input.teacherName) {
@@ -254,7 +255,7 @@ export class TimetableViewService {
           : {};
     const slots = await this.prisma.timetableSlot.findMany({
       where: { timetableId: version.id, ...where },
-      include: { class: true, assignment: { include: { subject: true } }, teacher: { select: { fullName: true } }, room: true },
+      include: { class: { include: { grade: true } }, assignment: { include: { subject: true } }, teacher: { select: { fullName: true } }, room: true },
       orderBy: [{ day: 'asc' }, { period: 'asc' }],
     });
 
@@ -285,16 +286,16 @@ export class TimetableViewService {
     };
 
     if (query.scope === 'class') {
-      grid(slots[0]?.class.name ?? 'Lớp', slots, (s) => `${s.assignment.subject.name}\n${s.teacher.fullName}${s.room ? `\n${s.room.name}` : ''}`);
+      grid(classNameOf(slots[0]?.class) ?? 'Lớp', slots, (s) => `${s.assignment.subject.name}\n${s.teacher.fullName}${s.room ? `\n${s.room.name}` : ''}`);
     } else if (query.scope === 'teacher') {
-      grid(slots[0]?.teacher.fullName ?? 'Giáo viên', slots, (s) => `${s.class.name} · ${s.assignment.subject.name}${s.room ? `\n${s.room.name}` : ''}`);
+      grid(slots[0]?.teacher.fullName ?? 'Giáo viên', slots, (s) => `${className(s.class)} · ${s.assignment.subject.name}${s.room ? `\n${s.room.name}` : ''}`);
     } else {
       const list = wb.addWorksheet('Toàn trường');
       list.addRow(['Lớp', 'Thứ', 'Tiết', 'Giờ', 'Môn', 'Giáo viên', 'Phòng']);
       for (const s of slots) {
         const p = frame.periods.find((x) => x.no === s.period);
         list.addRow([
-          text(s.class.name),
+          text(className(s.class)),
           TIMETABLE_DAY_NAMES[s.day] ?? s.day,
           s.period,
           p ? `${p.start}–${p.end}` : '',
@@ -305,9 +306,9 @@ export class TimetableViewService {
       }
       list.getRow(1).font = { bold: true };
       const names = new Set<string>();
-      for (const s of slots) names.add(s.class.name);
+      for (const s of slots) names.add(className(s.class));
       for (const name of [...names].sort((a, b) => a.localeCompare(b, 'vi'))) {
-        grid(`Lớp ${name}`, slots.filter((s) => s.class.name === name), (s) => `${s.assignment.subject.name}\n${s.teacher.fullName}`);
+        grid(`Lớp ${name}`, slots.filter((s) => className(s.class) === name), (s) => `${s.assignment.subject.name}\n${s.teacher.fullName}`);
       }
     }
     return Buffer.from((await wb.xlsx.writeBuffer()) as ArrayBuffer);

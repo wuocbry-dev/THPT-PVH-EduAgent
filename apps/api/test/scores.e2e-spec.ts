@@ -104,8 +104,8 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
 
     subjectA = (await admin.post('/academic/subjects').send({ code: tag('DA'), name: `Môn điểm ${RUN}` }).expect(201)).body.id;
     subjectB = (await admin.post('/academic/subjects').send({ code: tag('DB'), name: `Môn khác ${RUN}` }).expect(201)).body.id;
-    clsP = (await admin.post('/academic/classes').send({ name: tag('P'), gradeLevel: 12 }).expect(201)).body;
-    clsQ = (await admin.post('/academic/classes').send({ name: tag('Q'), gradeLevel: 12 }).expect(201)).body;
+    clsP = (await admin.post('/academic/classes').send({ name: tag('12P'), gradeLevel: 12 }).expect(201)).body;
+    clsQ = (await admin.post('/academic/classes').send({ name: tag('12Q'), gradeLevel: 12 }).expect(201)).body;
 
     t1 = await makeUser('TEACHER', tag('E18A'));
     t2 = await makeUser('TEACHER', tag('E18B'));
@@ -189,7 +189,7 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
 
     it('giáo viên tạo đợt thường xuyên cho lớp–môn mình dạy; mã tự sinh tăng dần; lớp khác, môn khác, loại khác bị chặn', async () => {
       tx = track((await createTx(teacher1, clsP.id).expect(201)).body);
-      expect(tx.code).toMatch(new RegExp(`^KT-\\d{4}-HK1-DA${RUN}-P${RUN}-001$`));
+      expect(tx.code).toMatch(new RegExp(`^KT-\\d{4}-HK1-DA${RUN}-12P${RUN}-001$`));
       expect(tx.classes).toEqual([expect.objectContaining({ classId: clsP.id, status: 'DRAFT', students: 3, entered: 0 })]);
       const second = track((await createTx(teacher1, clsP.id).expect(201)).body);
       expect(second.code).toBe(tx.code.replace(/001$/, '002'));

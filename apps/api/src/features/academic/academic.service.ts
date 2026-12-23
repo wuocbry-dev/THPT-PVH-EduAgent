@@ -56,6 +56,7 @@ import { HOMEROOM_TEACHER_SELECT, homeroomProblem, homeroomProblemText, isHomero
 import { activeTeacherProfileWhere, activeTeacherWhere } from './teacher.js';
 import { ensureCombination, ensureRoomKind, roomKindName, STANDARD_ROOM_KIND } from './catalog.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className, classNameOf, classSection, type ClassNameParts } from './class-name.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (v: string) => new Date(`${v}T00:00:00Z`);
@@ -394,7 +395,7 @@ export class AcademicService {
     const rows = await this.prisma.schoolClass.findMany({
       where: schoolYearId ? { schoolYearId } : undefined,
       include: CLASS_INCLUDE,
-      orderBy: [{ grade: { level: 'asc' } }, { name: 'asc' }],
+      orderBy: CLASS_ORDER,
     });
     return rows.map(toClassDto);
   }
@@ -416,11 +417,12 @@ export class AcademicService {
     await assertYearOpen(this.prisma, year.id);
     const grade = await this.prisma.grade.findUnique({ where: { level: input.gradeLevel } });
     if (!grade) throw new BadRequestException('Khối không tồn tại');
+    const section = classSection(input.name, grade.level);
     const homeroomTeacherId = await this.teacherIdOrNull(input.homeroomTeacherId);
     try {
       const row = await this.prisma.schoolClass.create({
         data: {
-          name: input.name,
+          section,
           gradeId: grade.id,
           schoolYearId: year.id,
           combinationId: await ensureCombination(this.prisma, input.subjectCombo),
@@ -429,7 +431,7 @@ export class AcademicService {
         },
         include: CLASS_INCLUDE,
       });
-      await this.record(actor, 'academic.class.create', 'class', row.id, ip, { name: row.name, year: year.name });
+      await this.record(actor, 'academic.class.create', 'class', row.id, ip, { name: className(row), year: year.name });
       return toClassDto(row);
     } catch (err) {
       throw this.conflictOr(err, `Lớp ${input.name} đã có trong năm học ${year.name}`);
@@ -451,7 +453,7 @@ export class AcademicService {
     try {
       const row = await this.prisma.schoolClass.update({
         where: { id: current.id },
-        data: { name: input.name, combinationId: input.subjectCombo === undefined ? undefined : await ensureCombination(this.prisma, input.subjectCombo), homeroomTeacherId, sessions: input.sessions },
+        data: { section: input.name === undefined ? undefined : classSection(input.name, current.grade.level), combinationId: input.subjectCombo === undefined ? undefined : await ensureCombination(this.prisma, input.subjectCombo), homeroomTeacherId, sessions: input.sessions },
         include: CLASS_INCLUDE,
       });
       await this.record(actor, 'academic.class.update', 'class', row.id, ip, input);
@@ -473,7 +475,7 @@ export class AcademicService {
         grade: input.gradeLevel === undefined ? undefined : { level: input.gradeLevel },
         id: input.classIds ? { in: input.classIds.map((id) => BigInt(id)) } : undefined,
       },
-      select: { id: true, name: true, sessions: true },
+      select: { id: true, ...CLASS_NAME_SELECT, sessions: true },
     });
     // Tất cả hoặc không: một lớp còn tiết ở buổi bị bỏ thì không lớp nào bị đổi.
     await this.assertSessionsFree(classes, input.sessions);
@@ -506,7 +508,7 @@ export class AcademicService {
     } catch {
       throw new ConflictException('Lớp đang có dữ liệu liên quan, không thể xóa');
     }
-    await this.record(actor, 'academic.class.delete', 'class', current.id, ip, { name: current.name });
+    await this.record(actor, 'academic.class.delete', 'class', current.id, ip, { name: className(current) });
   }
 
   // Quản lý học vụ hoặc giáo viên chủ nhiệm của đúng lớp đó.
@@ -582,7 +584,7 @@ export class AcademicService {
     const crossGrade = !!existing && existing.class.gradeId !== target.gradeId;
     if (existing && crossGrade && !input.confirmCrossGrade) {
       throw new ConflictException(
-        `Lớp ${target.name} thuộc khối ${target.grade.level}, khác khối ${existing.class.grade.level} của lớp ${existing.class.name}. ` +
+        `Lớp ${className(target)} thuộc khối ${target.grade.level}, khác khối ${existing.class.grade.level} của lớp ${className(existing.class)}. ` +
           'Điểm đã nhập vẫn giữ ở lớp cũ; các đợt thi chung của khối mới em sẽ được nhập ở lớp mới. Hãy xác nhận chuyển khác khối.',
       );
     }
@@ -613,7 +615,7 @@ export class AcademicService {
       action: 'academic.student.transfer',
       targetType: 'user',
       targetId: student.userId.toString(),
-      params: { studentCode: student.studentCode, fromClass: existing?.class.name ?? null, toClass: target.name, crossGrade },
+      params: { studentCode: student.studentCode, fromClass: classNameOf(existing?.class) ?? null, toClass: className(target), crossGrade },
       ok: true,
       ip,
     });
@@ -639,7 +641,7 @@ export class AcademicService {
       }
     });
     // Audit chỉ ghi mã học sinh và lớp (không ghi lý do).
-    await this.record(actor, 'academic.student.leave', 'user', student.userId, ip, { studentCode: student.studentCode, class: enrollment.class.name });
+    await this.record(actor, 'academic.student.leave', 'user', student.userId, ip, { studentCode: student.studentCode, class: className(enrollment.class) });
     if (input.lockAccount) await this.record(actor, 'user.lock', 'user', student.userId, ip, { studentCode: student.studentCode });
     return this.historyOf(student.userId);
   }
@@ -650,7 +652,7 @@ export class AcademicService {
     const { student, enrollment } = await this.currentEnrollmentOrThrow(userId);
     if (enrollment.status === 'STUDYING') throw new ConflictException('Học sinh đang học, không cần cho học lại');
     await this.prisma.classEnrollment.update({ where: { id: enrollment.id }, data: { status: 'STUDYING', leftAt: null, note: null } });
-    await this.record(actor, 'academic.student.return', 'user', student.userId, ip, { studentCode: student.studentCode, class: enrollment.class.name });
+    await this.record(actor, 'academic.student.return', 'user', student.userId, ip, { studentCode: student.studentCode, class: className(enrollment.class) });
     return this.historyOf(student.userId);
   }
 
@@ -683,16 +685,17 @@ export class AcademicService {
       year
         ? this.prisma.classEnrollment.findFirst({
             where: { studentId: userId, class: { schoolYearId: year.id } },
-            include: { class: { include: { homeroomTeacher: { select: { fullName: true } } } } },
+            include: { class: { include: { grade: true, homeroomTeacher: { select: { fullName: true } } } } },
           })
         : null,
       homeroomYearId
         ? this.prisma.schoolClass.findMany({
             where: { homeroomTeacherId: userId, schoolYearId: homeroomYearId },
             include: {
+              grade: true,
               _count: { select: { enrollments: { where: homeroomYearId === year?.id ? activeEnrollmentWhere() : { status: { in: ['STUDYING', 'GRADUATED'] } } } } },
             },
-            orderBy: { name: 'asc' },
+            orderBy: CLASS_ORDER,
           })
         : [],
     ]);
@@ -702,7 +705,7 @@ export class AcademicService {
     if (student && !enrollment) {
       const last = await this.prisma.classEnrollment.findFirst({
         where: { studentId: userId },
-        include: { class: { include: { schoolYear: true } } },
+        include: { class: { include: { grade: true, schoolYear: true } } },
         orderBy: { class: { schoolYear: { startDate: 'desc' } } },
       });
       if (last && (!year || last.class.schoolYear.startDate < year.startDate)) {
@@ -715,13 +718,13 @@ export class AcademicService {
       studentCode: student?.studentCode ?? null,
       teacherCode: teacher?.teacherCode ?? null,
       schoolYearName: year?.name ?? null,
-      className: enrollment?.class.name ?? null,
+      className: classNameOf(enrollment?.class) ?? null,
       homeroomTeacherName: enrollment?.class.homeroomTeacher?.fullName ?? null,
       enrollmentStatus: enrollment?.status ?? fallback?.status ?? null,
       leftAt: enrollment?.leftAt ? day(enrollment.leftAt) : fallback?.leftAt ? day(fallback.leftAt) : null,
       lastSchoolYearName,
       pendingPlacement,
-      homeroomClasses: homerooms.map((c) => ({ id: c.id.toString(), name: c.name, studentCount: c._count.enrollments })),
+      homeroomClasses: homerooms.map((c) => ({ id: c.id.toString(), name: className(c), studentCount: c._count.enrollments })),
     };
   }
 
@@ -751,7 +754,7 @@ export class AcademicService {
     if (!year) throw new BadRequestException('Chưa có năm học hiện hành');
     const enrollment = await this.prisma.classEnrollment.findFirst({
       where: { studentId: student.userId, class: { schoolYearId: year.id } },
-      include: { class: true },
+      include: { class: { include: { grade: true } } },
     });
     if (!enrollment) throw new ConflictException(`Học sinh chưa được xếp lớp trong năm học ${year.name}`);
     return { student, enrollment, year };
@@ -764,12 +767,12 @@ export class AcademicService {
       year
         ? this.prisma.classEnrollment.findFirst({
             where: { studentId, class: { schoolYearId: year.id } },
-            include: { class: true },
+            include: { class: { include: { grade: true } } },
           })
         : null,
       this.prisma.classTransfer.findMany({
         where: { studentId },
-        include: { fromClass: { include: { schoolYear: true } }, toClass: true, actor: { select: { fullName: true } } },
+        include: { fromClass: { include: { grade: true, schoolYear: true } }, toClass: { include: { grade: true } }, actor: { select: { fullName: true } } },
         orderBy: [{ effectiveDate: 'desc' }, { id: 'desc' }],
       }),
     ]);
@@ -777,7 +780,7 @@ export class AcademicService {
       userId: studentId.toString(),
       studentCode: user.studentProfile?.studentCode ?? '',
       fullName: user.fullName,
-      className: enrollment?.class.name ?? null,
+      className: classNameOf(enrollment?.class) ?? null,
       enrollmentStatus: enrollment?.status ?? null,
       leftAt: enrollment?.leftAt ? day(enrollment.leftAt) : null,
       enrollmentNote: enrollment?.note ?? null,
@@ -785,9 +788,9 @@ export class AcademicService {
         id: t.id.toString(),
         schoolYearName: t.fromClass.schoolYear.name,
         fromClassId: t.fromClassId.toString(),
-        fromClassName: t.fromClass.name,
+        fromClassName: className(t.fromClass),
         toClassId: t.toClassId.toString(),
-        toClassName: t.toClass.name,
+        toClassName: className(t.toClass),
         effectiveDate: day(t.effectiveDate),
         reason: t.reason,
         performedByName: t.actor?.fullName ?? null,
@@ -797,7 +800,7 @@ export class AcademicService {
   }
 
   // Đổi buổi học (K1): lớp còn tiết thuộc buổi bị bỏ trong bản nháp hoặc bản đã công bố còn hiệu lực thì báo 409.
-  private async assertSessionsFree(classes: { id: bigint; name: string; sessions: ClassSessions }[], sessions: ClassSessions): Promise<void> {
+  private async assertSessionsFree(classes: (ClassNameParts & { id: bigint; sessions: ClassSessions })[], sessions: ClassSessions): Promise<void> {
     if (sessions === 'BOTH') return;
     const changing = classes.filter((c) => c.sessions !== sessions);
     if (changing.length === 0) return;
@@ -820,7 +823,7 @@ export class AcademicService {
       const key = t.semesterId.toString();
       latest.set(key, Math.max(latest.get(key) ?? 0, t.effectiveDate!.getTime()));
     }
-    const nameOf = new Map(changing.map((c) => [c.id.toString(), c.name]));
+    const nameOf = new Map(changing.map((c) => [c.id.toString(), className(c)]));
     const counts = new Map<string, { className: string; name: string; status: keyof typeof TIMETABLE_STATUS_NAMES; count: number }>();
     for (const { classId, timetable: t } of slots) {
       if (t.status === 'PUBLISHED' && t.effectiveDate && t.effectiveDate.getTime() < (latest.get(t.semesterId.toString()) ?? 0)) continue;
@@ -929,7 +932,7 @@ function toSubjectDto(s: {
 function toClassDto(c: ClassRow): ClassDto {
   return {
     id: c.id.toString(),
-    name: c.name,
+    name: className(c),
     gradeId: c.gradeId.toString(),
     gradeLevel: c.grade.level,
     schoolYearId: c.schoolYearId.toString(),

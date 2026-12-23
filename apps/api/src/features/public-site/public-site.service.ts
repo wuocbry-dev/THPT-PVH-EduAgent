@@ -33,6 +33,7 @@ import type { ListPublicPostsQuery } from './dto/public.dto.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { GUEST, publishedWhere } from '../library/library-audience.js';
 import { findPublishedImage, findPublishedMedia } from './published-image.js';
+import { className } from '../academic/class-name.js';
 
 const WITH_RELATIONS = {
   author: { select: { fullName: true } },
@@ -302,7 +303,7 @@ export class PublicSiteService {
     const [classes, enrolled, quotas] = await Promise.all([
       this.prisma.schoolClass.findMany({
         where: { schoolYearId: year.id, grade: { level: levels } },
-        select: { id: true, name: true, sessions: true, combination: { select: { name: true } }, grade: { select: { level: true } } },
+        select: { id: true, section: true, sessions: true, combination: { select: { name: true } }, grade: { select: { level: true } } },
       }),
       this.prisma.classEnrollment.groupBy({
         by: ['classId'],
@@ -319,7 +320,7 @@ export class PublicSiteService {
     return {
       schoolYear: year.name,
       grades: PUBLIC_GRADE_LEVELS.map((level, i) => {
-        const own = classes.filter((c) => c.grade.level === level).sort((a, b) => compareClassNames(a.name, b.name));
+        const own = classes.filter((c) => c.grade.level === level).sort((a, b) => compareClassNames(className(a), className(b)));
         const subjects = quotas
           .filter((q) => q.grade.level === level)
           .map((q) => ({ name: q.subject.name, periodsPerWeek: q.periodsPerWeek, elective: q.subject.isElective }))
@@ -328,7 +329,7 @@ export class PublicSiteService {
           ...empty(level, i),
           classCount: own.length,
           studentCount: own.reduce((sum, c) => sum + (perClass.get(c.id) ?? 0), 0),
-          classes: own.map((c) => ({ name: c.name, sessions: c.sessions, subjectCombo: c.combination?.name ?? null })),
+          classes: own.map((c) => ({ name: className(c), sessions: c.sessions, subjectCombo: c.combination?.name ?? null })),
           subjects,
         };
       }),

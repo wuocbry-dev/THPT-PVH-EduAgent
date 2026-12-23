@@ -118,8 +118,8 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
     await prisma.systemSetting.deleteMany({ where: { key: 'scores.formula' } });
 
     subjectA = (await admin.post('/academic/subjects').send({ code: tag('DV'), name: `Môn xem điểm ${RUN}` }).expect(201)).body.id;
-    clsP = (await admin.post('/academic/classes').send({ name: tag('VP'), gradeLevel: 12 }).expect(201)).body;
-    clsQ = (await admin.post('/academic/classes').send({ name: tag('VQ'), gradeLevel: 12 }).expect(201)).body;
+    clsP = (await admin.post('/academic/classes').send({ name: tag('12VP'), gradeLevel: 12 }).expect(201)).body;
+    clsQ = (await admin.post('/academic/classes').send({ name: tag('12VQ'), gradeLevel: 12 }).expect(201)).body;
 
     t1 = await makeUser('TEACHER', tag('E19A'));
     t2 = await makeUser('TEACHER', tag('E19B'));

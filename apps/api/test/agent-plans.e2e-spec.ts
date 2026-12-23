@@ -98,7 +98,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
     const year = await prisma.schoolYear.findFirstOrThrow({ where: { isCurrent: true } });
     const grade = await prisma.grade.findUniqueOrThrow({ where: { level: 10 } });
     const cls = await prisma.schoolClass.create({
-      data: { name: `Z${RUN}`, gradeId: grade.id, schoolYearId: year.id, homeroomTeacherId: ids.teacher },
+      data: { section: `Z${RUN}`, gradeId: grade.id, schoolYearId: year.id, homeroomTeacherId: ids.teacher },
     });
     classId = cls.id.toString();
     await prisma.classEnrollment.create({ data: { studentId: ids.student, classId: cls.id } });
@@ -210,7 +210,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       expect(action!.steps!.map((s) => s.selected)).toEqual([true, true, true]);
       const [d1, d2, d3] = action!.steps!.map((s) => s.description);
       expect(d1).toMatch(new RegExp(`^Tạo sự kiện "${title}" – đối tượng: Khối 10 – từ \\d\\d:\\d\\d \\d\\d/\\d\\d/\\d{4} đến .* – tại Hội trường A – nhắc trước 1 ngày$`));
-      expect(d2).toMatch(new RegExp(`Gửi thông báo "Mời dự ${title}" tới Lớp Z${RUN} \\(1 người nhận\\) – gửi ngay khi bạn bấm Thực hiện`));
+      expect(d2).toMatch(new RegExp(`Gửi thông báo "Mời dự ${title}" tới Lớp 10Z${RUN} \\(1 người nhận\\) – gửi ngay khi bạn bấm Thực hiện`));
       expect(d2).toContain('«tiêu đề của bước 1»');
       expect(d3).toMatch(/^Giao việc "Chuẩn bị phòng cho «tiêu đề của bước 1»" cho 1 người chọn riêng \(1 người nhận\) – hạn /);
       // Chưa chạy gì trước khi xác nhận.
@@ -358,15 +358,15 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
   describe('thông báo từ một câu', () => {
     it('find_audience: đúng lớp trong phạm vi; trùng/dở dang hoặc ngoài phạm vi thì không đoán', async () => {
       const gv = await ctxOf('teacher');
-      expect(json(await callTool(gv, 'find_audience', { query: `lớp z${RUN}` }))).toEqual({
+      expect(json(await callTool(gv, 'find_audience', { query: `lớp 10z${RUN}` }))).toEqual({
         status: 'ok',
-        target: { audience: 'CLASS', gradeLevel: null, classId, label: `lớp Z${RUN}` },
+        target: { audience: 'CLASS', gradeLevel: null, classId, label: `lớp 10Z${RUN}` },
       });
       expect(json(await callTool(gv, 'find_audience', { query: 'khối 10' }))).toMatchObject({ status: 'not_found', reason: expect.stringMatching(/lớp mình dạy/) });
       expect(json(await callTool(gv, 'find_audience', { query: 'lớp 99Q9' }))).toMatchObject({ status: 'not_found' });
       const bgh = await ctxOf('principal');
       expect(json(await callTool(bgh, 'find_audience', { query: 'khối 10' }))).toMatchObject({ status: 'ok', target: { audience: 'GRADE', gradeLevel: 10 } });
-      expect(json(await callTool(bgh, 'find_audience', { query: 'Z' }))).toMatchObject({ status: 'ambiguous' });
+      expect(json(await callTool(bgh, 'find_audience', { query: 'lớp 10A' }))).toMatchObject({ status: 'ambiguous' });
       // Học sinh không có quyền gửi thông báo.
       const hs = await callUnoffered(await ctxOf('student'), 'find_audience', { query: 'khối 10' });
       expect(hs.isError).toBe(true);
@@ -379,7 +379,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
         title: 'báo nghỉ',
         steps: [{ kind: 'send_announcement', title: `${TAG} Nghỉ tiết 5 thứ Ba`, content: 'Lớp nghỉ tiết 5 <script>alert(1)</script>', audience: 'CLASS', classId, publishAt: at }],
       });
-      expect(action!.steps![0].description).toMatch(/tới Lớp Z\d+ \(1 người nhận\) – hẹn gửi lúc \d\d:\d\d \d\d\/\d\d\/\d{4}/);
+      expect(action!.steps![0].description).toMatch(/tới Lớp 10Z\d+ \(1 người nhận\) – hẹn gửi lúc \d\d:\d\d \d\d\/\d\d\/\d{4}/);
       const res = await actions.confirm(await auth(ids.teacher), action!.id, 'telegram');
       expect(res.status).toBe('DONE');
       const row = await prisma.announcement.findFirstOrThrow({ where: { createdBy: ids.teacher, title: `${TAG} Nghỉ tiết 5 thứ Ba` } });

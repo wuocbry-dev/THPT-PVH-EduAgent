@@ -30,12 +30,13 @@ import { describeError } from '../../common/logging/log-format.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { safeCell } from '../roster/excel.js';
 import { QuizAttemptsService } from './quiz-attempts.service.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className } from '../academic/class-name.js';
 
 export const QUIZ_INCLUDE = {
   subject: { select: { name: true } },
   libraryItem: { select: { title: true } },
   creator: { select: { fullName: true } },
-  classes: { select: { classId: true, class: { select: { name: true } } } },
+  classes: { select: { classId: true, class: { select: { ...CLASS_NAME_SELECT } } } },
   _count: { select: { questions: true, attempts: true } },
 } satisfies Prisma.QuizInclude;
 export type QuizRow = Prisma.QuizGetPayload<{ include: typeof QUIZ_INCLUDE }>;
@@ -53,7 +54,7 @@ export function toSummary(q: QuizRow): QuizSummaryDto {
     subjectName: q.subject.name,
     gradeLevel: q.gradeLevel,
     audience: q.audience as QuizSummaryDto['audience'],
-    audienceLabel: libraryAudienceLabel(q.audience, q.gradeLevels, q.classes.map((c) => c.class.name).sort()),
+    audienceLabel: libraryAudienceLabel(q.audience, q.gradeLevels, q.classes.map((c) => className(c.class)).sort()),
     durationMinutes: q.durationMinutes,
     maxAttempts: q.maxAttempts,
     questionCount: q._count.questions,
@@ -97,9 +98,9 @@ export class QuizzesService {
       const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
       const [all, classes] = await Promise.all([
         this.prisma.subject.findMany({ orderBy: { name: 'asc' } }),
-        year ? this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id }, include: { grade: true }, orderBy: { name: 'asc' } }) : [],
+        year ? this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id }, include: { grade: true }, orderBy: CLASS_ORDER }) : [],
       ]);
-      const cls = classes.map((c) => ({ id: c.id.toString(), name: c.name, gradeLevel: c.grade.level }));
+      const cls = classes.map((c) => ({ id: c.id.toString(), name: className(c), gradeLevel: c.grade.level }));
       subjects = all.map((s) => ({ id: s.id.toString(), name: s.name, grades: [10, 11, 12], classes: cls }));
     } else {
       const scope = await teacherScope(this.prisma, BigInt(user.id));
@@ -329,7 +330,7 @@ export class QuizzesService {
       where,
       select: {
         studentId: true,
-        class: { select: { name: true } },
+        class: { select: { ...CLASS_NAME_SELECT } },
         student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
       },
     });
@@ -337,7 +338,7 @@ export class QuizzesService {
       studentId: r.studentId,
       fullName: r.student.fullName,
       code: r.student.studentProfile?.studentCode ?? null,
-      className: r.class.name,
+      className: className(r.class),
     }));
   }
 

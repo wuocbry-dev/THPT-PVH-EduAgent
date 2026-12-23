@@ -36,6 +36,7 @@ import {
   type ListUsersQuery,
   type UpdateUserInput,
 } from './dto/users.dto.js';
+import { CLASS_NAME_SELECT, classNameOf } from '../academic/class-name.js';
 
 // Có vai trò Giáo viên mà không có hồ sơ giáo viên, hoặc vai trò Học sinh mà không có hồ sơ học sinh (bước 48).
 const MISSING_PROFILE_WHERE: Prisma.UserWhereInput = {
@@ -50,8 +51,8 @@ const WITH_ROLES = {
   studentProfile: { select: { studentCode: true } },
   teacherProfile: { select: { teacherCode: true } },
   // Lớp của năm học hiện hành: học sinh đang học lớp nào, giáo viên đang chủ nhiệm lớp nào.
-  enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { select: { name: true } } } },
-  homeroomClasses: { where: { schoolYear: { isCurrent: true } }, select: { name: true } },
+  enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { select: { ...CLASS_NAME_SELECT } } } },
+  homeroomClasses: { where: { schoolYear: { isCurrent: true } }, select: { ...CLASS_NAME_SELECT } },
 } satisfies Prisma.UserInclude;
 
 type UserWithRoles = Prisma.UserGetPayload<{ include: typeof WITH_ROLES }>;
@@ -451,7 +452,7 @@ function toUserDto(user: UserWithRoles): UserDto {
     status: user.status,
     roles: user.roles.map((ur) => ur.role.code as Role),
     code: user.studentProfile?.studentCode ?? user.teacherProfile?.teacherCode ?? null,
-    className: user.enrollments[0]?.class.name ?? user.homeroomClasses[0]?.name ?? null,
+    className: classNameOf(user.enrollments[0]?.class) ?? classNameOf(user.homeroomClasses[0]) ?? null,
     createdAt: user.createdAt.toISOString(),
     personalEmail: user.notifyEmail && user.notifyEmailVerifiedAt ? maskEmail(user.notifyEmail) : null,
     personalEmailLogin: user.notifyLogin,

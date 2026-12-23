@@ -47,8 +47,8 @@ describe('Học vụ gốc (bước 14, e2e)', () => {
     // Khôi phục năm học hiện hành rồi xoá mọi thứ do test tạo.
     await prisma.schoolYear.updateMany({ where: { isCurrent: true }, data: { isCurrent: false } });
     await prisma.schoolYear.update({ where: { id: originalCurrentYearId }, data: { isCurrent: true } });
-    await prisma.classEnrollment.deleteMany({ where: { class: { name: { endsWith: RUN } } } });
-    await prisma.schoolClass.deleteMany({ where: { name: { endsWith: RUN } } });
+    await prisma.classEnrollment.deleteMany({ where: { class: { section: { endsWith: RUN } } } });
+    await prisma.schoolClass.deleteMany({ where: { section: { endsWith: RUN } } });
     await prisma.schoolYear.deleteMany({ where: { name: { in: ['2090-2091', '2092-2093'] } } });
     await prisma.subject.deleteMany({ where: { code: { endsWith: RUN } } });
     await prisma.department.deleteMany({ where: { name: { endsWith: RUN } } });
@@ -65,7 +65,7 @@ describe('Học vụ gốc (bước 14, e2e)', () => {
       const editor = await loginAs('bientap@pvh.edu.vn');
       for (const agent of [teacher, student, editor]) {
         await agent.get('/academic/classes').expect(403);
-        await agent.post('/academic/classes').send({ name: tag('X'), gradeLevel: 10 }).expect(403);
+        await agent.post('/academic/classes').send({ name: tag('10X'), gradeLevel: 10 }).expect(403);
         await agent.get('/academic/school-years').expect(403);
         await agent.get('/academic/subjects').expect(403);
       }
@@ -201,22 +201,26 @@ describe('Học vụ gốc (bước 14, e2e)', () => {
     }
 
     it('tạo lớp (mặc định năm hiện hành), tên lớp duy nhất trong năm, chủ nhiệm phải là giáo viên có hồ sơ', async () => {
-      const name = tag('L');
+      const name = tag('10L');
       const cls = (await admin.post('/academic/classes').send({ name, gradeLevel: 10, subjectCombo: 'Khoa học tự nhiên' }).expect(201)).body;
       expect(cls).toMatchObject({ name, gradeLevel: 10, subjectCombo: 'Khoa học tự nhiên', studentCount: 0, homeroomTeacherId: null });
       expect(cls.schoolYearName).toBe('2026-2027');
 
-      const dup = await admin.post('/academic/classes').send({ name, gradeLevel: 11 }).expect(409);
+      const dup = await admin.post('/academic/classes').send({ name, gradeLevel: 10 }).expect(409);
       expect(dup.body.message).toMatch(/đã có trong năm học/);
+      // Tên lớp phải bắt đầu bằng số khối; được có dấu và khoảng trắng.
+      expect((await admin.post('/academic/classes').send({ name, gradeLevel: 11 }).expect(400)).body.message).toMatch(/bắt đầu bằng số khối 11/);
+      const accented = (await admin.post('/academic/classes').send({ name: `10 Toán ${RUN}`, gradeLevel: 10 }).expect(201)).body;
+      expect(accented.name).toBe(`10 Toán ${RUN}`);
       await admin.post('/academic/classes').send({ name: tag('K'), gradeLevel: 9 }).expect(400);
 
       const teachers = (await admin.get('/academic/teachers').expect(200)).body as { userId: string; teacherCode: string }[];
       const gv = teachers.find((t) => t.teacherCode === 'GVMAU01')!;
       const principalId = (await prisma.user.findUniqueOrThrow({ where: { email: PRINCIPAL } })).id.toString();
       await admin.patch(`/academic/classes/${cls.id}`).send({ homeroomTeacherId: principalId }).expect(400); // không có hồ sơ giáo viên
-      const set = (await admin.patch(`/academic/classes/${cls.id}`).send({ homeroomTeacherId: gv.userId, name: tag('M') }).expect(200)).body;
+      const set = (await admin.patch(`/academic/classes/${cls.id}`).send({ homeroomTeacherId: gv.userId, name: tag('10M') }).expect(200)).body;
       expect(set.homeroomTeacherId).toBe(gv.userId);
-      expect(set.name).toBe(tag('M'));
+      expect(set.name).toBe(tag('10M'));
       const cleared = (await admin.patch(`/academic/classes/${cls.id}`).send({ homeroomTeacherId: null }).expect(200)).body;
       expect(cleared.homeroomTeacherName).toBeNull();
 
@@ -224,8 +228,8 @@ describe('Học vụ gốc (bước 14, e2e)', () => {
     });
 
     it('chuyển lớp: một học sinh chỉ thuộc một lớp mỗi năm học; không xoá lớp còn học sinh', async () => {
-      const a = (await admin.post('/academic/classes').send({ name: tag('A'), gradeLevel: 10 }).expect(201)).body;
-      const b = (await admin.post('/academic/classes').send({ name: tag('B'), gradeLevel: 10 }).expect(201)).body;
+      const a = (await admin.post('/academic/classes').send({ name: tag('10A'), gradeLevel: 10 }).expect(201)).body;
+      const b = (await admin.post('/academic/classes').send({ name: tag('10B'), gradeLevel: 10 }).expect(201)).body;
       const studentId = await makeStudent(tag('TS'));
 
       await admin.post(`/academic/students/${studentId}/transfer`).send({ classId: a.id }).expect(204);

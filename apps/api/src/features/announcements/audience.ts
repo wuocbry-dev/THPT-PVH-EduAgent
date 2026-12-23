@@ -4,6 +4,7 @@ import type { AuthUser } from '../../common/types/auth-user.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { activeAssignmentWhere, assignmentContext, handoverProblem } from '../teaching/assignment-scope.js';
+import { CLASS_ORDER, className } from '../academic/class-name.js';
 
 // Ai thấy gì (bước 20), dùng chung cho thông báo và sự kiện có đối tượng.
 //   all     – người quản lý (BGH với thông báo, biên tập/BGH với sự kiện): thấy mọi mục
@@ -30,8 +31,8 @@ async function teacherClasses(prisma: Db, userId: bigint, schoolYearId: bigint) 
     prisma.schoolClass.findMany({ where: { homeroomTeacherId: userId, schoolYearId }, include: { grade: true } }),
   ]);
   const map = new Map<string, { id: bigint; name: string; gradeLevel: number; homeroom: boolean }>();
-  for (const t of taught) map.set(t.classId.toString(), { id: t.classId, name: t.class.name, gradeLevel: t.class.grade.level, homeroom: false });
-  for (const c of homeroom) map.set(c.id.toString(), { id: c.id, name: c.name, gradeLevel: c.grade.level, homeroom: true });
+  for (const t of taught) map.set(t.classId.toString(), { id: t.classId, name: className(t.class), gradeLevel: t.class.grade.level, homeroom: false });
+  for (const c of homeroom) map.set(c.id.toString(), { id: c.id, name: className(c), gradeLevel: c.grade.level, homeroom: true });
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 }
 
@@ -81,9 +82,9 @@ export async function audienceTargets(prisma: Db, user: AuthUser, manageAll: boo
         await prisma.schoolClass.findMany({
           where: { schoolYearId: year.id },
           include: { grade: true },
-          orderBy: { name: 'asc' },
+          orderBy: CLASS_ORDER,
         })
-      ).map((c) => ({ id: c.id, name: c.name, gradeLevel: c.grade.level, homeroom: c.homeroomTeacherId?.toString() === user.id }))
+      ).map((c) => ({ id: c.id, name: className(c), gradeLevel: c.grade.level, homeroom: c.homeroomTeacherId?.toString() === user.id }))
     : await teacherClasses(prisma, BigInt(user.id), year.id);
   return {
     manageAll,

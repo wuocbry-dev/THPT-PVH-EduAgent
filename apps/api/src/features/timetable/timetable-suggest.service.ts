@@ -29,6 +29,7 @@ import { hardViolations, type SolverInput, type SolverResult } from './solver/ti
 import { TimetableService } from './timetable.service.js';
 import { STANDARD_ROOM_KIND } from '../academic/catalog.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { className } from '../academic/class-name.js';
 
 interface SuggestParams {
   weights: TimetableSuggestWeights;
@@ -257,7 +258,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       if (classMap.has(c.id.toString())) continue;
       classMap.set(c.id.toString(), {
         id: c.id.toString(),
-        name: c.name,
+        name: className(c),
         sessions: c.sessions,
         blocked: fixed.filter((f) => f.gradeLevel === null || f.gradeLevel === c.grade.level).map((f) => ({ day: f.day, period: f.period })),
       });

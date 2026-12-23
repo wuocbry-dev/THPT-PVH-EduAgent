@@ -10,6 +10,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
+import { className } from '../src/features/academic/class-name.js';
 
 const PASSWORD = 'Pvh@2026';
 const NEW_PASSWORD = 'MatKhau@Moi1';
@@ -18,8 +19,8 @@ const PRINCIPAL = 'bgh@pvh.edu.vn';
 const TEACHER = 'gv.toan@pvh.edu.vn'; // GVMAU01, chủ nhiệm 10A1
 
 const RUN = String(Date.now()).slice(-7);
-const CLASS_A = `A${RUN}`; // lớp do giáo viên mẫu chủ nhiệm (tạo trong test)
-const CLASS_B = `B${RUN}`; // lớp không có chủ nhiệm
+const CLASS_A = `10A${RUN}`; // lớp do giáo viên mẫu chủ nhiệm (tạo trong test)
+const CLASS_B = `10B${RUN}`; // lớp không có chủ nhiệm
 const code = (s: string) => `E${RUN}${s}`; // mã học sinh/giáo viên của test (≤ 20 ký tự)
 
 type Agent = ReturnType<typeof request.agent>;
@@ -94,7 +95,7 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
     await prisma.auditLog.deleteMany({ where: { userId: { in: ids } } });
     await prisma.auditLog.deleteMany({ where: { action: { startsWith: 'roster.' }, payload: { path: ['params', 'class'], string_contains: RUN } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
-    await prisma.schoolClass.deleteMany({ where: { name: { in: [CLASS_A, CLASS_B] } } });
+    await prisma.schoolClass.deleteMany({ where: { section: { in: [CLASS_A, CLASS_B].map((n) => n.slice(2)) } } });
     await app.close();
   });
 
@@ -176,11 +177,11 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
       // Tài khoản ở trạng thái chờ kích hoạt, không có email, vai trò STUDENT, đúng lớp.
       const user = await prisma.user.findFirstOrThrow({
         where: { studentProfile: { studentCode: code('1') } },
-        include: { roles: { include: { role: true } }, enrollments: { include: { class: true } }, studentProfile: true },
+        include: { roles: { include: { role: true } }, enrollments: { include: { class: { include: { grade: true } } } }, studentProfile: true },
       });
       expect(user).toMatchObject({ status: 'PENDING', email: null, passwordHash: '!unusable' });
       expect(user.roles.map((r) => r.role.code)).toEqual(['STUDENT']);
-      expect(user.enrollments[0]!.class.name).toBe(CLASS_A);
+      expect(className(user.enrollments[0]!.class)).toBe(CLASS_A);
       expect(user.studentProfile!.birthDate!.toISOString().slice(0, 10)).toBe('2010-05-12');
       expect(user.studentProfile!.gender).toBe('MALE');
 
@@ -422,12 +423,12 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
 
       const teacher = await prisma.user.findFirstOrThrow({
         where: { email },
-        include: { teacherProfile: { include: { department: true } }, roles: { include: { role: true } }, homeroomClasses: true },
+        include: { teacherProfile: { include: { department: true } }, roles: { include: { role: true } }, homeroomClasses: { include: { grade: true } } },
       });
       expect(teacher).toMatchObject({ status: 'PENDING', phone: '0900000000' });
       expect(teacher.roles.map((r) => r.role.code)).toEqual(['TEACHER']);
       expect(teacher.teacherProfile!.department!.name).toBe('Tổ Toán – Tin');
-      expect(teacher.homeroomClasses.map((c) => c.name)).toEqual([CLASS_B]);
+      expect(teacher.homeroomClasses.map((c) => className(c))).toEqual([CLASS_B]);
 
       // Kích hoạt bằng email, rồi đăng nhập bằng mã giáo viên.
       await activate(email.toUpperCase(), slip.activationCode).expect(200);

@@ -97,7 +97,7 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
     for (const k of ['S', 'O']) subjects.push((await prisma.subject.create({ data: { code: `Q${k}${RUN}`, name: `Môn ${k} ${RUN}` } })).id);
     for (const level of [10, 11]) {
       const grade = await prisma.grade.findUniqueOrThrow({ where: { level } });
-      classes.push((await prisma.schoolClass.create({ data: { name: `Q${level}${RUN}`, gradeId: grade.id, schoolYearId: yearId } })).id);
+      classes.push((await prisma.schoolClass.create({ data: { section: `Q${RUN}`, gradeId: grade.id, schoolYearId: yearId } })).id);
     }
     const u1 = await makeUser('TEACHER', 't1');
     const u2 = await makeUser('TEACHER', 't2');

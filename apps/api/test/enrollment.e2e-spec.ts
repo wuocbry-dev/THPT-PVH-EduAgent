@@ -119,9 +119,9 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
     sem1 = { id: year.semesters[0]!.id.toString(), start: year.semesters[0]!.startDate.toISOString().slice(0, 10) };
 
     subjectA = (await admin.post('/academic/subjects').send({ code: tag('CL'), name: `Môn chuyển lớp ${RUN}` }).expect(201)).body.id;
-    clsP = (await admin.post('/academic/classes').send({ name: tag('CP'), gradeLevel: 11 }).expect(201)).body;
-    clsQ = (await admin.post('/academic/classes').send({ name: tag('CQ'), gradeLevel: 11 }).expect(201)).body;
-    clsR = (await admin.post('/academic/classes').send({ name: tag('CR'), gradeLevel: 12 }).expect(201)).body;
+    clsP = (await admin.post('/academic/classes').send({ name: tag('11CP'), gradeLevel: 11 }).expect(201)).body;
+    clsQ = (await admin.post('/academic/classes').send({ name: tag('11CQ'), gradeLevel: 11 }).expect(201)).body;
+    clsR = (await admin.post('/academic/classes').send({ name: tag('12CR'), gradeLevel: 12 }).expect(201)).body;
 
     tP = await makeUser('TEACHER', tag('E33P'));
     tQ = await makeUser('TEACHER', tag('E33Q'));

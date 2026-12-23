@@ -15,10 +15,11 @@ import type { AdjustmentReopenInput, AdjustmentsQuery, CreateAdjustmentInput, Re
 import { desiredFromInput, diffScore, type DesiredScore } from './score-rules.js';
 import { ScoresService } from './scores.service.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { className, type ClassNameParts } from '../academic/class-name.js';
 
 const INCLUDE = {
   assessment: { include: { subject: true, semester: true } },
-  class: true,
+  class: { include: { grade: true } },
   student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
   requester: { select: { fullName: true } },
   reviewer: { select: { fullName: true } },
@@ -60,7 +61,7 @@ export class ScoreAdjustmentsService {
     this.scores.assertNotCancelled(ctx); // bước 36: đợt đã huỷ không nhận điểm
     // Năm học đã kết thúc (bước 35): chỉ gửi được khi BGH đang mở lại điều chỉnh cho lớp này.
     if (ctx.yearClosed && !ctx.adjustOpenUntil) {
-      throw new ConflictException(`${closedYearMessage(ctx.yearClosed)} Lớp ${ctx.ac.class.name} chưa được mở lại.`);
+      throw new ConflictException(`${closedYearMessage(ctx.yearClosed)} Lớp ${className(ctx.ac.class)} chưa được mở lại.`);
     }
     if (!ctx.deadlinePassed) throw new ConflictException('Đợt thi còn trong hạn nhập điểm, hãy sửa trực tiếp trên bảng điểm');
     await this.scores.limitWrites(actor);
@@ -233,22 +234,22 @@ export class ScoreAdjustmentsService {
   // BGH mở lại cho một lớp của năm học đã kết thúc: trong hạn, giáo viên đã dạy lớp gửi đề nghị, BGH duyệt như thường.
   async reopen(actor: AuthUser, input: AdjustmentReopenInput, ip?: string): Promise<AdjustmentReopenDto> {
     assertPermission(actor, 'assessment:manage');
-    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(input.classId) }, include: { schoolYear: true } });
+    const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(input.classId) }, include: { grade: true, schoolYear: true } });
     if (!cls) throw new NotFoundException('Lớp không tồn tại');
     if (!(await closedYearName(this.prisma, cls.schoolYearId))) {
-      throw new BadRequestException(`Lớp ${cls.name} thuộc năm học còn mở; giáo viên gửi đề nghị điều chỉnh như thường`);
+      throw new BadRequestException(`Lớp ${className(cls)} thuộc năm học còn mở; giáo viên gửi đề nghị điều chỉnh như thường`);
     }
     const now = new Date();
     const row = await this.prisma.editReopen.create({
       data: { kind: 'ADJUSTMENT', classId: cls.id, reason: input.reason.trim(), until: new Date(now.getTime() + input.days * 86_400_000), openedBy: BigInt(actor.id), openedAt: now },
-      include: { class: { include: { schoolYear: true } }, opener: { select: { fullName: true } } },
+      include: { class: { include: { grade: true, schoolYear: true } }, opener: { select: { fullName: true } } },
     });
     const teachers = await this.prisma.teachingAssignment.findMany({ where: { classId: cls.id }, select: { teacherId: true }, distinct: ['teacherId'] });
     await this.notifications.notify(
       teachers.map((t) => ({
         userId: t.teacherId,
-        title: `Mở lại điều chỉnh điểm lớp ${cls.name} (${cls.schoolYear.name})`,
-        body: `Ban giám hiệu mở lại điều chỉnh điểm lớp ${cls.name} năm học ${cls.schoolYear.name} đến ${row.until.toISOString()}. Lý do: ${row.reason}`,
+        title: `Mở lại điều chỉnh điểm lớp ${className(cls)} (${cls.schoolYear.name})`,
+        body: `Ban giám hiệu mở lại điều chỉnh điểm lớp ${className(cls)} năm học ${cls.schoolYear.name} đến ${row.until.toISOString()}. Lý do: ${row.reason}`,
       })),
       'web',
     );
@@ -258,7 +259,7 @@ export class ScoreAdjustmentsService {
       action: 'score.adjust.reopen',
       targetType: 'class',
       targetId: cls.id.toString(),
-      params: { class: cls.name, year: cls.schoolYear.name, days: input.days },
+      params: { class: className(cls), year: cls.schoolYear.name, days: input.days },
       ok: true,
       ip,
     });
@@ -270,7 +271,7 @@ export class ScoreAdjustmentsService {
     assertPermission(actor, 'assessment:manage');
     const rows = await this.prisma.editReopen.findMany({
       where: { kind: 'ADJUSTMENT', until: { gt: new Date() } },
-      include: { class: { include: { schoolYear: true } }, opener: { select: { fullName: true } } },
+      include: { class: { include: { grade: true, schoolYear: true } }, opener: { select: { fullName: true } } },
       orderBy: { until: 'desc' },
     });
     return rows.map(reopenDto);
@@ -300,7 +301,7 @@ export class ScoreAdjustmentsService {
         {
           userId: row.requestedBy,
           title: `Đề nghị điều chỉnh điểm ${verb}`,
-          body: `Đợt ${row.assessment.code}, lớp ${row.class.name}, học sinh ${row.student.studentProfile?.studentCode ?? ''}${row.reviewNote ? `. Ghi chú: ${row.reviewNote}` : ''}`,
+          body: `Đợt ${row.assessment.code}, lớp ${className(row.class)}, học sinh ${row.student.studentProfile?.studentCode ?? ''}${row.reviewNote ? `. Ghi chú: ${row.reviewNote}` : ''}`,
         },
       ],
       'web',
@@ -317,7 +318,7 @@ export class ScoreAdjustmentsService {
       managers.map((m) => ({
         userId: m.id,
         title: 'Có đề nghị điều chỉnh điểm chờ duyệt',
-        body: `${row.requester.fullName} đề nghị điều chỉnh điểm đợt ${row.assessment.code}, lớp ${row.class.name}.`,
+        body: `${row.requester.fullName} đề nghị điều chỉnh điểm đợt ${row.assessment.code}, lớp ${className(row.class)}.`,
       })),
       'web',
     );
@@ -330,7 +331,7 @@ export class ScoreAdjustmentsService {
       action,
       targetType: 'score_adjustment',
       targetId: row.id.toString(),
-      params: { code: row.assessment.code, class: row.class.name, student: row.student.studentProfile?.studentCode ?? null },
+      params: { code: row.assessment.code, class: className(row.class), student: row.student.studentProfile?.studentCode ?? null },
       ok: true,
       ip,
     });
@@ -346,7 +347,7 @@ export class ScoreAdjustmentsService {
       subjectName: r.assessment.subject.name,
       semesterName: semesterName(r.assessment.semester),
       classId: r.classId.toString(),
-      className: r.class.name,
+      className: className(r.class),
       studentId: r.studentId.toString(),
       studentCode: r.student.studentProfile?.studentCode ?? '',
       studentName: r.student.fullName,
@@ -374,13 +375,13 @@ function reopenDto(r: {
   reason: string;
   until: Date;
   openedAt: Date;
-  class: { name: string; schoolYear: { name: string } };
+  class: ClassNameParts & { schoolYear: { name: string } };
   opener: { fullName: string };
 }): AdjustmentReopenDto {
   return {
     id: r.id.toString(),
     classId: r.classId.toString(),
-    className: r.class.name,
+    className: className(r.class),
     schoolYearName: r.class.schoolYear.name,
     reason: r.reason,
     until: r.until.toISOString(),

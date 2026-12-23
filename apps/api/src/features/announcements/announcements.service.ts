@@ -33,6 +33,7 @@ import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { audienceTargets, resolveTargetFor, viewerScope, visibleWhere, type TargetInput } from './audience.js';
 import { matchAudience, type AudienceMatch } from './audience-match.js';
 import type { CreateAnnouncementInput, MarkReadInput, UpdateAnnouncementInput } from './dto/announcements.dto.js';
+import { CLASS_NAME_SELECT, classNameOf } from '../academic/class-name.js';
 
 const INBOX_LIMIT = 60;
 // Bước 43: dòng notifications là bản sao tin Telegram của thông báo quan trọng → không hiện/đếm trong hộp (null phải giữ lại).
@@ -41,7 +42,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FILE_READS_PER_MINUTE = 120;
 const INCLUDE = {
-  class: { select: { name: true } },
+  class: { select: { ...CLASS_NAME_SELECT } },
   creator: { select: { fullName: true } },
   attachments: { include: { file: true }, orderBy: { position: 'asc' } },
   _count: { select: { reads: true, revisions: true } },
@@ -92,7 +93,7 @@ export class AnnouncementsService {
         createdAt: a.publishAt.toISOString(),
         read: a.reads.length > 0,
         pinned: a.pinned,
-        audienceLabel: audienceLabel(a.audience, a.gradeLevel, a.class?.name ?? null),
+        audienceLabel: audienceLabel(a.audience, a.gradeLevel, classNameOf(a.class) ?? null),
         senderName: a.creator.fullName,
         editedAt: a.editedAt?.toISOString() ?? null,
         attachments: a.attachments.map((x) => toPrivateFileDto(x.file)),
@@ -512,7 +513,7 @@ export class AnnouncementsService {
         action: 'announcement.publish',
         targetType: 'announcement',
         targetId: row.id.toString(),
-        params: { audience: audienceLabel(row.audience, row.gradeLevel, row.class?.name ?? null) },
+        params: { audience: audienceLabel(row.audience, row.gradeLevel, classNameOf(row.class) ?? null) },
         ok: true,
       });
     }
@@ -576,8 +577,8 @@ export class AnnouncementsService {
       audience: a.audience,
       gradeLevel: a.gradeLevel,
       classId: a.classId?.toString() ?? null,
-      className: a.class?.name ?? null,
-      audienceLabel: audienceLabel(a.audience, a.gradeLevel, a.class?.name ?? null),
+      className: classNameOf(a.class) ?? null,
+      audienceLabel: audienceLabel(a.audience, a.gradeLevel, classNameOf(a.class) ?? null),
       pinned: a.pinned,
       expiresAt: a.expiresAt?.toISOString() ?? null,
       createdAt: a.createdAt.toISOString(),
@@ -608,7 +609,7 @@ export class AnnouncementsService {
       action,
       targetType: 'announcement',
       targetId: row.id.toString(),
-      params: { title: row.title, audience: audienceLabel(row.audience, row.gradeLevel, row.class?.name ?? null), ...extra },
+      params: { title: row.title, audience: audienceLabel(row.audience, row.gradeLevel, classNameOf(row.class) ?? null), ...extra },
       ok: true,
       ip,
     });

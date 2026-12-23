@@ -3,6 +3,7 @@ import { isAnswerCorrect, QUIZ_SUBMIT_GRACE_SEC, type QuizAudience } from '@pvh/
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { activeAssignmentWhere, assignmentContext } from '../teaching/assignment-scope.js';
+import { className } from '../academic/class-name.js';
 
 // Hàm thuần của trắc nghiệm ôn tập (bước 22): đối tượng làm bài, phạm vi soạn của giáo viên, xáo trộn, chấm, hạn nộp.
 
@@ -69,7 +70,7 @@ export async function teacherScope(prisma: Pick<PrismaService, 'schoolYear' | 's
     const key = r.subjectId.toString();
     const entry = scope.get(key) ?? { name: r.subject.name, grades: new Set<number>(), classes: [] };
     entry.grades.add(r.class.grade.level);
-    if (!entry.classes.some((c) => c.id === r.classId)) entry.classes.push({ id: r.classId, name: r.class.name, gradeLevel: r.class.grade.level });
+    if (!entry.classes.some((c) => c.id === r.classId)) entry.classes.push({ id: r.classId, name: className(r.class), gradeLevel: r.class.grade.level });
     scope.set(key, entry);
   }
   return scope;

@@ -114,9 +114,9 @@ describe('Thư viện số (bước 21, e2e)', () => {
 
     yearId = (await prisma.schoolYear.findFirstOrThrow({ where: { isCurrent: true } })).id;
     categoryId = (await prisma.libraryCategory.findUniqueOrThrow({ where: { slug: 'sach-tham-khao' } })).id.toString();
-    for (const [name, level] of [[`L10${RUN}`, 10], [`L11${RUN}`, 11]] as const) {
+    for (const [section, level] of [[`L${RUN}`, 10], [`L${RUN}`, 11]] as const) {
       const grade = await prisma.grade.findUniqueOrThrow({ where: { level } });
-      classes.push((await prisma.schoolClass.create({ data: { name, gradeId: grade.id, schoolYearId: yearId } })).id);
+      classes.push((await prisma.schoolClass.create({ data: { section, gradeId: grade.id, schoolYearId: yearId } })).id);
     }
     await makeUser('TEACHER', 'gv');
     await makeUser('STUDENT', 'hs10', classes[0]);

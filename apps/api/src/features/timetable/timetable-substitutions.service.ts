@@ -30,6 +30,7 @@ import { addDays, isoDay, vnToday } from './timetable-dates.js';
 import { TimetableService, type SlotRow } from './timetable.service.js';
 import type { ViewSlotDto } from '@pvh/shared';
 import { semesterContaining } from '../academic/semester.js';
+import { CLASS_NAME_SELECT, className } from '../academic/class-name.js';
 
 const MAX_RANGE_DAYS = 31;
 const CANDIDATES_SHOWN = 8;
@@ -39,7 +40,7 @@ const vnDate = (d: string) => d.split('-').reverse().join('/');
 const where = (date: string, period: number) => `${TIMETABLE_DAY_NAMES[isoDay(date)] ?? ''} ${vnDate(date)} tiết ${period}`;
 
 const SUB_INCLUDE = {
-  class: { select: { name: true } },
+  class: { select: { ...CLASS_NAME_SELECT } },
   assignment: { select: { subject: { select: { name: true } } } },
   original: { select: { fullName: true } },
   substitute: { select: { fullName: true } },
@@ -154,7 +155,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
           day: isoDay(date),
           period: slot.period,
           classId: slot.classId.toString(),
-          className: slot.class.name,
+          className: className(slot.class),
           assignmentId: slot.assignmentId.toString(),
           subjectName: slot.assignment.subject.name,
           originalTeacherId: teacher.id.toString(),
@@ -244,7 +245,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const checked = await this.check(item, opts.pendingAbsences ?? [], opts.pendingItems ?? []);
     const who = checked.substituteName ? `${checked.substituteName} dạy thay` : 'để TIẾT TRỐNG (lớp tự học, báo học sinh)';
     return {
-      description: `${where(item.date, item.period)} lớp ${checked.slot.class.name} (${checked.slot.assignment.subject.name}) của ${checked.slot.teacher.fullName}: ${who}`,
+      description: `${where(item.date, item.period)} lớp ${className(checked.slot.class)} (${checked.slot.assignment.subject.name}) của ${checked.slot.teacher.fullName}: ${who}`,
       warnings: checked.warnings,
     };
   }
@@ -338,7 +339,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     if (date >= vnToday()) {
       const changes: NotificationLine[] = [];
       if (row.substituteTeacherId && row.substituteTeacherId !== updated.substituteTeacherId) {
-        changes.push({ userId: row.substituteTeacherId, title: 'Huỷ tiết dạy thay', body: `Bạn không còn dạy thay ${where(date, row.period)} lớp ${row.class.name}.` });
+        changes.push({ userId: row.substituteTeacherId, title: 'Huỷ tiết dạy thay', body: `Bạn không còn dạy thay ${where(date, row.period)} lớp ${className(row.class)}.` });
       }
       if (updated.substituteTeacherId && row.substituteTeacherId !== updated.substituteTeacherId) {
         changes.push(substituteLine(updated));
@@ -346,7 +347,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       changes.push({
         userId: row.originalTeacherId,
         title: 'Thay đổi dạy thay',
-        body: `${where(date, row.period)} lớp ${row.class.name}: ${updated.substitute ? `${updated.substitute.fullName} dạy thay` : 'để tiết trống'}.`,
+        body: `${where(date, row.period)} lớp ${className(row.class)}: ${updated.substitute ? `${updated.substitute.fullName} dạy thay` : 'để tiết trống'}.`,
       });
       await this.notifyTeachers(changes, row.id);
       // Tiết trống được bù: báo học sinh (một lần mỗi lớp mỗi ngày).
@@ -366,10 +367,10 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     await this.record(actor, 'timetable.substitute_cancel', 'timetable_substitution', row.id, meta, { date, period: row.period });
     if (date >= vnToday()) {
       const lines: NotificationLine[] = [
-        { userId: row.originalTeacherId, title: 'Huỷ dạy thay', body: `${where(date, row.period)} lớp ${row.class.name}: huỷ dạy thay, bạn dạy như lịch.` },
+        { userId: row.originalTeacherId, title: 'Huỷ dạy thay', body: `${where(date, row.period)} lớp ${className(row.class)}: huỷ dạy thay, bạn dạy như lịch.` },
       ];
       if (row.substituteTeacherId) {
-        lines.push({ userId: row.substituteTeacherId, title: 'Huỷ tiết dạy thay', body: `Bạn không còn dạy thay ${where(date, row.period)} lớp ${row.class.name}.` });
+        lines.push({ userId: row.substituteTeacherId, title: 'Huỷ tiết dạy thay', body: `Bạn không còn dạy thay ${where(date, row.period)} lớp ${className(row.class)}.` });
       }
       await this.notifyTeachers(lines, row.id);
     }
@@ -405,7 +406,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       detail.addRow([
         vnDate(dayText(r.date)),
         r.period,
-        safeCell(r.class.name),
+        safeCell(className(r.class)),
         safeCell(r.assignment.subject.name),
         safeCell(r.substitute!.fullName),
         safeCell(r.original.fullName),
@@ -446,7 +447,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       subs.push({
         period: r.period,
         classId: r.classId.toString(),
-        className: r.class.name,
+        className: className(r.class),
         subjectName: r.assignment.subject.name,
         originalTeacherId: r.originalTeacherId.toString(),
         originalTeacherName: r.original.fullName,
@@ -477,12 +478,12 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     if (isoDay(item.date) === 7) throw new BadRequestException('Chủ nhật không có tiết học');
 
     if (earlier.some((e) => e.date === item.date && e.period === item.period && e.classId === item.classId)) {
-      throw new ConflictException(`${where(item.date, item.period)} lớp ${slot.class.name} bị ghi hai lần trong cùng đợt`);
+      throw new ConflictException(`${where(item.date, item.period)} lớp ${className(slot.class)} bị ghi hai lần trong cùng đợt`);
     }
     const existing = await this.prisma.timetableSubstitution.findFirst({
       where: { date: toDate(item.date), period: item.period, classId, status: 'ACTIVE', ...(ignoreId ? { id: { not: ignoreId } } : {}) },
     });
-    if (existing) throw new ConflictException(`${where(item.date, item.period)} lớp ${slot.class.name} đã có dạy thay; hãy sửa hoặc huỷ bản đó`);
+    if (existing) throw new ConflictException(`${where(item.date, item.period)} lớp ${className(slot.class)} đã có dạy thay; hãy sửa hoặc huỷ bản đó`);
 
     if (!item.substituteTeacherId) return { item, slot, versionId: version.id, substituteName: null, warnings: [] };
     const sub = await this.teacherOrThrow(item.substituteTeacherId);
@@ -500,11 +501,11 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       this.timetable.slotsOn(item.date, { teacherId: sub.id, period: item.period }),
       this.prisma.timetableSubstitution.findMany({
         where: { date: toDate(item.date), period: item.period, status: 'ACTIVE', ...(ignoreId ? { id: { not: ignoreId } } : {}) },
-        include: { class: { select: { name: true } } },
+        include: { class: { select: { ...CLASS_NAME_SELECT } } },
       }),
     ]);
     const taking = daySubs.find((s) => s.substituteTeacherId === sub.id);
-    if (taking) throw new ConflictException(`${sub.fullName} đang dạy thay lớp ${taking.class.name} ${where(item.date, item.period)}`);
+    if (taking) throw new ConflictException(`${sub.fullName} đang dạy thay lớp ${className(taking.class)} ${where(item.date, item.period)}`);
     const subsLike = daySubs.map((s) => ({
       period: s.period,
       classId: s.classId.toString(),
@@ -514,7 +515,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const ownLike = own.slots.map((s) => ({ period: s.period, classId: s.classId.toString() }));
     if (busyAt(sub.id.toString(), item.period, ownLike, subsLike, false)) {
       const busy = own.slots[0]!;
-      throw new ConflictException(`${sub.fullName} đang dạy lớp ${busy.class.name} (${busy.assignment.subject.name}) ${where(item.date, item.period)}`);
+      throw new ConflictException(`${sub.fullName} đang dạy lớp ${className(busy.class)} (${busy.assignment.subject.name}) ${where(item.date, item.period)}`);
     }
     const warnings: string[] = [];
     if (await this.prisma.teacherUnavailability.findFirst({ where: { teacherId: sub.id, day: isoDay(item.date), period: item.period } })) {
@@ -639,14 +640,14 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       lines.push({
         userId,
         title: 'Lịch dạy thay',
-        body: `Bạn dạy thay: ${list.map((r) => `${where(dayText(r.date), r.period)} lớp ${r.class.name} (${r.assignment.subject.name}) thay ${r.original.fullName}`).join('; ')}.`,
+        body: `Bạn dạy thay: ${list.map((r) => `${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.assignment.subject.name}) thay ${r.original.fullName}`).join('; ')}.`,
       });
     }
     for (const [userId, list] of byOriginal) {
       lines.push({
         userId,
         title: 'Tiết của bạn có người dạy thay',
-        body: list.map((r) => `${where(dayText(r.date), r.period)} lớp ${r.class.name}: ${r.substitute ? `${r.substitute.fullName} dạy thay` : 'để tiết trống'}`).join('; ') + '.',
+        body: list.map((r) => `${where(dayText(r.date), r.period)} lớp ${className(r.class)}: ${r.substitute ? `${r.substitute.fullName} dạy thay` : 'để tiết trống'}`).join('; ') + '.',
       });
     }
     await this.notifyTeachers(lines, upcoming[0].id);
@@ -668,7 +669,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       include: SUB_INCLUDE,
     });
     const body = freePeriodsText(
-      sample.class.name,
+      className(sample.class),
       vnDate(dayText(sample.date)),
       all.map((r) => ({ period: r.period, subjectName: r.assignment.subject.name })),
     );
@@ -682,7 +683,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     await this.notifyStudents(
       row.classId,
       'Tiết trống đã có giáo viên dạy',
-      `Ngày ${vnDate(dayText(row.date))}, ${`tiết ${row.period} (${row.assignment.subject.name})`} của lớp ${row.class.name} đã có giáo viên dạy thay. Các em học như bình thường.`,
+      `Ngày ${vnDate(dayText(row.date))}, ${`tiết ${row.period} (${row.assignment.subject.name})`} của lớp ${className(row.class)} đã có giáo viên dạy thay. Các em học như bình thường.`,
     );
   }
 
@@ -720,7 +721,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       date: dayText(r.date),
       period: r.period,
       classId: r.classId.toString(),
-      className: r.class.name,
+      className: className(r.class),
       subjectName: r.assignment.subject.name,
       originalTeacherId: r.originalTeacherId.toString(),
       originalTeacherName: r.original.fullName,
@@ -756,7 +757,7 @@ interface NotificationLine {
 const substituteLine = (r: SubRow): NotificationLine => ({
   userId: r.substituteTeacherId!,
   title: 'Lịch dạy thay',
-  body: `Bạn dạy thay ${where(dayText(r.date), r.period)} lớp ${r.class.name} (${r.assignment.subject.name}) thay ${r.original.fullName}.`,
+  body: `Bạn dạy thay ${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.assignment.subject.name}) thay ${r.original.fullName}.`,
 });
 
 function sessionOf(frame: { periods: { no: number; session: PeriodSession }[] }, period: number): PeriodSession {

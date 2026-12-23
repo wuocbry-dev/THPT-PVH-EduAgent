@@ -61,6 +61,7 @@ import { scoreAccess, scoreScopes } from './score-access.js';
 import { pairKey as periodKey, periodsPerWeekMap, regularCounts } from './score-periods.js';
 import { effectiveDeadline, isLocked, ScoreCalendarService } from './score-calendar.service.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className, type ClassNameParts } from '../academic/class-name.js';
 
 // Số lần ghi điểm (lưu lưới, nhập Excel, công bố, miễn) tối đa mỗi phút cho một tài khoản.
 export const SCORE_WRITES_PER_MIN = 60;
@@ -86,7 +87,7 @@ export type CancelListener = (change: CancelChange) => Promise<{ publishedStuden
 export type CancelPreviewer = (change: Omit<CancelChange, 'actorId' | 'reason'>) => Promise<Omit<AssessmentCancelPreviewDto, 'published' | 'studentsWithScores'>>;
 type AssessmentRow = Prisma.AssessmentGetPayload<{ include: typeof ASSESSMENT_INCLUDE }>;
 
-const AC_INCLUDE = { class: true, assessment: { include: ASSESSMENT_INCLUDE } } satisfies Prisma.AssessmentClassInclude;
+const AC_INCLUDE = { class: { include: { grade: true } }, assessment: { include: ASSESSMENT_INCLUDE } } satisfies Prisma.AssessmentClassInclude;
 type AssessmentClassRow = Prisma.AssessmentClassGetPayload<{ include: typeof AC_INCLUDE }>;
 
 export interface SheetAccess {
@@ -109,7 +110,7 @@ export interface SheetStudent {
   fullName: string;
   current: boolean; // đang học trong lớp: tính vào sĩ số và tiến độ
   mark: RosterMarkDto | null;
-  score: Prisma.ScoreGetPayload<{ include: { class: { select: { name: true } } } }> | null;
+  score: Prisma.ScoreGetPayload<{ include: { class: { select: typeof CLASS_NAME_SELECT } } }> | null;
   enteredInClassName: string | null;
   editable: boolean;
 }
@@ -181,7 +182,7 @@ export class ScoresService {
     }
     // Lớp chủ nhiệm (giáo viên): xem bảng điểm tổng hợp của lớp (bước 19).
     const homeroom = can(actor, 'score:enter')
-      ? await this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id, homeroomTeacherId: BigInt(actor.id) }, orderBy: { name: 'asc' } })
+      ? await this.prisma.schoolClass.findMany({ where: { schoolYearId: year.id, homeroomTeacherId: BigInt(actor.id) }, include: { grade: true }, orderBy: CLASS_ORDER })
       : [];
 
     const pairs = can(actor, 'score:enter')
@@ -207,7 +208,7 @@ export class ScoresService {
       pairs: pairs
         .map((p) => ({
           classId: p.classId.toString(),
-          className: p.class.name,
+          className: className(p.class),
           gradeLevel: p.class.grade.level,
           subjectId: p.subjectId.toString(),
           subjectCode: p.subject.code,
@@ -219,7 +220,7 @@ export class ScoresService {
       subjects: subjects.map((s) => ({ id: s.id.toString(), code: s.code, name: s.name, gradingType: s.gradingType })),
       canManage,
       canReadAll,
-      homeroomClasses: homeroom.map((c) => ({ id: c.id.toString(), name: c.name })),
+      homeroomClasses: homeroom.map((c) => ({ id: c.id.toString(), name: className(c) })),
       years: view.years,
       yearClosed: !!view.year?.closed,
     };
@@ -249,7 +250,7 @@ export class ScoresService {
 
     const rows = await this.prisma.assessment.findMany({
       where,
-      include: { ...ASSESSMENT_INCLUDE, classes: { include: { class: true } } },
+      include: { ...ASSESSMENT_INCLUDE, classes: { include: { class: { include: { grade: true } } } } },
       orderBy: [{ testDate: 'desc' }, { id: 'desc' }],
     });
     const visible = rows.map((a) => ({
@@ -289,7 +290,7 @@ export class ScoresService {
         ...a,
         classes: a.classes
           .filter((c) => query.gradeLevel === undefined || c.class.grade.level === query.gradeLevel)
-          .sort((x, y) => x.class.name.localeCompare(y.class.name, 'vi')),
+          .sort((x, y) => className(x.class).localeCompare(className(y.class), 'vi')),
       }))
       .filter((a) => a.classes.length > 0);
 
@@ -336,7 +337,7 @@ export class ScoresService {
         OR: [{ semesterId: null }, { semesterId: semester.id }],
         subjectId: query.subjectId ? parseId(query.subjectId) : undefined,
       },
-      include: { class: { select: { name: true } }, subject: { select: { name: true, gradingType: true } } },
+      include: { class: { select: { ...CLASS_NAME_SELECT } }, subject: { select: { name: true, gradingType: true } } },
     });
     const classIds = [...new Set(assignments.map((a) => a.classId))];
     const [periods, counts, rules] = await Promise.all([
@@ -356,7 +357,7 @@ export class ScoresService {
       if (gap.missing === 0) continue;
       out.push({
         classId: a.classId.toString(),
-        className: a.class.name,
+        className: className(a.class),
         subjectId: a.subjectId.toString(),
         subjectName: a.subject.name,
         present: gap.present,
@@ -384,7 +385,7 @@ export class ScoresService {
     let codeInput: CodeInput;
     let gradeLevel: number | null = null;
     if (input.type === 'THUONG_XUYEN') {
-      const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(input.classId) } });
+      const cls = await this.prisma.schoolClass.findUnique({ where: { id: parseId(input.classId) }, include: { grade: true } });
       const scopes = await this.teacherScopes(actor, semester.schoolYearId);
       const covered =
         !!cls &&
@@ -397,12 +398,12 @@ export class ScoresService {
         });
       if (!cls || !covered) throw new ForbiddenException('Bạn chỉ tạo được đợt kiểm tra cho lớp–môn mình được phân công ở học kỳ này');
       classIds = [cls.id];
-      codeInput = { type: input.type, schoolYearName: semester.schoolYear.name, semesterNumber: semester.number, subjectCode: subject.code, scope: { className: cls.name } };
+      codeInput = { type: input.type, schoolYearName: semester.schoolYear.name, semesterNumber: semester.number, subjectCode: subject.code, scope: { className: className(cls) } };
     } else {
       gradeLevel = input.gradeLevel;
       const gradeClasses = await this.prisma.schoolClass.findMany({
         where: { schoolYearId: semester.schoolYearId, grade: { level: gradeLevel } },
-        orderBy: { name: 'asc' },
+        orderBy: CLASS_ORDER,
       });
       if (input.classIds) {
         const allowed = new Set(gradeClasses.map((c) => c.id.toString()));
@@ -522,7 +523,7 @@ export class ScoresService {
     const result = await this.apply(actor, ctx, entries, 'GRID');
     await this.record(actor, 'score.save', ctx.ac.assessmentId, ip, {
       code: ctx.ac.assessment.code,
-      class: ctx.ac.class.name,
+      class: className(ctx.ac.class),
       ...result,
     });
     return { ...result, sheet: await this.buildSheet(actor, ctx) };
@@ -543,7 +544,7 @@ export class ScoresService {
     const sheet = await this.buildSheet(actor, await this.access(actor, assessmentId, classId));
     await this.record(actor, 'assessment.publish', ctx.ac.assessmentId, ip, {
       code: ctx.ac.assessment.code,
-      class: ctx.ac.class.name,
+      class: className(ctx.ac.class),
       missing: sheet.counts.missing,
     });
     return sheet;
@@ -583,7 +584,7 @@ export class ScoresService {
       action: 'score.exempt',
       targetType: 'user',
       targetId: studentId,
-      params: { code: ctx.ac.assessment.code, class: ctx.ac.class.name, exempt: input.exempt },
+      params: { code: ctx.ac.assessment.code, class: className(ctx.ac.class), exempt: input.exempt },
       ok: true,
       ip,
     });
@@ -796,7 +797,7 @@ export class ScoresService {
         where: closed ? enrolledThroughYearWhere(closed, { classId: ac.classId }) : activeEnrollmentWhere({ classId: ac.classId }),
         include: { student: { select: STUDENT_SELECT } },
       }),
-      this.prisma.score.findMany({ where: { assessmentId: ac.assessmentId }, include: { class: { select: { name: true } } } }),
+      this.prisma.score.findMany({ where: { assessmentId: ac.assessmentId }, include: { class: { select: { ...CLASS_NAME_SELECT } } } }),
     ]);
     const scoreOf = new Map(scores.map((sc) => [sc.studentId.toString(), sc]));
     const memberIds = new Set(members.map((m) => m.studentId.toString()));
@@ -804,7 +805,7 @@ export class ScoresService {
     const former = formerIds.length
       ? await this.prisma.user.findMany({
           where: { id: { in: formerIds } },
-          select: { ...STUDENT_SELECT, enrollments: { where: { class: { schoolYearId } }, include: { class: { select: { name: true } } } } },
+          select: { ...STUDENT_SELECT, enrollments: { where: { class: { schoolYearId } }, include: { class: { select: { ...CLASS_NAME_SELECT } } } } },
         })
       : [];
     const rows: SheetStudent[] = members.map((m) => {
@@ -817,7 +818,7 @@ export class ScoresService {
         current: true,
         mark: null,
         score,
-        enteredInClassName: elsewhere ? score.class.name : null,
+        enteredInClassName: elsewhere ? className(score.class) : null,
         editable: !elsewhere,
       };
     });
@@ -831,7 +832,7 @@ export class ScoresService {
         mark: {
           leftStatus: e && e.status !== 'STUDYING' && !(closed && enrolledThroughYear(e, closed)) ? e.status : null,
           leftAt: e?.leftAt ? day(e.leftAt) : null,
-          movedToClassName: e && e.classId !== ac.classId ? e.class.name : null,
+          movedToClassName: e && e.classId !== ac.classId ? className(e.class) : null,
         },
         score: scoreOf.get(u.id.toString()) ?? null,
         enteredInClassName: null,
@@ -940,7 +941,7 @@ export class ScoresService {
       assessment,
       gradingType: ac.assessment.subject.gradingType,
       classId: ac.classId.toString(),
-      className: ac.class.name,
+      className: className(ac.class),
       status: ac.status,
       publishedAt: ac.publishedAt?.toISOString() ?? null,
       deadlinePassed: ctx.deadlinePassed,
@@ -987,7 +988,7 @@ export class ScoresService {
       students.map((s) => ({
         userId: s.id,
         title: `Có điểm mới môn ${a.subject.name}`,
-        body: `Đợt ${a.code} (${semesterName(a.semester)}) đã được công bố cho lớp ${ctx.ac.class.name}. Xem ở mục Điểm của em.`,
+        body: `Đợt ${a.code} (${semesterName(a.semester)}) đã được công bố cho lớp ${className(ctx.ac.class)}. Xem ở mục Điểm của em.`,
       })),
       'web',
     );
@@ -1048,7 +1049,7 @@ export class ScoresService {
   private async getDto(id: bigint): Promise<AssessmentDto> {
     const a = await this.prisma.assessment.findUniqueOrThrow({
       where: { id },
-      include: { ...ASSESSMENT_INCLUDE, classes: { include: { class: true } } },
+      include: { ...ASSESSMENT_INCLUDE, classes: { include: { class: { include: { grade: true } } } } },
     });
     const counts = await this.classCounts(a.classes.map((c) => ({ assessmentId: a.id, classId: c.classId })));
     return this.toDto(a, a.classes.map((c) => this.classDto(c, counts)));
@@ -1083,12 +1084,12 @@ export class ScoresService {
   }
 
   private classDto(
-    c: { assessmentId: bigint; classId: bigint; status: 'DRAFT' | 'PUBLISHED'; publishedAt: Date | null; class: { name: string } },
+    c: { assessmentId: bigint; classId: bigint; status: 'DRAFT' | 'PUBLISHED'; publishedAt: Date | null; class: ClassNameParts },
     counts: Awaited<ReturnType<ScoresService['classCounts']>>,
   ): AssessmentClassDto {
     return {
       classId: c.classId.toString(),
-      className: c.class.name,
+      className: className(c.class),
       status: c.status,
       publishedAt: c.publishedAt?.toISOString() ?? null,
       students: counts.students.get(c.classId.toString()) ?? 0,

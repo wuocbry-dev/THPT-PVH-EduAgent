@@ -37,6 +37,7 @@ import { isoDay, pickEffective, supersededIds, vnToday } from './timetable-dates
 import { countGaps, evaluatePlacement, type PlacementContext, type PlacementResult } from './timetable-rules.js';
 import { semesterContaining } from '../academic/semester.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { className } from '../academic/class-name.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -48,7 +49,7 @@ const VERSION_INCLUDE = {
 type VersionRow = Prisma.TimetableGetPayload<{ include: typeof VERSION_INCLUDE }>;
 
 const SLOT_INCLUDE = {
-  class: true,
+  class: { include: { grade: true } },
   assignment: { include: { subject: true } },
   teacher: { select: { fullName: true } },
   room: true,
@@ -231,7 +232,7 @@ export class TimetableService {
         return { slot: created, warnings: result.warnings };
       });
       await this.record(actor, 'timetable.place', 'timetable', version.id, ip, {
-        class: slot.class.name,
+        class: className(slot.class),
         subject: slot.assignment.subject.code,
         day: slot.day,
         period: slot.period,
@@ -263,7 +264,7 @@ export class TimetableService {
         return { slot: updated, warnings: result.warnings };
       });
       await this.record(actor, 'timetable.move', 'timetable', version.id, ip, {
-        class: slot.class.name,
+        class: className(slot.class),
         subject: slot.assignment.subject.code,
         from: { day: current.day, period: current.period },
         to: { day: slot.day, period: slot.period },
@@ -281,7 +282,7 @@ export class TimetableService {
     const version = await this.draftOrThrow(slot.timetableId.toString());
     await this.prisma.timetableSlot.delete({ where: { id: slot.id } });
     await this.record(actor, 'timetable.unplace', 'timetable', version.id, ip, {
-      class: slot.class.name,
+      class: className(slot.class),
       subject: slot.assignment.subject.code,
       day: slot.day,
       period: slot.period,
@@ -321,7 +322,7 @@ export class TimetableService {
       const missing = a.periodsPerWeek - (placed.get(a.id.toString()) ?? 0);
       if (missing <= 0) continue;
       const key = a.classId.toString();
-      const entry = byClass.get(key) ?? { classId: key, className: a.class.name, missing: [] };
+      const entry = byClass.get(key) ?? { classId: key, className: className(a.class), missing: [] };
       entry.missing.push({ assignmentId: a.id.toString(), subjectName: a.subject.name, missing });
       byClass.set(key, entry);
     }
@@ -467,7 +468,7 @@ export class TimetableService {
     const version = await this.draftOrThrow(slot.timetableId.toString());
     const row = await this.prisma.timetableSlot.update({ where: { id: slot.id }, data: { locked }, include: SLOT_INCLUDE });
     await this.record(actor, locked ? 'timetable.lock' : 'timetable.unlock', 'timetable', version.id, ip, {
-      class: slot.class.name,
+      class: className(slot.class),
       subject: slot.assignment.subject.code,
       day: slot.day,
       period: slot.period,
@@ -627,7 +628,7 @@ export class TimetableService {
         class: { schoolYearId: version.semester.schoolYearId },
         OR: [{ semesterId: null }, { semesterId: version.semesterId }],
       },
-      include: { class: true, subject: true },
+      include: { class: { include: { grade: true } }, subject: true },
     });
   }
 
@@ -655,7 +656,7 @@ export class TimetableService {
       }),
       db.timetableSlot.findMany({
         where: { timetableId: version.id, teacherId: assignment.teacherId, ...notIgnored },
-        include: { class: true, assignment: { include: { subject: true } } },
+        include: { class: { include: { grade: true } }, assignment: { include: { subject: true } } },
       }),
       db.timetableSlot.count({ where: { timetableId: version.id, assignmentId: assignment.id, ...notIgnored } }),
       db.schoolClass.findMany({
@@ -666,7 +667,7 @@ export class TimetableService {
       roomId
         ? db.room.findUnique({
             where: { id: roomId },
-            include: { timetableSlots: { where: { timetableId: version.id, ...notIgnored }, include: { class: true } } },
+            include: { timetableSlots: { where: { timetableId: version.id, ...notIgnored }, include: { class: { include: { grade: true } } } } },
           })
         : null,
     ]);
@@ -675,7 +676,7 @@ export class TimetableService {
       assignmentInSemester:
         assignment.class.schoolYearId === version.semester.schoolYearId &&
         (assignment.semesterId === null || assignment.semesterId === version.semesterId),
-      className: assignment.class.name,
+      className: className(assignment.class),
       gradeLevel: assignment.class.grade.level,
       sessions: assignment.class.sessions,
       teacherName: assignment.teacher.fullName,
@@ -684,9 +685,9 @@ export class TimetableService {
       placedCount,
       fixed: fixed.map((f) => ({ name: f.name, kind: f.kind, day: f.day, period: f.period, gradeLevel: f.gradeLevel })),
       classSlots: classSlots.map((s) => ({ day: s.day, period: s.period, subjectName: s.assignment.subject.name })),
-      teacherSlots: teacherSlots.map((s) => ({ day: s.day, period: s.period, className: s.class.name, subjectName: s.assignment.subject.name })),
-      homeroomClasses: homeroom.map((c) => ({ className: c.name, gradeLevel: c.grade.level })),
-      room: room ? { name: room.name, slots: room.timetableSlots.map((s) => ({ day: s.day, period: s.period, className: s.class.name })) } : null,
+      teacherSlots: teacherSlots.map((s) => ({ day: s.day, period: s.period, className: className(s.class), subjectName: s.assignment.subject.name })),
+      homeroomClasses: homeroom.map((c) => ({ className: className(c), gradeLevel: c.grade.level })),
+      room: room ? { name: room.name, slots: room.timetableSlots.map((s) => ({ day: s.day, period: s.period, className: className(s.class) })) } : null,
       unavailable: unavailable.map((u) => ({ day: u.day, period: u.period, note: u.note })),
     };
   }
@@ -699,7 +700,7 @@ export class TimetableService {
       action: 'timetable.override_unavailable',
       targetType: 'timetable',
       targetId: version.id.toString(),
-      params: { teacher: slot.teacher.fullName, class: slot.class.name, day: slot.day, period: slot.period, warnings },
+      params: { teacher: slot.teacher.fullName, class: className(slot.class), day: slot.day, period: slot.period, warnings },
       ok: true,
       ip,
     });
@@ -749,7 +750,7 @@ export function toSlotDto(s: SlotRow): TimetableSlotDto {
     day: s.day,
     period: s.period,
     classId: s.classId.toString(),
-    className: s.class.name,
+    className: className(s.class),
     assignmentId: s.assignmentId.toString(),
     subjectId: s.assignment.subjectId.toString(),
     subjectCode: s.assignment.subject.code,

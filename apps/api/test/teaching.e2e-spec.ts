@@ -85,8 +85,8 @@ describe('Phân công giảng dạy (bước 16, e2e)', () => {
     subjectB = (await admin.post('/academic/subjects').send({ code: tag('MB'), name: '=HYPERLINK("http://evil")', departmentId: dep2 }).expect(201)).body;
     t1 = await makeTeacher(tag('E16A'), dep1);
     t2 = await makeTeacher(tag('E16B'), dep2);
-    cls1 = (await admin.post('/academic/classes').send({ name: tag('P'), gradeLevel: 10 }).expect(201)).body;
-    cls2 = (await admin.post('/academic/classes').send({ name: tag('Q'), gradeLevel: 10 }).expect(201)).body;
+    cls1 = (await admin.post('/academic/classes').send({ name: tag('10P'), gradeLevel: 10 }).expect(201)).body;
+    cls2 = (await admin.post('/academic/classes').send({ name: tag('10Q'), gradeLevel: 10 }).expect(201)).body;
   });
 
   afterAll(async () => {

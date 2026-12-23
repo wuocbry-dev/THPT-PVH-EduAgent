@@ -280,7 +280,7 @@ describe('Chatbot trợ lý – luồng, dừng, ngữ cảnh trang, đánh giá
     expect(await pages.read(teacherAuth, { kind: 'post', id: postId.toString() })).toEqual({ note: PAGE_UNAVAILABLE });
     expect(await pages.read(principalAuth, { kind: 'post', id: '987654321098' })).toEqual({ note: PAGE_UNAVAILABLE });
     expect(await pages.read(principalAuth, { kind: 'post', id: postId.toString() }, ['library_item'])).toEqual({ note: PAGE_UNAVAILABLE });
-    const cls = await prisma.schoolClass.findFirstOrThrow({ where: { name: '10A1', schoolYear: { isCurrent: true } } });
+    const cls = await prisma.schoolClass.findFirstOrThrow({ where: { grade: { level: 10 }, section: 'A1', schoolYear: { isCurrent: true } } });
     const read = (await pages.read(teacherAuth, { kind: 'class', id: cls.id.toString() })) as Record<string, unknown>;
     // gv.toan chủ nhiệm 10A1 (seed): chỉ sĩ số, không có danh sách học sinh.
     expect(read).toMatchObject({ kind: 'class', name: '10A1' });

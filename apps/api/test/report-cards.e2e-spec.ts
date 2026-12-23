@@ -92,7 +92,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     tL = await makeUser('TEACHER', `RL${RUN}`);
     s1 = await makeUser('STUDENT', `RS1${RUN}`);
     s2 = await makeUser('STUDENT', `RS2${RUN}`);
-    classId = (await prisma.schoolClass.create({ data: { name: `10R${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: BigInt(tH.id) } })).id.toString();
+    classId = (await prisma.schoolClass.create({ data: { section: `R${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: BigInt(tH.id) } })).id.toString();
     for (const st of [s1, s2]) await prisma.classEnrollment.create({ data: { studentId: BigInt(st.id), classId: BigInt(classId) } });
     await prisma.teachingAssignment.createMany({
       data: [
@@ -136,7 +136,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     await prisma.auditLog.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { action: { startsWith: 'report_' }, createdAt: { gte: startedAt } }] } });
     await prisma.teachingAssignment.deleteMany({ where: { subjectId: { in: [BigInt(math), BigInt(lit)] } } });
     await prisma.classEnrollment.deleteMany({ where: { studentId: { in: userIds } } });
-    await prisma.schoolClass.deleteMany({ where: { name: { endsWith: RUN } } });
+    await prisma.schoolClass.deleteMany({ where: { section: { endsWith: RUN } } });
     if (oldYear) await prisma.schoolYear.deleteMany({ where: { id: oldYear } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.subject.deleteMany({ where: { id: { in: [BigInt(math), BigInt(lit)] } } });
@@ -282,7 +282,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     const sem = await prisma.semester.create({
       data: { schoolYearId: y.id, number: 1, startDate: new Date('2001-09-05T00:00:00Z'), endDate: new Date('2002-01-15T00:00:00Z') },
     });
-    const cls = await prisma.schoolClass.create({ data: { name: `10Z${RUN}`, gradeId: grade.id, schoolYearId: y.id, homeroomTeacherId: BigInt(tH.id) } });
+    const cls = await prisma.schoolClass.create({ data: { section: `Z${RUN}`, gradeId: grade.id, schoolYearId: y.id, homeroomTeacherId: BigInt(tH.id) } });
     await prisma.classEnrollment.create({ data: { studentId: BigInt(s1.id), classId: cls.id } });
     const p = await prisma.reportPeriod.create({
       data: { schoolYearId: y.id, semesterId: sem.id, name: `Cũ ${RUN}`, kind: 'MID', fromDate: sem.startDate, toDate: sem.endDate, createdBy: BigInt(tH.id) },

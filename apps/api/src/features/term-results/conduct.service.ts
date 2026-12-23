@@ -17,11 +17,12 @@ import { byVietnameseName, ScoresService } from '../scores/scores.service.js';
 import type { ReopenConductInput, SaveConductInput } from './dto/term-results.dto.js';
 import { TermResultsService } from './term-results.service.js';
 import { semesterName } from '../../common/utils/semester-name.js';
+import { className, type ClassNameParts } from '../academic/class-name.js';
 
 const NOT_HOMEROOM = 'Chỉ giáo viên chủ nhiệm của lớp mới đánh giá rèn luyện';
 
 interface ConductAccess {
-  cls: { id: bigint; name: string; schoolYearId: bigint; homeroomTeacherId: bigint | null } & Required<Pick<HomeroomFacts, 'homeroomTeacher'>>;
+  cls: ClassNameParts & { id: bigint; schoolYearId: bigint; homeroomTeacherId: bigint | null } & Required<Pick<HomeroomFacts, 'homeroomTeacher'>>;
   semester: { id: bigint; number: number; endDate: Date; schoolYear: { name: string } };
   view: ScoreView;
   homeroom: boolean;
@@ -152,7 +153,7 @@ export class ConductService {
       action: 'conduct.save',
       targetType: 'class',
       targetId: access.cls.id.toString(),
-      params: { class: access.cls.name, semester: semesterName(access.semester), ...result, refreshed },
+      params: { class: className(access.cls), semester: semesterName(access.semester), ...result, refreshed },
       ok: true,
       ip,
     });
@@ -173,7 +174,7 @@ export class ConductService {
         [
           {
             userId: access.cls.homeroomTeacherId,
-            title: `Ban giám hiệu mở lại đánh giá rèn luyện lớp ${access.cls.name}`,
+            title: `Ban giám hiệu mở lại đánh giá rèn luyện lớp ${className(access.cls)}`,
             body: `${semesterName(access.semester)}: thầy/cô sửa được rèn luyện trong ${input.days} ngày. Lý do: ${input.reason}`,
           },
         ],
@@ -186,7 +187,7 @@ export class ConductService {
       action: 'conduct.reopen',
       targetType: 'class',
       targetId: access.cls.id.toString(),
-      params: { class: access.cls.name, semester: semesterName(access.semester), days: input.days, reason: input.reason },
+      params: { class: className(access.cls), semester: semesterName(access.semester), days: input.days, reason: input.reason },
       ok: true,
       ip,
     });
@@ -199,7 +200,7 @@ export class ConductService {
     if (!can(actor, 'score:enter') && !can(actor, 'score:read:all')) assertPermission(actor, 'score:read:all');
     const reader = can(actor, 'score:read:all');
     const [cls, semester] = await Promise.all([
-      this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } } }),
+      this.prisma.schoolClass.findUnique({ where: { id: parseId(classId) }, include: { grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } } }),
       this.prisma.semester.findUnique({ where: { id: parseId(semesterId) }, include: { schoolYear: true } }),
     ]);
     if (!cls) {
@@ -281,7 +282,7 @@ export class ConductService {
     });
     return {
       classId: access.cls.id.toString(),
-      className: access.cls.name,
+      className: className(access.cls),
       schoolYearName: access.semester.schoolYear.name,
       semesterId: access.semester.id.toString(),
       semesterName: semesterName(access.semester),

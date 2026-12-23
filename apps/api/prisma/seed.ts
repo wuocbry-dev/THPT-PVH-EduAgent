@@ -13,6 +13,7 @@ import { hashPassword } from '../src/features/auth/password.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createPgAdapter } from '../src/infrastructure/database/pg-adapter.js';
 import { ensureCombination, ensureRoomKind } from '../src/features/academic/catalog.js';
+import { classSection } from '../src/features/academic/class-name.js';
 
 const prisma = new PrismaClient({
   adapter: createPgAdapter(process.env.DATABASE_URL),
@@ -246,10 +247,10 @@ async function seedAcademic(users: Map<Role, bigint>) {
   const classIds = new Map<string, bigint>();
   for (const c of SAMPLE_CLASSES) {
     const cls = await prisma.schoolClass.upsert({
-      where: { schoolYearId_name: { schoolYearId: year.id, name: c.name } },
+      where: { schoolYearId_gradeId_section: { schoolYearId: year.id, gradeId: grade10.id, section: classSection(c.name, 10) } },
       update: {},
       create: {
-        name: c.name,
+        section: classSection(c.name, 10),
         gradeId: grade10.id,
         schoolYearId: year.id,
         combinationId: await ensureCombination(prisma, c.combo),

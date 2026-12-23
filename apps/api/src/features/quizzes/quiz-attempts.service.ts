@@ -17,12 +17,13 @@ import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.ser
 import type { AnswerInput, AvailableQuery, SubmitInput } from './dto/quizzes.dto.js';
 import { acceptsAnswers, attemptDeadline, canTake, grade, openQuizWhere, quizWindow, shuffled, type QuizStudent } from './quiz-rules.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
+import { CLASS_NAME_SELECT, className } from '../academic/class-name.js';
 
 const SUMMARY_INCLUDE = {
   subject: { select: { name: true } },
   libraryItem: { select: { title: true } },
   creator: { select: { fullName: true } },
-  classes: { select: { classId: true, class: { select: { name: true } } } },
+  classes: { select: { classId: true, class: { select: { ...CLASS_NAME_SELECT } } } },
   _count: { select: { questions: true } },
 } satisfies Prisma.QuizInclude;
 
@@ -59,7 +60,7 @@ export class QuizAttemptsService {
         subjectName: q.subject.name,
         gradeLevel: q.gradeLevel,
         audience: q.audience as QuizAvailableDto['audience'],
-        audienceLabel: libraryAudienceLabel(q.audience, q.gradeLevels, q.classes.map((c) => c.class.name)),
+        audienceLabel: libraryAudienceLabel(q.audience, q.gradeLevels, q.classes.map((c) => className(c.class))),
         durationMinutes: q.durationMinutes,
         maxAttempts: q.maxAttempts,
         questionCount: q._count.questions,
