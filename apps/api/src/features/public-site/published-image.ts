@@ -1,8 +1,9 @@
+import { mediaKindOf } from '@pvh/shared';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 
 export interface PublishedMedia {
   id: bigint;
-  url: string;
+  storageKey: string;
   size: number;
   // Bài đã đăng chứa media (mới nhất), để trang chủ dẫn "Xem trong bài viết"; null = tải riêng cho banner.
   postSlug: string | null;
@@ -19,21 +20,22 @@ export async function findPublishedMedia(
   if (!/^\d{1,18}$/.test(mediaId)) return null;
   const media = await prisma.media.findUnique({
     where: { id: BigInt(mediaId) },
-    select: { id: true, url: true, storageKey: true, status: true, kind: true, size: true, forSite: true },
+    select: { id: true, storageKey: true, status: true, mimeType: true, size: true, forSite: true },
   });
-  if (!media || media.status !== 'READY' || media.kind !== kind) return null;
-  if (media.forSite) return { id: media.id, url: media.url, size: media.size, postSlug: null };
+  if (!media || media.status !== 'READY' || mediaKindOf(media.mimeType) !== kind) return null;
+  const found = { id: media.id, storageKey: media.storageKey, size: Number(media.size) };
+  if (media.forSite) return { ...found, postSlug: null };
   const post = await prisma.post.findFirst({
     where: {
       status: 'PUBLISHED',
-      OR: [...(kind === 'IMAGE' ? [{ thumbnailUrl: media.url }] : []), { content: { contains: media.storageKey } }],
+      OR: [...(kind === 'IMAGE' ? [{ thumbnailMediaId: media.id }] : []), { content: { contains: media.storageKey } }],
     },
     orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
     select: { slug: true },
   });
-  return post ? { id: media.id, url: media.url, size: media.size, postSlug: post.slug } : null;
+  return post ? { ...found, postSlug: post.slug } : null;
 }
 
-export async function findPublishedImage(prisma: PrismaService, mediaId: string): Promise<{ id: bigint; url: string } | null> {
+export async function findPublishedImage(prisma: PrismaService, mediaId: string): Promise<PublishedMedia | null> {
   return findPublishedMedia(prisma, mediaId, 'IMAGE');
 }

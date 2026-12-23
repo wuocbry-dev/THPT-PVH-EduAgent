@@ -1,6 +1,6 @@
 // Chuyển ảnh đã tải lên trước đây (thư mục uploads/) sang Cloudflare R2. Chạy một lần sau khi cấu hình R2:
 //   pnpm --filter api media:migrate --dry-run   (chỉ in ra việc sẽ làm, không đổi gì)
-//   pnpm --filter api media:migrate             (đẩy file lên R2, đổi media.url và URL trong bài viết)
+//   pnpm --filter api media:migrate             (đẩy file lên R2, đổi URL trong bài viết)
 // Chạy lại nhiều lần vẫn an toàn.
 import 'dotenv/config';
 import { ConfigService } from '@nestjs/config';
@@ -41,7 +41,7 @@ try {
     log: console.log,
   });
   console.log(
-    `\nKết quả: ${report.uploaded} file ${dryRun ? 'sẽ đẩy' : 'đã đẩy'}, ${report.mediaUpdated} media và ${report.postsUpdated} bài viết ${dryRun ? 'sẽ đổi' : 'đã đổi'} URL, ${report.missing.length} file thiếu.`,
+    `\nKết quả: ${report.uploaded} file ${dryRun ? 'sẽ đẩy' : 'đã đẩy'}, ${report.postsUpdated} bài viết ${dryRun ? 'sẽ đổi' : 'đã đổi'} URL, ${report.missing.length} file thiếu.`,
   );
   if (report.missing.length > 0) {
     console.log(`File thiếu trên đĩa (các URL này giữ nguyên):\n${report.missing.map((k) => `  - ${k}`).join('\n')}`);

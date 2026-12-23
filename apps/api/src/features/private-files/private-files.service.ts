@@ -89,7 +89,7 @@ export class PrivateFilesService {
         ownerId: BigInt(user.id),
         filename: safeFilename(input.filename, type.ext),
         mimeType: type.mime,
-        size: input.size,
+        size: BigInt(input.size),
       },
     });
     const upload = await this.files.presignPut({ id: row.id.toString(), key, mimeType: type.mime, size: input.size, route: 'files' });
@@ -114,7 +114,7 @@ export class PrivateFilesService {
   // Kiểm tệp đã lên kho: có thật, đúng kích thước, đúng loại theo nội dung. Sai thì xoá object và bản ghi.
   async complete(user: AuthUser, id: string): Promise<PrivateFileDto> {
     const row = await this.prisma.privateFile.findUnique({ where: { id: parseId(id) } });
-    if (!row || row.ownerId.toString() !== user.id) throw new NotFoundException('Không tìm thấy tệp');
+    if (!row || row.ownerId?.toString() !== user.id) throw new NotFoundException('Không tìm thấy tệp');
     if (row.status === 'READY') return toPrivateFileDto(row);
     const reject = async (message: string): Promise<never> => {
       await this.files.delete(row.key).catch(() => undefined);
@@ -123,7 +123,7 @@ export class PrivateFilesService {
     };
     const head = await this.files.head(row.key);
     if (!head) throw new BadRequestException('Chưa thấy tệp được tải lên');
-    if (head.size !== row.size || head.size > PRIVATE_FILE_MAX_BYTES) return reject('Kích thước tệp không khớp với khai báo');
+    if (head.size !== Number(row.size) || head.size > PRIVATE_FILE_MAX_BYTES) return reject('Kích thước tệp không khớp với khai báo');
     const declared = attachmentTypeByMime(row.mimeType);
     const bytes = await this.files.readHead(row.key, declared?.needsFullFile ? head.size : SNIFF_BYTES);
     const detected = bytes ? ATTACHMENT_TYPES.find((t) => t.matches(bytes)) : undefined;
@@ -177,7 +177,7 @@ export class PrivateFilesService {
           ownerId: BigInt(user.id),
           filename: safeFilename(filename, type.ext),
           mimeType: type.mime,
-          size: buffer.length,
+          size: BigInt(buffer.length),
           status: 'READY',
         },
       });
@@ -206,8 +206,8 @@ export class PrivateFilesService {
 
   // Đọc toàn bộ tệp (đã kiểm người đọc ở nơi gọi). Dùng để đọc chữ tài liệu hoặc chép sang kho công khai khi được yêu cầu.
   async readBuffer(file: PrivateFile): Promise<Buffer> {
-    const bytes = await this.files.readHead(file.key, file.size);
-    if (!bytes || bytes.length !== file.size) throw new NotFoundException('Không đọc được tệp trong kho');
+    const bytes = await this.files.readHead(file.key, Number(file.size));
+    if (!bytes || bytes.length !== Number(file.size)) throw new NotFoundException('Không đọc được tệp trong kho');
     return bytes;
   }
 
@@ -281,7 +281,7 @@ export class PrivateFilesService {
 }
 
 export function toPrivateFileDto(row: PrivateFile): PrivateFileDto {
-  return { id: row.id.toString(), filename: row.filename, mimeType: row.mimeType, size: row.size };
+  return { id: row.id.toString(), filename: row.filename, mimeType: row.mimeType, size: Number(row.size) };
 }
 
 // Tên hiển thị khi tải về: bỏ thẻ, ký tự điều khiển, dấu đường dẫn; luôn đúng đuôi theo loại thật.

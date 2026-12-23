@@ -265,7 +265,7 @@ model Post {
   slug             String     @unique @db.VarChar(255)
   summary          String?    @db.VarChar(500)
   content          String
-  thumbnailUrl     String?    @map("thumbnail_url") @db.VarChar(500)
+  thumbnailMediaId BigInt?    @map("thumbnail_media_id")
   // Bước 30: chú thích hiện dưới ảnh đại diện ở trang xem bài.
   thumbnailCaption String?    @map("thumbnail_caption") @db.VarChar(300)
   status           PostStatus @default(DRAFT)
@@ -282,13 +282,18 @@ model Post {
   category    Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   author      User             @relation("PostAuthor", fields: [authorId], references: [id])
   reviewer    User?            @relation("PostReviewer", fields: [reviewerId], references: [id])
-  media       Media[]
+  thumbnail   Media?           @relation("PostThumbnail", fields: [thumbnailMediaId], references: [id], onDelete: SetNull)
+  media       Media[]          @relation("PostMedia")
   attachments PostAttachment[]
   revisions   PostRevision[]
   socialPosts SocialPost[]
 
   // Scheduler quét bài SCHEDULED có publish_at đã đến hạn.
   @@index([status, publishAt])
+  @@index([categoryId])
+  @@index([authorId])
+  @@index([reviewerId])
+  @@index([thumbnailMediaId])
   @@map("posts")
 }
 
@@ -304,6 +309,7 @@ enum MediaKind {
   VIDEO
   // Bước 30: tệp đính kèm của bài (PDF, DOCX, XLSX, PPTX; nhận dạng bằng magic bytes, không nhận tệp có macro).
   DOCUMENT
+  AUDIO
 
   @@map("media_kind")
 }
@@ -334,10 +340,8 @@ model PostRevision {
   title            String   @db.VarChar(255)
   summary          String?  @db.VarChar(500)
   content          String
-  thumbnailUrl     String?  @map("thumbnail_url") @db.VarChar(500)
+  thumbnailMediaId BigInt?  @map("thumbnail_media_id")
   thumbnailCaption String?  @map("thumbnail_caption") @db.VarChar(300)
-  // [{ mediaId, name }] theo thứ tự hiển thị.
-  attachments      Json
   editorId         BigInt   @map("editor_id")
   note             String?  @db.VarChar(300)
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -345,7 +349,12 @@ model PostRevision {
   post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
   editor User @relation("PostRevisionEditor", fields: [editorId], references: [id])
 
+  thumbnail   Media?                   @relation(fields: [thumbnailMediaId], references: [id], onDelete: SetNull)
+  attachments PostRevisionAttachment[]
+
   @@unique([postId, version])
+  @@index([thumbnailMediaId])
+  @@index([editorId])
   @@map("post_revisions")
 }
 
@@ -353,26 +362,31 @@ model Media {
   id          BigInt            @id @default(autoincrement())
   postId      BigInt?           @map("post_id")
   uploadedBy  BigInt            @map("uploaded_by")
-  url         String            @db.VarChar(500)
   // Khoá object trong kho lưu trữ (R2: tên object; local: tên file trong uploads/). Sinh ngẫu nhiên, không dùng tên file người dùng.
   storageKey  String            @unique @map("storage_key") @db.VarChar(120)
   status      MediaStatus       @default(PENDING)
-  kind        MediaKind         @default(IMAGE)
-  mimeType    String            @map("mime_type") @db.VarChar(80)
-  size        Int
+  mimeType    String            @map("mime_type") @db.VarChar(120)
+  size        BigInt            @map("size_bytes")
   // Bước 49: ảnh/video quản trị tải lên riêng cho banner trang chủ (công khai, không cần nằm trong bài viết nào).
   forSite     Boolean           @default(false) @map("for_site")
   // Bước 50: kích thước ảnh đọc từ phần đầu tệp lúc tải lên (EXIF Orientation 5–8 đã đổi chỗ); video/tệp để trống. CHECK > 0.
   width       Int?
   height      Int?
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
-  post        Post?             @relation(fields: [postId], references: [id], onDelete: SetNull)
+  post        Post?             @relation("PostMedia", fields: [postId], references: [id], onDelete: SetNull)
   uploader    User              @relation(fields: [uploadedBy], references: [id])
   attachments PostAttachment[]
   socialCards SocialPost[]      @relation("SocialCardMedia")
   socialPosts SocialPostMedia[]
 
-  @@index([status, createdAt])
+  fileType             FileType                 @relation(fields: [mimeType], references: [mime], onDelete: Restrict)
+  thumbnailOf          Post[]                   @relation("PostThumbnail")
+  thumbnailOfRevisions PostRevision[]
+  revisionAttachments  PostRevisionAttachment[]
+
+  @@index([uploadedBy])
+  @@index([postId])
+  @@index([mimeType])
   @@map("media")
 }
 
@@ -569,21 +583,24 @@ model TaskComment {
 
 model PrivateFile {
   id        BigInt      @id @default(autoincrement())
-  key       String      @unique @map("storage_key") @db.VarChar(80)
-  purpose   String      @db.VarChar(30) // TASK_SUBMISSION | ANNOUNCEMENT
-  ownerId   BigInt      @map("owner_id")
+  key       String      @unique @map("storage_key") @db.VarChar(120)
+  purpose   FilePurpose
+  ownerId   BigInt?     @map("owner_id")
   filename  String      @db.VarChar(200)
   mimeType  String      @map("mime_type") @db.VarChar(120)
-  size      Int
+  size      BigInt      @map("size_bytes")
+  // SHA-256 của tệp (tài liệu thư viện: chống trùng, phát hiện tệp gốc đổi).
+  sha256    String?     @db.Char(64)
   status    MediaStatus @default(PENDING)
   createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
-  owner             User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner             User?                    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  fileType          FileType                 @relation(fields: [mimeType], references: [mime], onDelete: Restrict)
   submissionFiles   TaskSubmissionFile[]
   announcementFiles AnnouncementAttachment[]
 
-  @@index([ownerId, status])
-  @@index([status, createdAt])
+  @@index([ownerId])
+  @@index([mimeType])
   @@map("private_files")
 }
 
@@ -3116,4 +3133,39 @@ enum RemindType {
   OVERDUE
 
   @@map("remind_type")
+}
+
+model PostRevisionAttachment {
+  revisionId  BigInt       @map("revision_id")
+  mediaId     BigInt       @map("media_id")
+  displayName String       @map("display_name") @db.VarChar(150)
+  sortOrder   Int          @default(0) @map("sort_order") @db.SmallInt
+  revision    PostRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  media       Media        @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@id([revisionId, mediaId])
+  @@index([mediaId])
+  @@map("post_revision_attachments")
+}
+
+// Danh mục loại tệp hệ thống nhận: MIME, nhóm, đuôi tệp, dung lượng tối đa.
+model FileType {
+  mime         String        @id @map("mime_type") @db.VarChar(120)
+  kind         MediaKind
+  extension    String        @unique @db.VarChar(10)
+  maxBytes     BigInt        @map("max_bytes")
+  media        Media[]
+  privateFiles PrivateFile[]
+
+  @@map("file_types")
+}
+
+enum FilePurpose {
+  TASK_SUBMISSION
+  ANNOUNCEMENT
+  AGENT_SOURCE
+  LIBRARY
+  LIBRARY_CANDIDATE
+
+  @@map("file_purpose")
 }

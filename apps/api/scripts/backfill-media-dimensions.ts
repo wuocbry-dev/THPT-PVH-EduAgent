@@ -24,7 +24,7 @@ const config = new ConfigService(env) as never;
 const storage: StorageService = env.STORAGE_DRIVER === 'r2' ? new R2StorageService(config) : new LocalStorageService(config);
 const prisma = new PrismaClient({ adapter: createPgAdapter(env.DATABASE_URL) });
 
-const missingWhere: Prisma.MediaWhereInput = { kind: 'IMAGE', status: 'READY', OR: [{ width: null }, { height: null }] };
+const missingWhere: Prisma.MediaWhereInput = { fileType: { kind: 'IMAGE' }, status: 'READY', OR: [{ width: null }, { height: null }] };
 
 async function sizeOf(key: string, size: number) {
   const head = await storage.readHead(key, Math.min(size, IMAGE_SIZE_HEAD_BYTES));
@@ -53,7 +53,7 @@ try {
     for (const row of rows) {
       let size: Awaited<ReturnType<typeof sizeOf>> = null;
       try {
-        size = await sizeOf(row.storageKey, row.size);
+        size = await sizeOf(row.storageKey, Number(row.size));
       } catch {
         size = null;
       }

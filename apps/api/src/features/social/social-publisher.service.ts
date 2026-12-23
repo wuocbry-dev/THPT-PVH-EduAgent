@@ -214,13 +214,13 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     }
   }
 
-  private async remindZalo(id: bigint, userId: bigint | null, title: string, text: string, card: { storageKey: string; size: number } | null): Promise<void> {
+  private async remindZalo(id: bigint, userId: bigint | null, title: string, text: string, card: { storageKey: string; size: bigint } | null): Promise<void> {
     if (!userId) return;
     const { chatId, url } = await this.recipient(userId, id);
     const body = `Tới giờ đăng Zalo bài #${id}. Chép chữ, tải ảnh rồi đăng lên Zalo OA của trường, xong bấm "Đã đăng lên Zalo".`;
     if (chatId && this.telegram.enabled) {
       try {
-        const image = card ? await this.storage.readHead(card.storageKey, card.size) : null;
+        const image = card ? await this.storage.readHead(card.storageKey, Number(card.size)) : null;
         const buttons = isPublicHttps(url) ? [{ text: 'Mở trang', url }] : [];
         if (image) await this.telegram.sendPhoto(chatId, image, defang(`Zalo: ${title}`), buttons);
         await this.telegram.sendText(chatId, defang(`${title}\n\n${text}`));
@@ -234,11 +234,11 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     await this.notifications.notify([{ userId, title: `Tới giờ đăng Zalo: ${title.slice(0, 120)}`, body: `${body} Xem: ${url}` }], 'web');
   }
 
-  private async photoBytes(items: ({ storageKey: string; size: number; mimeType: string } | null)[]): Promise<{ bytes: Buffer; mime: string }[]> {
+  private async photoBytes(items: ({ storageKey: string; size: bigint; mimeType: string } | null)[]): Promise<{ bytes: Buffer; mime: string }[]> {
     const out: { bytes: Buffer; mime: string }[] = [];
     for (const m of items) {
       if (!m) continue;
-      const bytes = await this.storage.readHead(m.storageKey, m.size);
+      const bytes = await this.storage.readHead(m.storageKey, Number(m.size));
       if (bytes) out.push({ bytes, mime: m.mimeType });
     }
     return out;

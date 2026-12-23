@@ -26,7 +26,7 @@ import {
   stripHtml,
 } from '../../common/utils/sanitize-content.js';
 import { slugify } from '../../common/utils/slugify.js';
-import type { Media, Prisma } from '../../generated/prisma/client.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { QueueService } from '../../infrastructure/queue/queue.service.js';
 import { RevalidateService } from '../../infrastructure/revalidate/revalidate.service.js';
@@ -54,10 +54,13 @@ import {
   PostTransitionError,
   POST_RULES,
 } from './posts.state-machine.js';
+import { mediaUrl, OF_KIND, type MediaFile } from '../media/media-file.js';
+import { withHistoryPurge } from '../../infrastructure/database/purge-history.js';
 
 const WITH_RELATIONS = {
   author: { select: { fullName: true } },
   category: { select: { name: true } },
+  thumbnail: { select: { storageKey: true } },
   attachments: {
     orderBy: { sortOrder: 'asc' },
     include: { media: { select: { mimeType: true, size: true } } },
@@ -90,7 +93,7 @@ interface PreparedAttachment {
 
 interface PreparedDraft {
   content?: string;
-  thumbnailUrl?: string | null;
+  thumbnailMediaId?: bigint | null;
   attachments?: PreparedAttachment[];
   images: number;
   videos: number;
@@ -110,16 +113,6 @@ export interface UpdateOptions {
   note?: string | null;
   // Media được dùng lại dù không do người sửa tải lên (khôi phục: media đã có trong các phiên bản của bài).
   extraMedia?: Set<string>;
-}
-
-// Nội dung một phiên bản (bảng post_revisions).
-interface RevisionData {
-  title: string;
-  summary: string | null;
-  content: string;
-  thumbnailUrl: string | null;
-  thumbnailCaption: string | null;
-  attachments: { mediaId: string; name: string }[];
 }
 
 // Dữ liệu kèm theo các thao tác chuyển trạng thái.
@@ -185,7 +178,7 @@ export class PostsService {
       take: MAX_LIST,
       include: WITH_RELATIONS,
     });
-    return posts.map((p) => toPostDto(p, user));
+    return posts.map((p) => toPostDto(this.storage, p, user));
   }
 
   async get(user: AuthUser, id: string): Promise<PostDto> {
@@ -195,7 +188,7 @@ export class PostsService {
       throw new ForbiddenException('Bạn không có quyền xem bài viết này');
     }
     // Bước 50: người duyệt/biên tập thấy đúng bố cục ảnh như trang công khai (lúc lưu normalizePostHtml bỏ width/height).
-    const dto = toPostDto(post, user);
+    const dto = toPostDto(this.storage, post, user);
     return { ...dto, content: await contentWithImageSizes(this.prisma, this.storage, dto.content) };
   }
 
@@ -220,7 +213,7 @@ export class PostsService {
           title,
           summary: input.summary ? stripHtml(input.summary) : null,
           content: prepared.content!,
-          thumbnailUrl: prepared.thumbnailUrl ?? null,
+          thumbnailMediaId: prepared.thumbnailMediaId ?? null,
           thumbnailCaption: cleanCaption(input.thumbnailCaption),
           categoryId,
           slug,
@@ -239,7 +232,7 @@ export class PostsService {
       videos: prepared.videos,
       attachments: prepared.attachments?.length ?? 0,
     });
-    return toPostDto(post, user);
+    return toPostDto(this.storage, post, user);
   }
 
   // Bài nháp do agent tạo (Telegram/web). Ảnh/video đặt tại chỗ trong nội dung bằng data-media-id; media gửi kèm mà nội
@@ -263,7 +256,7 @@ export class PostsService {
       include: WITH_RELATIONS,
       orderBy: { id: 'desc' },
     });
-    if (recent) return { ...toPostDto(recent, user), duplicate: true };
+    if (recent) return { ...toPostDto(this.storage, recent, user), duplicate: true };
 
     const post = await this.createDraft(user, { ...input, thumbnailMediaId: await this.defaultThumbnail(user, input) }, meta);
     return { ...post, duplicate: false };
@@ -300,7 +293,7 @@ export class PostsService {
     if (post.authorId.toString() !== user.id) {
       throw new ForbiddenException('Chỉ xem được bài viết của chính bạn');
     }
-    return toPostDto(post, user);
+    return toPostDto(this.storage, post, user);
   }
 
   // ── Đường lưu chung (bước 30) ────────────────────────────────────────────────────────────────
@@ -318,7 +311,7 @@ export class PostsService {
     for (const id of extraMedia ?? []) inPost.add(id);
     const out: PreparedDraft = { images: 0, videos: 0 };
     const extraIds = input.mediaIds ?? [];
-    let extraDocs: Media[] = [];
+    let extraDocs: MediaFile[] = [];
 
     if (input.content !== undefined || extraIds.length > 0) {
       const html = input.content ?? existing?.content ?? '';
@@ -349,14 +342,14 @@ export class PostsService {
     }
 
     if (input.thumbnailMediaId !== undefined) {
-      if (!input.thumbnailMediaId) out.thumbnailUrl = null;
+      if (!input.thumbnailMediaId) out.thumbnailMediaId = null;
       else {
         const [thumb] = await this.media.resolveForPost(user, [input.thumbnailMediaId], { inPost });
         if (thumb.kind !== 'IMAGE') throw new BadRequestException('Ảnh đại diện phải là ảnh');
-        out.thumbnailUrl = thumb.url;
+        out.thumbnailMediaId = thumb.id;
       }
     } else if (input.thumbnailUrl !== undefined) {
-      out.thumbnailUrl = await this.thumbnailOrThrow(input.thumbnailUrl);
+      out.thumbnailMediaId = await this.thumbnailOrThrow(input.thumbnailUrl);
     }
 
     if (input.attachments !== undefined || extraDocs.length > 0) {
@@ -387,12 +380,9 @@ export class PostsService {
   private async mediaIdsOfPost(post: PostRow): Promise<Set<string>> {
     const ids = new Set([...mediaIdsInContent(post.content), ...post.attachments.map((a) => a.mediaId.toString())]);
     const keys = collectMediaRefs(post.content, (url) => this.storage.keyFromUrl(url)).keys;
-    const urls = post.thumbnailUrl ? [post.thumbnailUrl] : [];
-    if (keys.length > 0 || urls.length > 0) {
-      const rows = await this.prisma.media.findMany({
-        where: { OR: [{ storageKey: { in: keys } }, { url: { in: urls } }] },
-        select: { id: true },
-      });
+    if (post.thumbnailMediaId) ids.add(post.thumbnailMediaId.toString());
+    if (keys.length > 0) {
+      const rows = await this.prisma.media.findMany({ where: { storageKey: { in: keys } }, select: { id: true } });
       for (const r of rows) ids.add(r.id.toString());
     }
     return ids;
@@ -452,8 +442,8 @@ export class PostsService {
       if (summary !== post.summary) data.summary = summary;
     }
     if (prepared.content !== undefined && prepared.content !== post.content) data.content = prepared.content;
-    if (prepared.thumbnailUrl !== undefined && prepared.thumbnailUrl !== post.thumbnailUrl) {
-      data.thumbnailUrl = prepared.thumbnailUrl;
+    if (prepared.thumbnailMediaId !== undefined && prepared.thumbnailMediaId !== post.thumbnailMediaId) {
+      data.thumbnailMediaId = prepared.thumbnailMediaId;
     }
     if (input.thumbnailCaption !== undefined) {
       const caption = cleanCaption(input.thumbnailCaption);
@@ -468,12 +458,14 @@ export class PostsService {
         ? prepared.attachments
         : undefined;
     const changed = [...Object.keys(data), ...(attachments ? ['attachments'] : [])];
-    if (changed.length === 0 && to === post.status) return { post: toPostDto(post, user), changed };
+    if (changed.length === 0 && to === post.status) return { post: toPostDto(this.storage, post, user), changed };
     // Mỗi lần nội dung đổi thì thêm một phiên bản (đổi chuyên mục thôi thì không).
     const contentChanged = changed.some((f) => f !== 'categoryId');
     if (action === 'revise' && post.status === 'PUBLISHED' && contentChanged) data.revisedAt = new Date();
 
-    const updated = await this.apply(post, { ...data, status: to }, attachments, contentChanged ? { editorId: BigInt(user.id), note: opts.note ?? null } : undefined);
+    // Bài bị từ chối sửa xong về nháp: lý do từ chối chỉ đi cùng trạng thái REJECTED.
+    const status = { status: to, ...(to === 'REJECTED' ? {} : { rejectReason: null }) };
+    const updated = await this.apply(post, { ...data, ...status }, attachments, contentChanged ? { editorId: BigInt(user.id), note: opts.note ?? null } : undefined);
     await this.record(user, action === 'revise' ? 'revise' : 'update', updated, meta, {
       fields: changed,
       status: action === 'revise' ? post.status : undefined,
@@ -489,7 +481,7 @@ export class PostsService {
         );
       }
     }
-    return { post: toPostDto(updated, user), changed };
+    return { post: toPostDto(this.storage, updated, user), changed };
   }
 
   // ── Phiên bản (bước 36) ─────────────────────────────────────────────────────────────────────
@@ -520,8 +512,8 @@ export class PostsService {
       to,
       title: { from: a.title, to: b.title },
       summary: { from: a.summary, to: b.summary },
-      thumbnailChanged: a.thumbnailUrl !== b.thumbnailUrl || a.thumbnailCaption !== b.thumbnailCaption,
-      attachmentsChanged: JSON.stringify(a.attachments) !== JSON.stringify(b.attachments),
+      thumbnailChanged: a.thumbnailMediaId !== b.thumbnailMediaId || a.thumbnailCaption !== b.thumbnailCaption,
+      attachmentsChanged: JSON.stringify(attachmentsOf(a)) !== JSON.stringify(attachmentsOf(b)),
       blocks: diffBlocks(a.content, b.content),
     };
   }
@@ -531,7 +523,7 @@ export class PostsService {
   async restoreRevision(user: AuthUser, id: string, version: number, meta: ActionMeta = {}): Promise<PostDto> {
     const post = await this.revisionAccess(user, id);
     const rev = await this.revisionOrThrow(post.id, version);
-    const data = rev.attachments as unknown as RevisionData['attachments'];
+    const data = attachmentsOf(rev);
     const ids = revisionMediaIds(rev.content, data);
     const alive = new Set(
       (await this.prisma.media.findMany({ where: { id: { in: ids.map((x) => BigInt(x)) }, status: 'READY' }, select: { id: true } })).map((m) =>
@@ -542,14 +534,13 @@ export class PostsService {
     const lostInContent = revisionMediaIds(rev.content, []).filter((x) => !alive.has(x));
     if (lostInContent.length) lostInContent.forEach((x) => lost.push(`ảnh/video #${x} trong nội dung`));
     for (const a of data) if (!alive.has(a.mediaId)) lost.push(`tệp đính kèm "${a.name}"`);
-    if (rev.thumbnailUrl && !(await this.prisma.media.count({ where: { url: rev.thumbnailUrl, status: 'READY' } }))) lost.push('ảnh đại diện');
     if (lost.length) throw new BadRequestException(`Không khôi phục được bản ${version}: media đã bị xoá (${lost.join('; ')})`);
 
     // Media đã từng có trong các phiên bản của bài được dùng lại (dù do người khác tải lên).
-    const all = await this.prisma.postRevision.findMany({ where: { postId: post.id }, select: { content: true, attachments: true } });
-    const extra = new Set(all.flatMap((r) => revisionMediaIds(r.content, r.attachments as unknown as RevisionData['attachments'])));
-    const thumb = rev.thumbnailUrl ? await this.prisma.media.findFirst({ where: { url: rev.thumbnailUrl, status: 'READY' }, select: { id: true } }) : null;
-    if (thumb) extra.add(thumb.id.toString());
+    const all = await this.prisma.postRevision.findMany({ where: { postId: post.id }, select: { content: true, attachments: REVISION_ATTACHMENTS } });
+    const extra = new Set(all.flatMap((r) => revisionMediaIds(r.content, attachmentsOf(r))));
+    const thumbnailMediaId = rev.thumbnailMediaId?.toString() ?? null;
+    if (thumbnailMediaId) extra.add(thumbnailMediaId);
     const { post: restored } = await this.updateDraft(
       user,
       id,
@@ -557,7 +548,7 @@ export class PostsService {
         title: rev.title,
         summary: rev.summary,
         content: rev.content,
-        thumbnailMediaId: thumb ? thumb.id.toString() : null,
+        thumbnailMediaId,
         thumbnailCaption: rev.thumbnailCaption,
         attachments: data.map((a) => ({ mediaId: a.mediaId, name: a.name })),
       },
@@ -577,7 +568,7 @@ export class PostsService {
   }
 
   private async revisionOrThrow(postId: bigint, version: number) {
-    const rev = await this.prisma.postRevision.findUnique({ where: { postId_version: { postId, version } } });
+    const rev = await this.prisma.postRevision.findUnique({ where: { postId_version: { postId, version } }, include: { attachments: REVISION_ATTACHMENTS } });
     if (!rev) throw new NotFoundException(`Không có phiên bản ${version}`);
     return rev;
   }
@@ -654,7 +645,7 @@ export class PostsService {
     if (to === 'PUBLISHED' || post.status === 'PUBLISHED') {
       await this.revalidate.revalidate('posts');
     }
-    return toPostDto(updated, user);
+    return toPostDto(this.storage, updated, user);
   }
 
   private emitSubmitted(postId: string): void {
@@ -789,9 +780,7 @@ export class PostsService {
     const post = await this.findOrThrow(id);
     this.authorize(user, post, 'delete');
     await this.emitRemoved(post.id, 'delete');
-    const { count } = await this.prisma.post.deleteMany({
-      where: { id: post.id, status: post.status },
-    });
+    const { count } = await withHistoryPurge(this.prisma, (tx) => tx.post.deleteMany({ where: { id: post.id, status: post.status } }));
     if (count === 0) throw staleError();
     await this.record(user, 'delete', post, meta, {
       title: post.title,
@@ -888,14 +877,14 @@ export class PostsService {
   }
 
   // Ảnh đại diện phải là ảnh đã tải lên và hoàn tất kiểm tra (bản ghi media READY), không nhận địa chỉ tùy ý.
-  private async thumbnailOrThrow(url: string | null | undefined): Promise<string | null | undefined> {
-    if (!url) return url;
-    const media = await this.prisma.media.findFirst({
-      where: { url, kind: 'IMAGE', status: 'READY' },
-      select: { id: true },
-    });
+  private async thumbnailOrThrow(url: string | null | undefined): Promise<bigint | null> {
+    if (!url) return null;
+    const storageKey = this.storage.keyFromUrl(url);
+    const media = storageKey
+      ? await this.prisma.media.findFirst({ where: { storageKey, status: 'READY', ...OF_KIND.IMAGE }, select: { id: true } })
+      : null;
     if (!media) throw new BadRequestException('Ảnh đại diện phải là ảnh đã tải lên');
-    return url;
+    return media.id;
   }
 
   private async categoryIdOrThrow(
@@ -953,10 +942,13 @@ const sameAttachments = (next: PreparedAttachment[], current: PostRow['attachmen
   next.length === current.length &&
   next.every((a, i) => a.mediaId === current[i].mediaId && a.displayName === current[i].displayName);
 
+const REVISION_ATTACHMENTS = { select: { mediaId: true, displayName: true }, orderBy: { sortOrder: 'asc' } } as const;
+const attachmentsOf = (rev: { attachments: { mediaId: bigint; displayName: string }[] }) =>
+  rev.attachments.map((a) => ({ mediaId: a.mediaId.toString(), name: a.displayName }));
+
 // Thêm phiên bản kế tiếp của bài (chỉ thêm; trigger CSDL chặn sửa).
 async function addRevision(tx: Prisma.TransactionClient, post: PostRow, editorId: bigint, note: string | null): Promise<void> {
   const last = await tx.postRevision.findFirst({ where: { postId: post.id }, orderBy: { version: 'desc' }, select: { version: true } });
-  const attachments: RevisionData['attachments'] = post.attachments.map((a) => ({ mediaId: a.mediaId.toString(), name: a.displayName }));
   await tx.postRevision.create({
     data: {
       postId: post.id,
@@ -964,9 +956,9 @@ async function addRevision(tx: Prisma.TransactionClient, post: PostRow, editorId
       title: post.title,
       summary: post.summary,
       content: post.content,
-      thumbnailUrl: post.thumbnailUrl,
+      thumbnailMediaId: post.thumbnailMediaId,
       thumbnailCaption: post.thumbnailCaption,
-      attachments: attachments as unknown as Prisma.InputJsonValue,
+      attachments: { create: post.attachments.map((a) => ({ mediaId: a.mediaId, displayName: a.displayName, sortOrder: a.sortOrder })) },
       editorId,
       note: note?.trim().slice(0, 300) || null,
     },
@@ -981,7 +973,7 @@ function writeAttachments(tx: Prisma.TransactionClient, postId: bigint, items: P
 }
 
 // `viewer` có mặt thì tính sẵn các thao tác được phép; trang công khai không có.
-function toPostDto(post: PostRow, viewer?: AuthUser): PostDto {
+function toPostDto(storage: StorageService, post: PostRow, viewer?: AuthUser): PostDto {
   const authorId = post.authorId.toString();
   return {
     id: post.id.toString(),
@@ -995,7 +987,7 @@ function toPostDto(post: PostRow, viewer?: AuthUser): PostDto {
     reviewerId: viewer ? (post.reviewerId?.toString() ?? null) : null,
     categoryId: post.categoryId?.toString() ?? null,
     categoryName: post.category?.name ?? null,
-    thumbnailUrl: post.thumbnailUrl,
+    thumbnailUrl: mediaUrl(storage, post.thumbnail),
     thumbnailCaption: post.thumbnailCaption,
     rejectReason: viewer ? post.rejectReason : null,
     source: post.source,
@@ -1003,7 +995,7 @@ function toPostDto(post: PostRow, viewer?: AuthUser): PostDto {
       mediaId: a.mediaId.toString(),
       name: a.displayName,
       mimeType: a.media.mimeType,
-      size: a.media.size,
+      size: Number(a.media.size),
     })),
     publishAt: post.publishAt?.toISOString() ?? null,
     publishedAt: post.publishedAt?.toISOString() ?? null,

@@ -44,7 +44,7 @@ import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { activeTeacherProfileWhere, activeTeacherWhere } from '../academic/teacher.js';
 import { currentSemester } from '../academic/semester.js';
 import { semesterName } from '../../common/utils/semester-name.js';
-import { CLASS_NAME_SELECT, CLASS_ORDER, className } from '../academic/class-name.js';
+import { CLASS_ORDER, className } from '../academic/class-name.js';
 import { adjustmentClasses } from '../scores/adjustment-class.js';
 import { loadSlots, recheckSlots } from '../timetable/slots.js';
 

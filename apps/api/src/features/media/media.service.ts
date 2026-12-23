@@ -28,7 +28,6 @@ import {
 } from '../../common/utils/image-dimensions.js';
 import { parseId } from '../../common/utils/parse-id.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
-import type { Media } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import {
   detectMediaType,
@@ -41,6 +40,8 @@ import { LocalStorageService } from '../../infrastructure/storage/local-storage.
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { AuditLogService, type AuditChannel } from '../audit-log/audit-log.service.js';
 import type { PresignInput } from './dto/media.dto.js';
+import { kindOfMime, OF_KIND, toMediaFile, type MediaFile } from './media-file.js';
+import { withHistoryPurge } from '../../infrastructure/database/purge-history.js';
 
 const MAX_LIST = 60;
 // Mỗi người chỉ được giữ tối đa ngần này yêu cầu tải lên chưa hoàn tất (chống tạo bản ghi rác).
@@ -98,18 +99,17 @@ export class MediaService {
     }
 
     const key = newStorageKey(type);
-    const media = await this.prisma.media.create({
+    const row = await this.prisma.media.create({
       data: {
-        url: this.storage.publicUrl(key),
         storageKey: key,
         status: 'PENDING',
-        kind: type.kind,
         mimeType: type.mime,
-        size: input.size,
+        size: BigInt(input.size),
         forSite: opts.forSite ?? false,
         uploadedBy: BigInt(user.id),
       },
     });
+    const media = this.file(row);
     const upload = await this.storage.presignPut({
       id: media.id.toString(),
       key,
@@ -205,7 +205,7 @@ export class MediaService {
       where: { id: media.id, status: 'PENDING' },
       data: { status: 'READY', width: size?.width ?? null, height: size?.height ?? null },
     });
-    const ready = await this.prisma.media.findUniqueOrThrow({ where: { id: media.id } });
+    const ready = this.file(await this.prisma.media.findUniqueOrThrow({ where: { id: media.id } }));
     if (count === 1) {
       await this.record(user, 'media.upload', ready, meta, {
         url: ready.url,
@@ -218,12 +218,12 @@ export class MediaService {
   }
 
   // Bước 49: hoàn tất media tải riêng cho banner; id của media thường → 404 (không dùng đường này để hoàn tất file của bài).
-  async completeSite(user: AuthUser, id: string, meta: ActionMeta, check: UploadPermissionCheck): Promise<Media> {
+  async completeSite(user: AuthUser, id: string, meta: ActionMeta, check: UploadPermissionCheck): Promise<MediaFile> {
     check(user);
     const found = await this.prisma.media.findFirst({ where: { id: parseId(id), forSite: true }, select: { id: true } });
     if (!found) throw new NotFoundException('Không tìm thấy file');
     await this.complete(user, id, meta, check);
-    return this.prisma.media.findUniqueOrThrow({ where: { id: found.id } });
+    return this.file(await this.prisma.media.findUniqueOrThrow({ where: { id: found.id } }));
   }
 
   // Tạo bản ghi từ dữ liệu phía server (vd. bot Telegram nhận ảnh): tự nhận dạng loại, kiểm tra dung lượng, tải lên kho.
@@ -244,21 +244,20 @@ export class MediaService {
 
     const key = newStorageKey(type);
     await this.storage.putObject(key, buffer, type.mime);
-    let media: Media;
+    let media: MediaFile;
     try {
-      media = await this.prisma.media.create({
+      const row = await this.prisma.media.create({
         data: {
-          url: this.storage.publicUrl(key),
           storageKey: key,
           status: 'READY',
-          kind: type.kind,
           mimeType: type.mime,
-          size: buffer.length,
+          size: BigInt(buffer.length),
           uploadedBy: BigInt(user.id),
           // Bước 50: cả tệp đã trong bộ nhớ (ảnh Telegram, ảnh bìa dựng từ PDF…).
           ...(type.kind === 'IMAGE' ? (readImageSize(buffer) ?? {}) : {}),
         },
       });
+      media = this.file(row);
     } catch (err) {
       await this.storage.delete(key).catch(() => undefined);
       throw err;
@@ -274,7 +273,7 @@ export class MediaService {
 
   // Media để gắn vào bài (bot Telegram, tool của agent): chỉ file của chính người dùng và đã hoàn tất kiểm tra.
   // Giữ đúng thứ tự `ids`; ném lỗi tiếng Việt nếu có id không hợp lệ.
-  async resolveOwnReady(user: AuthUser, ids: string[]): Promise<Media[]> {
+  async resolveOwnReady(user: AuthUser, ids: string[]): Promise<MediaFile[]> {
     return this.resolveForPost(user, ids, { allowOthers: false });
   }
 
@@ -285,7 +284,7 @@ export class MediaService {
     user: AuthUser,
     ids: string[],
     opts: { inPost?: ReadonlySet<string>; allowOthers?: boolean } = {},
-  ): Promise<Media[]> {
+  ): Promise<MediaFile[]> {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return [];
     const rows = await this.prisma.media.findMany({
@@ -302,15 +301,15 @@ export class MediaService {
         `Có tệp không tồn tại, không phải của bạn hoặc chưa sẵn sàng (mã ${bad.slice(0, 5).join(', ')})`,
       );
     }
-    return unique.map((id) => usable.find((r) => r.id.toString() === id)!);
+    return unique.map((id) => this.file(usable.find((r) => r.id.toString() === id)!));
   }
 
   // HTML dự phòng cho media gửi kèm mà nội dung chưa đặt vào chỗ nào (hành vi cũ: nối cuối bài): nhiều ảnh thành album,
   // một ảnh thành khối ảnh, video thành khối video. Dùng tham chiếu data-media-id; server dựng URL khi lưu bài.
-  mediaHtml(items: Media[]): string {
+  mediaHtml(items: MediaFile[]): string {
     const images = items.filter((m) => m.kind === 'IMAGE');
     const videos = items.filter((m) => m.kind === 'VIDEO');
-    const img = (m: Media) => `<img data-media-id="${m.id}" alt="">`;
+    const img = (m: MediaFile) => `<img data-media-id="${m.id}" alt="">`;
     const parts: string[] = [];
     for (let i = 0; i < images.length; i += POST_GALLERY_MAX) {
       const chunk = images.slice(i, i + POST_GALLERY_MAX);
@@ -332,13 +331,13 @@ export class MediaService {
       where: {
         status: 'READY',
         forSite: false,
-        kind: kind ?? { in: ['IMAGE', 'VIDEO'] },
+        ...(kind ? OF_KIND[kind] : OF_KIND.VISUAL),
         ...(can(user, 'post:approve') ? {} : { uploadedBy: BigInt(user.id) }),
       },
       orderBy: { id: 'desc' },
       take: MAX_LIST,
     });
-    return items.map(toMediaDto);
+    return items.map((m) => toMediaDto(this.file(m)));
   }
 
   // Xoá bản ghi và object; từ chối nếu file đang được bài đã đăng/hẹn giờ dùng (báo rõ bài nào).
@@ -351,26 +350,27 @@ export class MediaService {
 
   // ── Bước 49: ảnh/video quản trị tải lên riêng cho banner trang chủ (người gọi kiểm quyền setting:manage trước) ──
 
-  listSite(): Promise<Media[]> {
-    return this.prisma.media.findMany({
-      where: { status: 'READY', forSite: true, kind: { in: ['IMAGE', 'VIDEO'] } },
+  async listSite(): Promise<MediaFile[]> {
+    const rows = await this.prisma.media.findMany({
+      where: { status: 'READY', forSite: true, ...OF_KIND.VISUAL },
       orderBy: { id: 'desc' },
       take: MAX_LIST,
     });
+    return rows.map((m) => this.file(m));
   }
 
   async removeSite(user: AuthUser, id: string, meta: ActionMeta = {}): Promise<void> {
     const media = await this.prisma.media.findFirst({ where: { id: parseId(id), forSite: true } });
     if (!media) throw new NotFoundException('Không tìm thấy file');
-    await this.removeUnused(user, media, meta);
+    await this.removeUnused(user, this.file(media), meta);
   }
 
-  private async removeUnused(user: AuthUser, media: Media, meta: ActionMeta): Promise<void> {
+  private async removeUnused(user: AuthUser, media: MediaFile, meta: ActionMeta): Promise<void> {
     const using = await this.prisma.post.findMany({
       where: {
         status: { in: [...PROTECTED_POST_STATUSES] },
         OR: [
-          { thumbnailUrl: media.url },
+          { thumbnailMediaId: media.id },
           { content: { contains: media.storageKey } },
           { attachments: { some: { mediaId: media.id } } },
         ],
@@ -384,8 +384,16 @@ export class MediaService {
       );
     }
 
+    // Tệp đính kèm của một phiên bản bài là lịch sử: còn bài thì còn tệp.
+    const kept = await this.prisma.postRevisionAttachment.findFirst({
+      where: { mediaId: media.id },
+      select: { revision: { select: { post: { select: { title: true } } } } },
+    });
+    if (kept) throw new ConflictException(`Tệp đang được lưu trong lịch sử sửa của bài "${kept.revision.post.title}"`);
+
     await this.storage.delete(media.storageKey);
-    await this.prisma.media.delete({ where: { id: media.id } });
+    // Ảnh đại diện của phiên bản cũ trỏ tới ảnh này được bỏ trống theo (khoá ngoại SET NULL).
+    await withHistoryPurge(this.prisma, (tx) => tx.media.delete({ where: { id: media.id } }));
     await this.record(user, 'media.delete', media, meta, { url: media.url, kind: media.kind });
   }
 
@@ -396,18 +404,19 @@ export class MediaService {
     }
     const media = await this.prisma.media.findFirst({
       where: { storageKey: name, status: 'READY' },
-      select: { mimeType: true, kind: true },
+      select: { mimeType: true },
     });
     if (!media) throw new NotFoundException('Không tìm thấy file');
-    return { root: this.storage.dir, name, mime: media.mimeType, kind: media.kind };
+    return { root: this.storage.dir, name, mime: media.mimeType, kind: kindOfMime(media.mimeType) };
   }
 
   // Job định kỳ: xoá bản ghi chờ quá 1 giờ chưa hoàn tất cùng object mồ côi. Trả số bản ghi đã dọn.
   async cleanupStale(now = new Date()): Promise<number> {
-    const found = await this.prisma.media.findMany({
+    const rows = await this.prisma.media.findMany({
       where: { status: 'PENDING', createdAt: { lt: new Date(now.getTime() - PENDING_TTL_MS) } },
       take: 200,
     });
+    const found = rows.map((m) => this.file(m));
     // Bước 36: media còn được phiên bản bài tham chiếu (nội dung, ảnh đại diện, tệp đính kèm) coi là đang dùng.
     const used = await this.revisionsUsing(found);
     // Bước 54: ảnh thẻ và ảnh thật của bài mạng xã hội cũng là đang dùng.
@@ -458,16 +467,20 @@ export class MediaService {
     return full ? readImageSize(full) : null;
   }
 
-  private async ownedOrThrow(user: AuthUser, id: string): Promise<Media> {
+  private async ownedOrThrow(user: AuthUser, id: string): Promise<MediaFile> {
     const media = await this.prisma.media.findUnique({ where: { id: parseId(id) } });
     if (!media || (media.uploadedBy !== BigInt(user.id) && !can(user, 'post:approve'))) {
       throw new NotFoundException('Không tìm thấy file');
     }
-    return media;
+    return this.file(media);
+  }
+
+  private file(row: Parameters<typeof toMediaFile>[1]): MediaFile {
+    return toMediaFile(this.storage, row);
   }
 
   // Media nào đang được phiên bản bài (post_revisions) tham chiếu: id media → tiêu đề các bài.
-  async revisionsUsing(items: Pick<Media, 'id' | 'url' | 'storageKey'>[]): Promise<Map<string, string[]>> {
+  async revisionsUsing(items: Pick<MediaFile, 'id' | 'storageKey'>[]): Promise<Map<string, string[]>> {
     const result = new Map<string, string[]>();
     for (const m of items) {
       const rows = await this.prisma.postRevision.findMany({
@@ -475,8 +488,8 @@ export class MediaService {
           OR: [
             { content: { contains: `data-media-id="${m.id}"` } },
             { content: { contains: m.storageKey } },
-            { thumbnailUrl: m.url },
-            { attachments: { array_contains: [{ mediaId: m.id.toString() }] } },
+            { thumbnailMediaId: m.id },
+            { attachments: { some: { mediaId: m.id } } },
           ],
         },
         select: { post: { select: { title: true } } },
@@ -488,7 +501,7 @@ export class MediaService {
     return result;
   }
 
-  private async discard(media: Media): Promise<void> {
+  private async discard(media: MediaFile): Promise<void> {
     await this.storage.delete(media.storageKey);
     await this.prisma.media.deleteMany({ where: { id: media.id } });
   }
@@ -496,7 +509,7 @@ export class MediaService {
   private record(
     user: AuthUser,
     action: string,
-    media: Media,
+    media: MediaFile,
     meta: ActionMeta,
     params: Record<string, unknown>,
     ok = true,
@@ -514,7 +527,7 @@ export class MediaService {
   }
 }
 
-export function toMediaDto(media: Media): MediaDto {
+export function toMediaDto(media: MediaFile): MediaDto {
   return {
     id: media.id.toString(),
     url: media.url,

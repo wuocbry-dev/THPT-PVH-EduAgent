@@ -2,6 +2,7 @@ import type { ImageSize } from '../../common/utils/image-dimensions.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { collectMediaRefs, withImageSizes, type ImageSizeLookup } from '../posts/post-content.js';
+import { OF_KIND } from './media-file.js';
 
 // Bước 50 – tra kích thước ảnh trong bảng `media` (một truy vấn) để chèn vào nội dung/DTO lúc ĐỌC; không ghi gì.
 export async function lookupImageSizes(
@@ -15,7 +16,7 @@ export async function lookupImageSizes(
   if (ids.length === 0 && keys.length === 0) return { byId, byKey };
   const rows = await prisma.media.findMany({
     where: {
-      kind: 'IMAGE',
+      ...OF_KIND.IMAGE,
       width: { not: null },
       height: { not: null },
       OR: [...(ids.length > 0 ? [{ id: { in: ids } }] : []), ...(keys.length > 0 ? [{ storageKey: { in: keys } }] : [])],
@@ -38,20 +39,3 @@ export async function contentWithImageSizes(prisma: PrismaService, storage: Stor
   return withImageSizes(html, await lookupImageSizes(prisma, refs), keyFromUrl);
 }
 
-// Kích thước ảnh theo URL (ảnh đại diện của bài): tra theo khoá object của URL.
-export async function imageSizesByUrl(
-  prisma: PrismaService,
-  storage: StorageService,
-  urls: readonly (string | null | undefined)[],
-): Promise<(url: string | null | undefined) => ImageSize | null> {
-  const keyOf = new Map<string, string>();
-  for (const url of urls) {
-    const key = url ? storage.keyFromUrl(url) : null;
-    if (url && key) keyOf.set(url, key);
-  }
-  const { byKey } = await lookupImageSizes(prisma, { keys: [...keyOf.values()] });
-  return (url) => {
-    const key = url ? keyOf.get(url) : undefined;
-    return key ? (byKey.get(key) ?? null) : null;
-  };
-}

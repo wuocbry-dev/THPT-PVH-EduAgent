@@ -52,12 +52,14 @@ import { parseOr400, SocialAccountsService } from './social-accounts.service.js'
 import { SocialCardsService } from './social-cards.service.js';
 import { SocialOccasionsService } from './social-occasions.service.js';
 import { aggregateSocialStatus, isZaloUrl, normalizeSocialText, normalizeZaloTitle, publishAtProblem } from './social-rules.js';
+import { StorageService } from '../../infrastructure/storage/storage.service.js';
+import { mediaUrl, OF_KIND } from '../media/media-file.js';
 
 const INCLUDE = {
   post: { select: { id: true, title: true, slug: true, status: true, publishAt: true, publishedAt: true } },
   event: { select: { id: true, title: true, startAt: true, audience: true } },
-  cardMedia: { select: { id: true, url: true } },
-  media: { orderBy: { position: 'asc' }, include: { media: { select: { id: true, url: true, width: true, height: true } } } },
+  cardMedia: { select: { id: true, storageKey: true } },
+  media: { orderBy: { position: 'asc' }, include: { media: { select: { id: true, storageKey: true, width: true, height: true } } } },
   targets: { orderBy: { channel: 'asc' }, include: { doer: { select: { fullName: true } } } },
   creator: { select: { fullName: true } },
   scheduler: { select: { fullName: true } },
@@ -88,6 +90,7 @@ export class SocialPostsService implements OnModuleInit {
     private readonly actions: AgentActionsService,
     private readonly occasions: SocialOccasionsService,
     @Inject(SOCIAL_CHANNEL) private readonly channel: SocialChannelDriver,
+    private readonly storage: StorageService,
     config: ConfigService<Env, true>,
   ) {
     this.webOrigin = config.get('WEB_ORIGIN', { infer: true }).replace(/\/+$/, '');
@@ -414,7 +417,7 @@ export class SocialPostsService implements OnModuleInit {
     const r = await this.resolveSource(source);
     const post = r.postId ? await this.prisma.post.findUniqueOrThrow({ where: { id: r.postId }, select: { slug: true, status: true } }) : null;
     const photos = r.postId
-      ? await this.prisma.media.findMany({ where: { postId: r.postId, kind: 'IMAGE', status: 'READY' }, select: { id: true, url: true, width: true, height: true }, orderBy: { id: 'asc' }, take: 24 })
+      ? await this.prisma.media.findMany({ where: { postId: r.postId, ...OF_KIND.IMAGE, status: 'READY' }, select: { id: true, storageKey: true, width: true, height: true }, orderBy: { id: 'asc' }, take: 24 })
       : [];
     const shares = r.postId || r.eventId
       ? await this.prisma.socialPost.findMany({
@@ -426,7 +429,7 @@ export class SocialPostsService implements OnModuleInit {
       : [];
     return {
       source: { kind: q.kind, id: q.id ?? null, title: r.title, date: r.date?.toISOString() ?? null, url: r.url, status: post?.status ?? null },
-      photos: photos.map((m) => ({ mediaId: m.id.toString(), url: m.url, width: m.width, height: m.height })),
+      photos: photos.map((m) => ({ mediaId: m.id.toString(), url: this.storage.publicUrl(m.storageKey), width: m.width, height: m.height })),
       shares: shares.map((s) => ({
         id: s.id.toString(),
         status: s.status as SocialStatus,
@@ -447,16 +450,16 @@ export class SocialPostsService implements OnModuleInit {
     assertPermission(actor, 'social:publish');
     const resolved = await this.resolveSource(source);
     if (resolved.postId) {
-      const post = await this.prisma.post.findUniqueOrThrow({ where: { id: resolved.postId }, select: { title: true, summary: true, content: true, thumbnailUrl: true, thumbnailCaption: true } });
+      const post = await this.prisma.post.findUniqueOrThrow({ where: { id: resolved.postId }, select: { title: true, summary: true, content: true, thumbnailMediaId: true, thumbnailCaption: true } });
       const body = stripHtml(post.content).replace(/\s+/g, ' ').slice(0, 1500);
-      const media = await this.prisma.media.findMany({ where: { postId: resolved.postId, kind: 'IMAGE', status: 'READY' }, select: { id: true, url: true, width: true, height: true }, orderBy: { id: 'asc' }, take: 12 });
+      const media = await this.prisma.media.findMany({ where: { postId: resolved.postId, ...OF_KIND.IMAGE, status: 'READY' }, select: { id: true, storageKey: true, width: true, height: true }, orderBy: { id: 'asc' }, take: 12 });
       return {
         kind: 'POST',
         lines: [`Tiêu đề: ${post.title}`, post.summary ? `Sapo: ${post.summary}` : '', `Đoạn đầu: ${body}`].filter(Boolean),
         max: resolved.max,
         postId: resolved.postId,
         photos: media.map((m) => {
-          const cover = !!post.thumbnailUrl && post.thumbnailUrl === m.url;
+          const cover = post.thumbnailMediaId === m.id;
           return { id: m.id.toString(), width: m.width, height: m.height, cover, caption: cover && post.thumbnailCaption ? post.thumbnailCaption.slice(0, 200) : null };
         }),
       };
@@ -664,8 +667,8 @@ export class SocialPostsService implements OnModuleInit {
       cardMotif: r.cardMotif,
       occasion: this.occasionDto(r),
       cardMediaId: r.cardMediaId?.toString() ?? null,
-      cardUrl: r.cardMedia?.url ?? null,
-      photos: r.media.map((m) => ({ mediaId: m.mediaId.toString(), url: m.media.url, width: m.media.width, height: m.media.height })),
+      cardUrl: mediaUrl(this.storage, r.cardMedia),
+      photos: r.media.map((m) => ({ mediaId: m.mediaId.toString(), url: this.storage.publicUrl(m.media.storageKey), width: m.media.width, height: m.media.height })),
       publishAt: r.publishAt?.toISOString() ?? null,
       status,
       createdByName: r.creator.fullName,

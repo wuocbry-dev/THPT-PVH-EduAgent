@@ -35,6 +35,7 @@ import { matchAudience, type AudienceMatch } from './audience-match.js';
 import type { CreateAnnouncementInput, MarkReadInput, UpdateAnnouncementInput } from './dto/announcements.dto.js';
 import { CLASS_NAME_SELECT, classNameOf } from '../academic/class-name.js';
 import { GRADE_LEVEL, gradeIdOf, levelOf } from '../academic/grade.js';
+import { withHistoryPurge } from '../../infrastructure/database/purge-history.js';
 
 const INBOX_LIMIT = 60;
 // Bước 43: dòng notifications là bản sao tin Telegram của thông báo quan trọng → không hiện/đếm trong hộp (null phải giữ lại).
@@ -498,7 +499,7 @@ export class AnnouncementsService {
   async remove(user: AuthUser, id: string, ip?: string): Promise<void> {
     assertPermission(user, 'announcement:send');
     const row = await this.ownOrManaged(user, id, 'Bạn chỉ xoá được thông báo do mình gửi');
-    await this.prisma.announcement.delete({ where: { id: row.id } });
+    await withHistoryPurge(this.prisma, (tx) => tx.announcement.delete({ where: { id: row.id } }));
     await this.files.purge(row.attachments.map((a) => a.fileId));
     await this.record(user, 'announcement.delete', row, ip);
   }

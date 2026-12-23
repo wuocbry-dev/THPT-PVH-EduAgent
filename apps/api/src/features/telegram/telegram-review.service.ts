@@ -48,6 +48,8 @@ export function excerptOf(html: string, max = EXCERPT_CHARS): string {
 
 // isPublicHttps chuyển sang common/utils/public-url.ts (dùng được ở module không phụ thuộc Telegram); giữ export cũ.
 import { isPublicHttps } from '../../common/utils/public-url.js';
+import { StorageService } from '../../infrastructure/storage/storage.service.js';
+import { mediaUrl } from '../media/media-file.js';
 export { isPublicHttps };
 
 const errorText = (err: unknown) =>
@@ -74,6 +76,7 @@ export class TelegramReviewService implements OnApplicationBootstrap {
     private readonly limiter: TelegramRateLimiter,
     private readonly config: ConfigService<Env, true>,
     private readonly moduleRef: ModuleRef,
+    private readonly storage: StorageService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -195,7 +198,7 @@ export class TelegramReviewService implements OnApplicationBootstrap {
   private async loadPost(id: string) {
     return this.prisma.post.findUnique({
       where: { id: BigInt(id) },
-      include: { author: { select: { fullName: true } }, category: { select: { name: true } } },
+      include: { author: { select: { fullName: true } }, category: { select: { name: true } }, thumbnail: { select: { storageKey: true } } },
     });
   }
 
@@ -278,10 +281,11 @@ export class TelegramReviewService implements OnApplicationBootstrap {
   }
 
   // Toàn văn bài (chia nhỏ ≤ 4096 ký tự), kèm ảnh đại diện nếu có URL công khai tuyệt đối; video chỉ hiện dòng kèm liên kết.
-  private async sendFull(chatId: string, post: { title: string; content: string; thumbnailUrl: string | null; author: { fullName: string } }) {
+  private async sendFull(chatId: string, post: { title: string; content: string; thumbnail: { storageKey: string } | null; author: { fullName: string } }) {
     const bot = this.bot;
-    if (post.thumbnailUrl && isPublicHttps(post.thumbnailUrl)) {
-      await bot.bot!.api.sendPhoto(chatId, post.thumbnailUrl).catch((err: unknown) => this.logger.warn(`Không gửi được ảnh đại diện: ${String(err)}`));
+    const thumbnail = mediaUrl(this.storage, post.thumbnail);
+    if (thumbnail && isPublicHttps(thumbnail)) {
+      await bot.bot!.api.sendPhoto(chatId, thumbnail).catch((err: unknown) => this.logger.warn(`Không gửi được ảnh đại diện: ${String(err)}`));
     }
     const videos = [...post.content.matchAll(/<video\b[^>]*\bsrc="([^"]+)"/gi)].map((m) => m[1]);
     const body = htmlToText(post.content) || '(bài chưa có chữ)';

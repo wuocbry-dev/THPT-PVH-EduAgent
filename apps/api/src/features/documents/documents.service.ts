@@ -14,7 +14,7 @@ const CAPTION_MAX = 200;
 export const toAgentDocument = (row: PrivateFile, caption?: string): AgentDocument => ({
   fileId: row.id.toString(),
   name: row.filename.slice(0, NAME_MAX),
-  size: row.size,
+  size: Number(row.size),
   mimeType: row.mimeType,
   ...(caption ? { caption: caption.slice(0, CAPTION_MAX) } : {}),
 });

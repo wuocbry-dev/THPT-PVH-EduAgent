@@ -22,9 +22,8 @@ import {
   type PublicSettingsDto,
 } from '@pvh/shared';
 import { RateLimitService } from '../../infrastructure/rate-limit/rate-limit.service.js';
-import type { ImageSize } from '../../common/utils/image-dimensions.js';
 import { stripHtml } from '../../common/utils/sanitize-content.js';
-import { contentWithImageSizes, imageSizesByUrl } from '../media/media-sizes.js';
+import { contentWithImageSizes } from '../media/media-sizes.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { LocalStorageService } from '../../infrastructure/storage/local-storage.service.js';
@@ -34,10 +33,12 @@ import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { GUEST, publishedWhere } from '../library/library-audience.js';
 import { findPublishedImage, findPublishedMedia } from './published-image.js';
 import { className } from '../academic/class-name.js';
+import { mediaUrl, OF_KIND, toMediaFile } from '../media/media-file.js';
 
 const WITH_RELATIONS = {
   author: { select: { fullName: true } },
   category: { select: { name: true, slug: true } },
+  thumbnail: { select: { storageKey: true, width: true, height: true } },
 } satisfies Prisma.PostInclude;
 
 type PublishedPost = Prisma.PostGetPayload<{ include: typeof WITH_RELATIONS }>;
@@ -92,9 +93,8 @@ export class PublicSiteService {
         take: query.pageSize,
       }),
     ]);
-    const sizeOf = await imageSizesByUrl(this.prisma, this.storage, posts.map((p) => p.thumbnailUrl));
     return {
-      items: posts.map((p) => toSummary(p, sizeOf)),
+      items: posts.map((p) => toSummary(this.storage, p)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -121,12 +121,9 @@ export class PublicSiteService {
         })
       : [];
     // Bước 50: kích thước ảnh chèn lúc đọc (nội dung trong CSDL không đổi).
-    const [sizeOf, content] = await Promise.all([
-      imageSizesByUrl(this.prisma, this.storage, [post.thumbnailUrl, ...related.map((r) => r.thumbnailUrl)]),
-      contentWithImageSizes(this.prisma, this.storage, post.content),
-    ]);
+    const content = await contentWithImageSizes(this.prisma, this.storage, post.content);
     return {
-      ...toSummary(post, sizeOf),
+      ...toSummary(this.storage, post),
       summary: post.summary,
       content,
       authorName: post.author.fullName,
@@ -136,9 +133,9 @@ export class PublicSiteService {
         id: a.mediaId.toString(),
         name: a.displayName,
         mimeType: a.media.mimeType,
-        size: a.media.size,
+        size: Number(a.media.size),
       })),
-      related: related.map((r) => toSummary(r, sizeOf)),
+      related: related.map((r) => toSummary(this.storage, r)),
     };
   }
 
@@ -150,7 +147,7 @@ export class PublicSiteService {
     }
     const attachment = /^\d{1,18}$/.test(mediaId)
       ? await this.prisma.postAttachment.findFirst({
-          where: { mediaId: BigInt(mediaId), post: { slug, status: 'PUBLISHED' }, media: { status: 'READY', kind: 'DOCUMENT' } },
+          where: { mediaId: BigInt(mediaId), post: { slug, status: 'PUBLISHED' }, media: { status: 'READY', ...OF_KIND.DOCUMENT } },
           include: { media: { select: { storageKey: true, mimeType: true } } },
         })
       : null;
@@ -207,11 +204,11 @@ export class PublicSiteService {
     // Ảnh/video banner: chỉ trả URL (không lộ mã media) khi media còn nằm trong một bài đã đăng.
     const hero = stored.get('site.hero_media_id');
     const image = hero ? await findPublishedImage(this.prisma, hero) : null;
-    if (image) out['site.hero_image_url'] = image.url;
+    if (image) out['site.hero_image_url'] = this.storage.publicUrl(image.storageKey);
     const videoId = stored.get('site.hero_video_id');
     const video = videoId ? await findPublishedMedia(this.prisma, videoId, 'VIDEO') : null;
     if (video) {
-      out['site.hero_video_url'] = video.url;
+      out['site.hero_video_url'] = this.storage.publicUrl(video.storageKey);
       if (video.postSlug) out['site.hero_video_post'] = video.postSlug;
     }
     // Bước 41: cờ hiển thị ô "Hỏi nhà trường" (đổi cấu hình nào cũng làm mới cache "settings" của web).
@@ -228,25 +225,23 @@ export class PublicSiteService {
       where: { status: 'PUBLISHED' },
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       take: 100,
-      select: { slug: true, title: true, thumbnailUrl: true, content: true },
+      select: { slug: true, title: true, thumbnail: { select: { storageKey: true } }, content: true },
     });
     const firstPostOfKey = new Map<string, { slug: string; title: string }>();
     for (const post of posts) {
-      const urls = [
-        ...(post.thumbnailUrl ? [post.thumbnailUrl] : []),
-        ...[...post.content.matchAll(SRC_ATTR)].map((m) => m[1].replaceAll('&amp;', '&')),
+      const keys = [
+        post.thumbnail?.storageKey ?? null,
+        ...[...post.content.matchAll(SRC_ATTR)].map((m) => this.storage.keyFromUrl(m[1].replaceAll('&amp;', '&'))),
       ];
-      for (const url of urls) {
-        const key = this.storage.keyFromUrl(url);
+      for (const key of keys) {
         if (key && !firstPostOfKey.has(key)) firstPostOfKey.set(key, { slug: post.slug, title: post.title });
       }
     }
     if (firstPostOfKey.size === 0) return [];
     const rows = await this.prisma.media.findMany({
-      where: { storageKey: { in: [...firstPostOfKey.keys()] }, status: 'READY', kind: { in: ['IMAGE', 'VIDEO'] } },
-      select: { id: true, storageKey: true, url: true, kind: true, size: true, width: true, height: true },
+      where: { storageKey: { in: [...firstPostOfKey.keys()] }, status: 'READY', ...OF_KIND.VISUAL },
     });
-    const byKey = new Map(rows.map((r) => [r.storageKey, r]));
+    const byKey = new Map(rows.map((r) => [r.storageKey, toMediaFile(this.storage, r)]));
     const items: GalleryItemDto[] = [];
     for (const [key, post] of firstPostOfKey) {
       const row = byKey.get(key);
@@ -356,11 +351,11 @@ export class PublicSiteService {
     const allKeys = [...new Set(keysOf.flat())];
     const videos = allKeys.length
       ? await this.prisma.media.findMany({
-          where: { storageKey: { in: allKeys }, status: 'READY', kind: 'VIDEO' },
-          select: { storageKey: true, url: true },
+          where: { storageKey: { in: allKeys }, status: 'READY', ...OF_KIND.VIDEO },
+          select: { storageKey: true },
         })
       : [];
-    const urlOfKey = new Map(videos.map((v) => [v.storageKey, v.url]));
+    const urlOfKey = new Map(videos.map((v) => [v.storageKey, this.storage.publicUrl(v.storageKey)]));
     const out: PublicVideoDto[] = [];
     const seen = new Set<string>();
     for (const [i, post] of posts.entries()) {
@@ -399,14 +394,14 @@ export class PublicSiteService {
   }
 }
 
-function toSummary(post: PublishedPost, sizeOf: (url: string | null) => ImageSize | null): PublicPostSummaryDto {
-  const thumb = sizeOf(post.thumbnailUrl);
+function toSummary(storage: StorageService, post: PublishedPost): PublicPostSummaryDto {
+  const thumb = post.thumbnail;
   return {
     id: post.id.toString(),
     slug: post.slug,
     title: post.title,
     excerpt: post.summary || excerptOf(post.content),
-    thumbnailUrl: post.thumbnailUrl,
+    thumbnailUrl: mediaUrl(storage, thumb),
     thumbnailWidth: thumb?.width ?? null,
     thumbnailHeight: thumb?.height ?? null,
     categoryName: post.category?.name ?? null,

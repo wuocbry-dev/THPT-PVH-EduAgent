@@ -21,7 +21,6 @@ import {
   type ScoreRowDto,
   type ScoreSheetDto,
   type ScoreStatus,
-  type ScoreVerdict,
 } from '@pvh/shared';
 import { describeError } from '../../common/logging/log-format.js';
 import { assertPermission, can } from '../../common/guards/permission.js';
