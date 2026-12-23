@@ -8,7 +8,7 @@
     "build": "pnpm -r run build",
     "lint": "pnpm -r run lint",
     "test": "pnpm --filter api test && pnpm --filter api test:e2e",
-    "db:up": "docker compose up -d",
+    "db:up": "docker compose up -d postgres redis",
     "db:migrate": "pnpm --filter api db:migrate",
     "db:seed": "pnpm --filter api db:seed",
     "db:studio": "pnpm --filter api db:studio"

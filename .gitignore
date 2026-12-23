@@ -36,3 +36,7 @@ skills-lock.json
 .taste-skill/
 .vscode/
 Flutter_docs/
+
+# Tệp sao lưu CSDL nạp vào Docker (dữ liệu cá nhân, điểm) – chỉ giữ hướng dẫn
+docker/initdb/*
+!docker/initdb/README.md

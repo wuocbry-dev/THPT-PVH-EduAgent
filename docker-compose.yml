@@ -1,20 +1,96 @@
-# Hạ tầng cho môi trường phát triển: PostgreSQL + Redis (BullMQ)
+# Chạy cả dự án (CSDL, Redis, API, web):  docker compose up -d --build   → http://localhost:3000
+# Chỉ chạy hạ tầng để dev bằng pnpm dev:   pnpm db:up                     (PostgreSQL + Redis)
+# Đổi cổng khi bị trùng: đặt WEB_PORT, DB_PORT, REDIS_PORT trong tệp .env cạnh tệp này.
+name: pvh-eduagent
+
 services:
   postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: pvh
       POSTGRES_PASSWORD: pvh
       POSTGRES_DB: pvh_eduagent
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Tệp sao lưu đặt ở đây được nạp khi CSDL còn trống (xem docker/initdb/README.md).
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Kiểm qua TCP: lúc đang nạp dữ liệu ban đầu PostgreSQL chỉ nghe socket nên chưa tính là sẵn sàng.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pvh -d pvh_eduagent"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
+  api:
+    build:
+      context: .
+      args:
+        WEB_PORT: ${WEB_PORT:-3000}
+    image: pvh-eduagent
+    init: true
+    restart: unless-stopped
+    command: ["node", "docker/start-api.mjs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    # Khoá AI, Telegram, email, R2 (không bắt buộc): có apps/api/.env thì dùng, không có vẫn chạy được phần còn lại.
+    env_file:
+      - path: apps/api/.env
+        required: false
+    # Các giá trị dưới đây đè lên apps/api/.env vì địa chỉ và đường dẫn trong Docker khác máy thật.
+    environment:
+      # Bản chạy thử trên máy cá nhân: production bắt buộc https và SMTP (xem src/config/env.validation.ts).
+      NODE_ENV: development
+      DEV_AUTH: "false"
+      API_PORT: 4000
+      DATABASE_URL: postgresql://pvh:pvh@postgres:5432/pvh_eduagent
+      REDIS_URL: redis://redis:6379
+      WEB_ORIGIN: http://localhost:${WEB_PORT:-3000}
+      API_PUBLIC_URL: http://localhost:${WEB_PORT:-3000}
+      WEB_INTERNAL_URL: http://web:${WEB_PORT:-3000}
+      # Chỉ web đứng trước API (cổng API không mở ra ngoài Docker).
+      TRUST_PROXY: "1"
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:-pvh-docker-local-revalidate}
+      UPLOAD_DIR: /data/uploads
+      PRIVATE_UPLOAD_DIR: /data/uploads-private
+      MAIL_OUTBOX_DIR: /data/mail-outbox
+      PG_DUMP_PATH: pg_dump
+      SEED_DEMO: ${SEED_DEMO:-true}
+    volumes:
+      - appdata:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/api/system/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 180s
+
+  web:
+    image: pvh-eduagent
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    working_dir: /app/apps/web
+    command: ["node_modules/.bin/next", "start", "-p", "${WEB_PORT:-3000}"]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:${WEB_PORT:-3000}"
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:-pvh-docker-local-revalidate}
 
 volumes:
   pgdata:
+  appdata:
