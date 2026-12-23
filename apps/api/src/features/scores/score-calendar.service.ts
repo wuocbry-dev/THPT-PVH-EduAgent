@@ -16,10 +16,10 @@ import { parseId } from '../../common/utils/parse-id.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { assertYearOpen } from '../academic/school-year-guard.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
-import { SettingsService } from '../settings/settings.service.js';
 import type { DeadlineInput, LockInput } from './dto/score-views.dto.js';
-import { formulaSchema, parseFormula, type FormulaInput } from './score-formula.js';
-import { parseRankingRules, rankingRulesSchema, type RankingRulesInput } from '../term-results/ranking-rules.js';
+import { currentPolicy, isDefaultFormula, isDefaultRanking, savePolicy } from './grading-policy.js';
+import { formulaSchema, type FormulaInput } from './score-formula.js';
+import { rankingRulesSchema, type RankingRulesInput } from '../term-results/ranking-rules.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 
 // Trạng thái khoá của các đợt trong một học kỳ: hạn chung theo loại đợt và khoá sổ thủ công.
@@ -50,7 +50,6 @@ export class ScoreCalendarService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
-    private readonly settings: SettingsService,
   ) {}
 
   async gates(semesterIds: bigint[]): Promise<Map<string, SemesterGate>> {
@@ -67,48 +66,38 @@ export class ScoreCalendarService {
   }
 
   async formula(): Promise<ScoreFormula> {
-    return parseFormula(await this.settings.effective('scores.formula'));
+    return (await currentPolicy(this.prisma)).formula;
   }
 
   async formulaDto(): Promise<ScoreFormulaDto> {
-    const row = await this.prisma.systemSetting.findUnique({ where: { key: 'scores.formula' } });
-    return { ...parseFormula(row?.value), isDefault: !row, note: SCORE_FORMULA_NOTE };
+    const formula = await this.formula();
+    return { ...formula, isDefault: isDefaultFormula(formula), note: SCORE_FORMULA_NOTE };
   }
 
-  // BGH (assessment:manage) và ADMIN (setting:manage, như trang Cấu hình) sửa được; công thức không chứa điểm của ai.
+  // BGH (assessment:manage) và ADMIN (setting:manage) sửa được; công thức không chứa điểm của ai.
   async setFormula(actor: AuthUser, input: FormulaInput, ip?: string): Promise<ScoreFormulaDto> {
     if (!can(actor, 'assessment:manage') && !can(actor, 'setting:manage')) assertPermission(actor, 'assessment:manage');
     const formula = formulaSchema.parse(input);
-    const value = JSON.stringify(formula);
-    await this.prisma.systemSetting.upsert({
-      where: { key: 'scores.formula' },
-      update: { value, updatedBy: BigInt(actor.id) },
-      create: { key: 'scores.formula', value, updatedBy: BigInt(actor.id) },
-    });
+    await savePolicy(this.prisma, actor.id, { ranking: await this.ranking(), formula });
     await this.record(actor, 'score.formula.update', 'setting', null, ip, { formula });
     return this.formulaDto();
   }
 
-  // Quy tắc xếp loại, kết quả cuối năm, danh hiệu (bước 34, khoá `scores.ranking`).
+  // Quy tắc xếp loại, kết quả cuối năm, danh hiệu (bước 34): cùng một quy chế với công thức.
   async ranking(): Promise<RankingRules> {
-    return parseRankingRules(await this.settings.effective('scores.ranking'));
+    return (await currentPolicy(this.prisma)).ranking;
   }
 
   async rankingDto(): Promise<RankingRulesDto> {
-    const row = await this.prisma.systemSetting.findUnique({ where: { key: 'scores.ranking' } });
-    return { ...parseRankingRules(row?.value), isDefault: !row, note: RANKING_NOTE };
+    const rules = await this.ranking();
+    return { ...rules, isDefault: isDefaultRanking(rules), note: RANKING_NOTE };
   }
 
-  // Như công thức ĐTB: BGH (assessment:manage) hoặc ADMIN (setting:manage). Bản tổng kết đã chốt giữ quy tắc lúc chốt.
+  // Như công thức ĐTB: BGH (assessment:manage) hoặc ADMIN (setting:manage). Bản tổng kết đã chốt giữ quy chế lúc chốt.
   async setRanking(actor: AuthUser, input: RankingRulesInput, ip?: string): Promise<RankingRulesDto> {
     if (!can(actor, 'assessment:manage') && !can(actor, 'setting:manage')) assertPermission(actor, 'assessment:manage');
     const rules = rankingRulesSchema.parse(input);
-    const value = JSON.stringify(rules);
-    await this.prisma.systemSetting.upsert({
-      where: { key: 'scores.ranking' },
-      update: { value, updatedBy: BigInt(actor.id) },
-      create: { key: 'scores.ranking', value, updatedBy: BigInt(actor.id) },
-    });
+    await savePolicy(this.prisma, actor.id, { ranking: rules, formula: await this.formula() });
     await this.record(actor, 'score.ranking.update', 'setting', null, ip, { rules });
     return this.rankingDto();
   }
@@ -167,7 +156,7 @@ export class ScoreCalendarService {
     } else {
       // Đã chốt tổng kết (học kỳ này hoặc cả năm) thì không mở khoá: sửa điểm chỉ qua đề nghị điều chỉnh (bước 34).
       const finalized = await this.prisma.termResult.count({
-        where: { OR: [{ semesterId: semester.id }, { schoolYearId: semester.schoolYearId, semesterId: null }] },
+        where: { schoolYearId: semester.schoolYearId, OR: [{ term: semester.number }, { term: null }] },
       });
       if (finalized > 0) {
         throw new ConflictException('Đã chốt tổng kết nên không mở khoá sổ được; sửa điểm qua đề nghị điều chỉnh để Ban giám hiệu duyệt');

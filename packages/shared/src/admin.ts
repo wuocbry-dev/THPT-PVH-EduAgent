@@ -100,8 +100,6 @@ export const SETTING_KEYS = [
   'library.report_hide_threshold',
   'teaching.default_quota',
   'timetable.frame',
-  'scores.formula',
-  'scores.ranking',
   'report.authority_line',
   'report.show_national_motto',
   'social.enabled',
@@ -561,22 +559,6 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
     label: 'Khung tiết học',
     description: 'Các thứ học và giờ bắt đầu/kết thúc từng tiết (chỉnh ở trang Thời khoá biểu).',
     defaultValue: JSON.stringify(defaultTimetableFrame()),
-    optional: false,
-    input: 'json',
-  },
-  'scores.formula': {
-    label: 'Công thức điểm trung bình',
-    description:
-      'Hệ số từng loại đợt, số cột thường xuyên tối thiểu, cách tính cả năm và làm tròn. Mặc định theo Thông tư 22/2021 (chỉnh ở trang Hạn nhập và khoá sổ của Ban giám hiệu).',
-    defaultValue: JSON.stringify(DEFAULT_SCORE_FORMULA),
-    optional: false,
-    input: 'json',
-  },
-  'scores.ranking': {
-    label: 'Quy tắc xếp loại và tổng kết',
-    description:
-      'Ngưỡng xếp loại học tập, cách tính môn nhận xét và rèn luyện cả năm, số buổi nghỉ tối đa, mốc kiểm tra lại, danh hiệu. Mặc định theo Thông tư 22/2021 (chỉnh ở trang Hạn nhập và khoá sổ của Ban giám hiệu).',
-    defaultValue: JSON.stringify(DEFAULT_RANKING_RULES),
     optional: false,
     input: 'json',
   },

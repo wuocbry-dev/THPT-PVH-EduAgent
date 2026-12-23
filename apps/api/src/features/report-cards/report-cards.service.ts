@@ -20,7 +20,6 @@ import {
   type ReportProgressDto,
   type ReportSendResultDto,
   type ResultLevel,
-  type ScoreVerdict,
 } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
 import type { AuthUser } from '../../common/types/auth-user.js';
@@ -46,6 +45,7 @@ import type { AckInput, CreatePeriodInput, MyListQuery, PeriodListQuery, SaveEnt
 import { buildReportCard, cardHash, cleanPlainText, type CardFact, type CardOfficial, type CardSubject } from './report-card-rules.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { CLASS_NAME_SELECT, CLASS_ORDER, className, type ClassNameParts } from '../academic/class-name.js';
+import { loadTermSnapshots, type TermRow } from '../term-results/term-snapshots.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (text: string) => new Date(`${text}T00:00:00Z`);
@@ -520,11 +520,12 @@ export class ReportCardsService {
   // Đợt cuối kỳ: chỉ gửi khi tổng kết của lớp đã được BGH công bố (term_results.published_at), không chỉ "đã chốt".
   private async termBlocked(period: PeriodRow, students: Student[]): Promise<string | null> {
     if (students.length === 0) return null;
+    const inTerm = { schoolYearId: period.semester.schoolYearId, term: period.semester.number, studentId: { in: students.map((s) => s.id) } };
     const published = await this.prisma.termResult.count({
-      where: { semesterId: period.semesterId, studentId: { in: students.map((s) => s.id) }, publishedAt: { not: null } },
+      where: { ...inTerm, publishedAt: { not: null } },
     });
     if (published >= students.length) return null;
-    const finalized = await this.prisma.termResult.count({ where: { semesterId: period.semesterId, studentId: { in: students.map((s) => s.id) } } });
+    const finalized = await this.prisma.termResult.count({ where: inTerm });
     return finalized >= students.length
       ? `Tổng kết ${semesterName(period.semester)} của lớp đã chốt nhưng Ban giám hiệu chưa công bố; chỉ gửi phiếu cuối kỳ sau khi công bố`
       : `Học kỳ chưa chốt tổng kết (${semesterName(period.semester)}); phiếu cuối kỳ lấy kết quả chính thức nên chỉ gửi sau khi Ban giám hiệu chốt và công bố`;
@@ -547,7 +548,7 @@ export class ReportCardsService {
       this.header(),
       period.kind === 'MID' ? this.prisma.reportEntry.findMany({ where: { periodId: period.id, studentId: { in: ids } } }) : [],
       period.kind === 'TERM' && withOfficial
-        ? this.prisma.termResult.findMany({ where: { semesterId: period.semesterId, studentId: { in: ids }, publishedAt: { not: null } } })
+        ? loadTermSnapshots(this.prisma, { schoolYearId: period.semester.schoolYearId, term: period.semester.number, studentId: { in: ids }, publishedAt: { not: null } })
         : [],
     ]);
     // Môn của lớp ở học kỳ + môn em có điểm ở lớp cũ (điểm đi theo học sinh).
@@ -563,7 +564,7 @@ export class ReportCardsService {
     }
     const subjectList = [...subjectMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     const entryOf = new Map(entries.map((e) => [e.studentId.toString(), e]));
-    const termOf = new Map(terms.map((t) => [t.studentId.toString(), t]));
+    const termOf = new Map(terms.map((t) => [t.studentId.toString(), t.row]));
     const periodSemesterName = semesterName(period.semester);
     for (const s of students) {
       const sid = s.id.toString();
@@ -599,21 +600,15 @@ export class ReportCardsService {
     };
   }
 
-  private termOfficial(t: { learning: ResultLevel | null; conduct: ResultLevel | null; data: Prisma.JsonValue } | undefined): CardOfficial {
+  private termOfficial(t: TermRow | undefined): CardOfficial {
     if (!t) return { absences: null, conduct: null, learning: null, learningReasons: ['Chưa có tổng kết đã công bố'], comment: null };
-    const data = t.data as unknown as {
-      absences: { excused: number; unexcused: number } | null;
-      conductComment: string | null;
-      learningReasons: string[];
-      subjects: { subjectId: string; average: number | null; verdict: ScoreVerdict | null }[];
-    };
     return {
-      absences: data.absences ?? null,
+      absences: t.absences,
       conduct: t.conduct,
       learning: t.learning,
-      learningReasons: data.learningReasons ?? [],
-      comment: data.conductComment ?? null,
-      subjects: new Map((data.subjects ?? []).map((s) => [s.subjectId, { average: s.average, verdict: s.verdict }])),
+      learningReasons: t.learningReasons,
+      comment: t.conductComment,
+      subjects: new Map(t.subjects.map((s) => [s.subjectId, { average: s.average, verdict: s.verdict }])),
     };
   }
 

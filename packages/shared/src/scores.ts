@@ -267,7 +267,7 @@ export interface RegularGapRowDto {
 //   ĐTB môn học kỳ = (tổng điểm thường xuyên + 2 × giữa kỳ + 3 × cuối kỳ) / (số điểm thường xuyên + 5)
 //   số điểm thường xuyên tối thiểu: 2 (môn 35 tiết/năm ≈ 1 tiết/tuần), 3 (70 tiết/năm ≈ 2 tiết/tuần), 4 (trên 70 tiết/năm)
 //   ĐTB môn cả năm = (ĐTB học kỳ I + 2 × ĐTB học kỳ II) / 3, làm tròn 1 chữ số thập phân.
-// Đây là MẶC ĐỊNH và cấu hình được (khoá `scores.formula`); nhà trường cần đối chiếu với văn bản hiện hành.
+// Đây là MẶC ĐỊNH và cấu hình được (bảng grading_policies); nhà trường cần đối chiếu với văn bản hiện hành.
 export interface ScoreFormula {
   weights: Record<AssessmentType, number>; // hệ số theo loại đợt
   regularMin: { maxPeriodsPerWeek: number; count: number }[]; // số cột thường xuyên tối thiểu theo số tiết/tuần (tăng dần)

@@ -16,7 +16,9 @@ describe('lưu giữ dữ liệu (bước 37)', () => {
       'announcement_revisions',
       'conduct_ratings',
       'conduct_history',
-      'term_result_history',
+      'term_result_versions',
+      'term_result_subjects',
+      'grading_policies',
       'year_rollovers',
       'backups',
     ]) {

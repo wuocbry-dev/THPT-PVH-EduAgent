@@ -1,7 +1,7 @@
 import type { HomeroomProblem } from './academic.js';
 import type { ViewableYearDto } from './rollover.js';
 // Đánh giá, xếp loại và tổng kết theo Thông tư 22/2021/TT-BGDĐT (bước 34). Mọi kết quả là HÀM THUẦN tính lại từ điểm,
-// đánh giá rèn luyện và quy tắc (khoá `scores.ranking`); chỉ lưu bản chụp khi Ban giám hiệu chốt tổng kết (term_results).
+// đánh giá rèn luyện và quy tắc (bảng grading_policies); chỉ lưu bản chụp khi Ban giám hiệu chốt tổng kết (term_results).
 // Ngưỡng dưới đây là MẶC ĐỊNH, nhà trường cần đối chiếu văn bản hiện hành (RANKING_NOTE luôn hiện ở giao diện).
 import type { GradingType } from './academic.js';
 import type { AssessmentType, RosterMarkDto, ScoreAverageEntry, ScoreStatus, ScoreVerdict, ScoreView } from './scores.js';

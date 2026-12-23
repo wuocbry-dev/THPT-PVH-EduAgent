@@ -22,8 +22,6 @@ import {
   type SettingKey,
 } from '@pvh/shared';
 import { z } from 'zod';
-import { formulaSchema } from '../../scores/score-formula.js';
-import { rankingRulesSchema } from '../../term-results/ranking-rules.js';
 import { frameSchema } from '../../timetable/frame.js';
 
 // Schema kiểm tra giá trị cho từng khóa cho phép (giá trị luôn lưu dạng chuỗi trong system_settings).
@@ -215,20 +213,6 @@ export const settingValueSchemas: Record<SettingKey, z.ZodType<string>> = {
       .max(2000)
       .refine((v) => v.split(',').every((d) => isVnDate(d.trim())), 'Mỗi ngày có dạng dd/mm/yyyy, cách nhau bằng dấu phẩy'),
   ),
-  'scores.formula': z.string().refine((v) => {
-    try {
-      return formulaSchema.safeParse(JSON.parse(v)).success;
-    } catch {
-      return false;
-    }
-  }, 'Công thức điểm không hợp lệ (JSON gồm weights, regularMin, regularMinOther, yearWeights, decimals)'),
-  'scores.ranking': z.string().refine((v) => {
-    try {
-      return rankingRulesSchema.safeParse(JSON.parse(v)).success;
-    } catch {
-      return false;
-    }
-  }, 'Quy tắc xếp loại không hợp lệ (JSON gồm comment, learning, conductYear, maxAbsences, retestBelow, excellent)'),
   'academic.graduate_lock_days': z
     .string()
     .regex(/^\d{1,3}$/, 'Phải là số nguyên từ 0 đến 365')

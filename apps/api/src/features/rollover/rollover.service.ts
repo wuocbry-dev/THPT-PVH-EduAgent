@@ -17,7 +17,6 @@ import {
   type RolloverPreviewDto,
   type RolloverStatusDto,
   type RolloverSummaryDto,
-  type TermSubjectResultDto,
   type YearOutcome,
 } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
@@ -51,6 +50,7 @@ import { ensureCombination } from '../academic/catalog.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { CLASS_NAME_SELECT, CLASS_ORDER, className, classNameOf, classSection } from '../academic/class-name.js';
 import { adjustmentClasses } from '../scores/adjustment-class.js';
+import { loadTermSnapshots } from '../term-results/term-snapshots.js';
 
 // Những gì một lần chuyển năm học đã tạo (cột year_rollovers.created): để hoàn tác và kiểm tra "chưa có dữ liệu mới".
 interface RolloverCreated extends Snapshot {
@@ -594,10 +594,7 @@ export class RolloverService {
     const [semesters, studying, snaps, drafts, adjustments, timetables, rolled] = await Promise.all([
       this.prisma.semester.findMany({ where: { schoolYearId: year.id }, include: { scoreLock: true }, orderBy: { number: 'asc' } }),
       this.prisma.classEnrollment.findMany({ where: { class: { schoolYearId: year.id }, status: 'STUDYING' }, select: { studentId: true, class: { select: { ...CLASS_NAME_SELECT } } } }),
-      this.prisma.termResult.findMany({
-        where: { schoolYearId: year.id, semesterId: null },
-        select: { studentId: true, outcome: true, learning: true, conduct: true, publishedAt: true, class: { select: { ...CLASS_NAME_SELECT } }, data: true },
-      }),
+      loadTermSnapshots(this.prisma, { schoolYearId: year.id, term: null }),
       this.prisma.assessmentClass.findMany({ where: { publishedAt: null, assessment: { ...inYear, cancelledAt: null } }, select: { class: { select: { ...CLASS_NAME_SELECT } }, assessment: { select: { code: true } } } }),
       this.prisma.scoreAdjustment.findMany({ where: { status: 'PENDING', assessment: inYear }, select: { id: true, assessmentId: true, studentId: true, requestedAt: true, assessment: { select: { code: true, semester: { select: { schoolYearId: true } } } } } }),
       this.prisma.timetable.findMany({ where: { status: 'DRAFT', ...inYear }, select: { name: true } }),
@@ -619,7 +616,7 @@ export class RolloverService {
     });
     const unlocked = semesters.filter((s) => !s.scoreLock);
     const notFinal = studying.filter((e) => !snapped.has(e.studentId.toString()));
-    const incomplete = snaps.filter((s) => s.outcome === null || s.learning === null || s.conduct === null);
+    const incomplete = snaps.filter(({ row }) => row.outcome === null || row.learning === null || row.conduct === null);
     const unpublished = snaps.filter((s) => !s.publishedAt);
     const items = [
       item('SEMESTER_UNLOCKED', unlocked.length + (semesters.length === 0 ? 1 : 0), semesters.length === 0 ? ['Năm học chưa có học kỳ'] : unlocked.map(semesterName)),
@@ -629,12 +626,9 @@ export class RolloverService {
       item(
         'INCOMPLETE_RESULTS',
         incomplete.length,
-        incomplete.map((s) => {
-          const d = s.data as unknown as { studentCode?: string; fullName?: string };
-          return `${d.studentCode ?? ''} ${d.fullName ?? ''} (${className(s.class)})`.trim();
-        }),
+        incomplete.map(({ row }) => `${row.studentCode} ${row.fullName} (${row.className})`.trim()),
       ),
-      item('UNPUBLISHED_RESULTS', unpublished.length, byClass(unpublished.map((s) => className(s.class)))),
+      item('UNPUBLISHED_RESULTS', unpublished.length, byClass(unpublished.map((s) => s.row.className))),
       item('DRAFT_TIMETABLES', timetables.length, timetables.map((t) => t.name)),
     ].filter((i) => i.count > 0);
     return { fromYear: yearRef, items, alreadyRolled: rolled > 0 };
@@ -650,20 +644,20 @@ export class RolloverService {
         where: { class: { schoolYearId: year.id } },
         include: { student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } } },
       }),
-      this.prisma.termResult.findMany({ where: { schoolYearId: year.id, semesterId: null }, select: { studentId: true, outcome: true, data: true } }),
+      loadTermSnapshots(this.prisma, { schoolYearId: year.id, term: null }),
       this.prisma.subject.findMany({ where: { isElective: true }, select: { id: true } }),
       this.prisma.teacherProfile.findMany({ include: { user: { select: HOMEROOM_TEACHER_SELECT } } }),
       this.electiveBelow(),
     ]);
     const classOf = new Map(classes.map((c) => [c.id.toString(), c]));
-    const snapOf = new Map(snaps.map((s) => [s.studentId.toString(), s]));
+    const snapOf = new Map(snaps.map((s) => [s.studentId.toString(), s.row]));
     const electiveIds = new Set(electives.map((e) => e.id.toString()));
     const students: Facts['students'] = enrollments
       .map((e) => {
         const cls = classOf.get(e.classId.toString())!;
         const snap = snapOf.get(e.studentId.toString());
-        const outcome = (snap?.outcome ?? null) as YearOutcome | null;
-        const subjects = ((snap?.data as unknown as { subjects?: TermSubjectResultDto[] } | undefined)?.subjects ?? []).filter(
+        const outcome: YearOutcome | null = snap?.outcome ?? null;
+        const subjects = (snap?.subjects ?? []).filter(
           (s) => electiveIds.has(s.subjectId) && s.gradingType === 'SCORE',
         );
         return {

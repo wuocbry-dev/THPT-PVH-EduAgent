@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 const weight = z.number().int('Hệ số phải là số nguyên').min(1, 'Hệ số tối thiểu là 1').max(10, 'Hệ số tối đa là 10');
 
-// Công thức điểm trung bình (khoá system_settings `scores.formula`, bước 19). Mặc định theo Thông tư 22/2021.
+// Công thức điểm trung bình (cột hệ số của grading_policies, bước 19). Mặc định theo Thông tư 22/2021.
 export const formulaSchema = z
   .object({
     weights: z.object({ THUONG_XUYEN: weight, GIUA_KY: weight, CUOI_KY: weight }),
@@ -26,12 +26,7 @@ export const formulaSchema = z
 export type FormulaInput = z.infer<typeof formulaSchema>;
 
 // Giá trị lưu hỏng (sửa tay CSDL…) thì dùng mặc định thay vì làm hỏng mọi trang xem điểm.
-export function parseFormula(value: string | null | undefined): ScoreFormula {
-  if (!value) return DEFAULT_SCORE_FORMULA;
-  try {
-    const parsed = formulaSchema.safeParse(JSON.parse(value));
-    return parsed.success ? parsed.data : DEFAULT_SCORE_FORMULA;
-  } catch {
-    return DEFAULT_SCORE_FORMULA;
-  }
+export function parseFormula(value: unknown): ScoreFormula {
+  const parsed = formulaSchema.safeParse(value);
+  return parsed.success ? parsed.data : DEFAULT_SCORE_FORMULA;
 }

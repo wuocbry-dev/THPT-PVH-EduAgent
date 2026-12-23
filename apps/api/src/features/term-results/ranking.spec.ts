@@ -229,12 +229,12 @@ describe('danh hiệu', () => {
 
 describe('quy tắc lưu trong cấu hình', () => {
   it('giá trị hỏng → mặc định', () => {
-    expect(parseRankingRules('{"x":1}')).toEqual(DEFAULT_RANKING_RULES);
-    expect(parseRankingRules('không phải JSON')).toEqual(DEFAULT_RANKING_RULES);
+    expect(parseRankingRules({ x: 1 })).toEqual(DEFAULT_RANKING_RULES);
+    expect(parseRankingRules('sai kiểu')).toEqual(DEFAULT_RANKING_RULES);
     expect(parseRankingRules(null)).toEqual(DEFAULT_RANKING_RULES);
   });
   it('giữ quy tắc hợp lệ', () => {
     const rules = { ...DEFAULT_RANKING_RULES, maxAbsences: 40 };
-    expect(parseRankingRules(JSON.stringify(rules))).toEqual(rules);
+    expect(parseRankingRules(rules)).toEqual(rules);
   });
 });

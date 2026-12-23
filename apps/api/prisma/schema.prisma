@@ -173,7 +173,8 @@ model User {
 
   termResults          TermResult[]        @relation("TermResultStudent")
   finalizedTermResults TermResult[]        @relation("TermResultFinalizer")
-  termResultChanges    TermResultHistory[] @relation("TermResultHistoryChanger")
+  termResultChanges    TermResultVersion[] @relation("TermResultVersionChanger")
+  gradingPolicies      GradingPolicy[]     @relation("GradingPolicyCreator")
 
   cancelledAssessments Assessment[]    @relation("AssessmentCanceller")
   postRevisions        PostRevision[]  @relation("PostRevisionEditor")
@@ -944,7 +945,6 @@ model Semester {
 
   conductRatings ConductRating[]
   editReopens    EditReopen[]
-  termResults    TermResult[]
   reportPeriods  ReportPeriod[]
   conductHistory ConductHistory[]
 
@@ -1015,6 +1015,7 @@ model Subject {
   timetableSlots      TimetableSlot[]
   substitutions       TimetableSubstitution[]
   suggestionIssues    TimetableSuggestionIssue[]
+  termResultSubjects  TermResultSubject[]
 
   @@index([roomKindId])
   @@map("subjects")
@@ -1760,53 +1761,105 @@ enum StudentTitle {
 // kết quả kiểm tra lại. Chỉ sửa qua điều chỉnh điểm, rèn luyện được BGH mở lại, hoặc kết quả sau hè; mỗi lần sửa tăng version
 // và ghi term_result_history. Duy nhất theo học sinh–học kỳ / học sinh–năm học: index một phần trong migration.
 model TermResult {
-  id             BigInt        @id @default(autoincrement())
-  schoolYearId   BigInt        @map("school_year_id")
-  semesterId     BigInt?       @map("semester_id")
-  studentId      BigInt        @map("student_id")
-  classId        BigInt        @map("class_id")
-  learning       ResultLevel?
-  conduct        ResultLevel?
-  absences       Int?
-  initialOutcome YearOutcome?  @map("initial_outcome")
-  outcome        YearOutcome?
-  title          StudentTitle?
-  summerResult   ScoreVerdict? @map("summer_result")
-  data           Json
-  rules          Json
-  version        Int           @default(1)
-  finalizedBy    BigInt        @map("finalized_by")
-  finalizedAt    DateTime      @default(now()) @map("finalized_at") @db.Timestamptz
-  publishedAt    DateTime?     @map("published_at") @db.Timestamptz
-  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id           BigInt    @id @default(autoincrement())
+  studentId    BigInt    @map("student_id")
+  schoolYearId BigInt    @map("school_year_id")
+  term         Int?      @db.SmallInt // 1 | 2; trống = cả năm
+  classId      BigInt    @map("class_id")
+  policyId     BigInt    @map("policy_id")
+  finalizedBy  BigInt    @map("finalized_by")
+  finalizedAt  DateTime  @default(now()) @map("finalized_at") @db.Timestamptz
+  publishedAt  DateTime? @map("published_at") @db.Timestamptz
 
   schoolYear SchoolYear          @relation(fields: [schoolYearId], references: [id])
-  semester   Semester?           @relation(fields: [semesterId], references: [id])
   student    User                @relation("TermResultStudent", fields: [studentId], references: [id])
   class      SchoolClass         @relation(fields: [classId], references: [id])
+  policy     GradingPolicy       @relation(fields: [policyId], references: [id])
   finalizer  User                @relation("TermResultFinalizer", fields: [finalizedBy], references: [id])
-  history    TermResultHistory[]
+  versions   TermResultVersion[]
 
-  @@index([schoolYearId, semesterId, classId])
+  // UNIQUE NULLS NOT DISTINCT (migration): mỗi em một kết quả cho mỗi học kỳ và một cho cả năm.
+  @@unique([studentId, schoolYearId, term])
+  @@index([schoolYearId])
+  @@index([classId])
+  @@index([policyId])
+  @@index([finalizedBy])
   @@map("term_results")
 }
 
-// Mọi phiên bản của bản chụp (kể cả bản đầu tiên khi chốt): chỉ thêm, trigger chặn sửa/xoá.
-model TermResultHistory {
-  id           BigInt   @id @default(autoincrement())
-  termResultId BigInt   @map("term_result_id")
-  version      Int
-  snapshot     Json
-  source       String   @db.VarChar(10) // FINALIZE | ADJUST | CONDUCT | SUMMER
-  reason       String?  @db.VarChar(300)
-  changedBy    BigInt   @map("changed_by")
-  changedAt    DateTime @default(now()) @map("changed_at") @db.Timestamptz
+// Mỗi lần chốt/sửa là một phiên bản (chỉ thêm, trigger chặn sửa/xoá); bản hiện hành = phiên bản lớn nhất.
+model TermResultVersion {
+  termResultId BigInt           @map("term_result_id")
+  version      Int              @db.SmallInt
+  learning     ResultLevel?
+  conduct      ResultLevel?
+  absences     Int?             @db.SmallInt
+  outcome      YearOutcome?
+  title        StudentTitle?
+  summerResult ScoreVerdict?    @map("summer_result")
+  source       TermResultSource
+  reason       String?          @db.VarChar(300)
+  changedBy    BigInt           @map("changed_by")
+  changedAt    DateTime         @default(now()) @map("changed_at") @db.Timestamptz
 
-  termResult TermResult @relation(fields: [termResultId], references: [id])
-  changer    User       @relation("TermResultHistoryChanger", fields: [changedBy], references: [id])
+  termResult TermResult          @relation(fields: [termResultId], references: [id], onDelete: Restrict)
+  changer    User                @relation("TermResultVersionChanger", fields: [changedBy], references: [id])
+  subjects   TermResultSubject[]
 
-  @@unique([termResultId, version])
-  @@map("term_result_history")
+  @@id([termResultId, version])
+  @@index([changedBy])
+  @@map("term_result_versions")
+}
+
+model TermResultSubject {
+  termResultId  BigInt        @map("term_result_id")
+  version       Int           @db.SmallInt
+  subjectId     BigInt        @map("subject_id")
+  average       Decimal?      @db.Decimal(4, 2)
+  verdict       ScoreVerdict?
+  retestValue   Decimal?      @map("retest_value") @db.Decimal(4, 2) // môn nhận xét: 1 = Đạt, 0 = Chưa đạt
+  missingReason String?       @map("missing_reason") @db.VarChar(200)
+
+  result  TermResultVersion @relation(fields: [termResultId, version], references: [termResultId, version], onDelete: Restrict)
+  subject Subject           @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+
+  @@id([termResultId, version, subjectId])
+  @@index([subjectId])
+  @@map("term_result_subjects")
+}
+
+enum TermResultSource {
+  FINALIZE
+  ADJUST
+  CONDUCT
+  SUMMER
+
+  @@map("term_result_source")
+}
+
+// Quy chế đánh giá: hệ số điểm và ngưỡng xếp loại. Kết quả đã chốt tham chiếu đúng quy chế đã dùng.
+model GradingPolicy {
+  id                  BigInt   @id @default(autoincrement())
+  name                String   @unique @db.VarChar(120)
+  effectiveFrom       DateTime @map("effective_from") @db.Date
+  regularWeight       Int      @default(1) @map("regular_weight") @db.SmallInt
+  midWeight           Int      @default(2) @map("mid_weight") @db.SmallInt
+  finalWeight         Int      @default(3) @map("final_weight") @db.SmallInt
+  goodMin             Decimal  @default(6.5) @map("good_min") @db.Decimal(4, 2)
+  goodHighMin         Decimal  @default(8.0) @map("good_high_min") @db.Decimal(4, 2)
+  fairMin             Decimal  @default(5.0) @map("fair_min") @db.Decimal(4, 2)
+  fairHighMin         Decimal  @default(6.5) @map("fair_high_min") @db.Decimal(4, 2)
+  highCount           Int      @default(6) @map("high_count") @db.SmallInt
+  passFloor           Decimal  @default(3.5) @map("pass_floor") @db.Decimal(4, 2)
+  commentRegularCount Int      @default(2) @map("comment_regular_count") @db.SmallInt
+  createdBy           BigInt?  @map("created_by")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  creator     User?        @relation("GradingPolicyCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  termResults TermResult[]
+
+  @@index([createdBy])
+  @@map("grading_policies")
 }
 
 // ───────────────────────────── Thư viện số (bước 21) ─────────────────────────────

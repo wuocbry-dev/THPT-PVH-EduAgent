@@ -99,10 +99,10 @@ describe('phổ điểm, công thức lưu trong cấu hình, khoá điểm', ()
 
   it('giá trị cấu hình hỏng hoặc sai kiểu thì dùng mặc định', () => {
     expect(parseFormula(null)).toEqual(DEFAULT_SCORE_FORMULA);
-    expect(parseFormula('không phải JSON')).toEqual(DEFAULT_SCORE_FORMULA);
-    expect(parseFormula(JSON.stringify({ ...DEFAULT_SCORE_FORMULA, decimals: 5 }))).toEqual(DEFAULT_SCORE_FORMULA);
+    expect(parseFormula('sai kiểu')).toEqual(DEFAULT_SCORE_FORMULA);
+    expect(parseFormula({ ...DEFAULT_SCORE_FORMULA, decimals: 5 })).toEqual(DEFAULT_SCORE_FORMULA);
     const custom = { ...DEFAULT_SCORE_FORMULA, yearWeights: [1, 1] };
-    expect(parseFormula(JSON.stringify(custom))).toEqual(custom);
+    expect(parseFormula(custom)).toEqual(custom);
   });
 
   it('điểm bị khoá khi học kỳ đã khoá sổ hoặc qua hạn; hạn riêng của đợt ưu tiên hơn hạn chung', () => {
