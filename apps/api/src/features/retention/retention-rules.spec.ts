@@ -41,7 +41,7 @@ describe('lưu giữ dữ liệu (bước 37)', () => {
       library_reports: 30,
       library_scout_runs: 180,
       social_posts: 180,
-      social_occasion_suggestions: 180,
+      occasion_suggestions: 180,
     });
   });
 

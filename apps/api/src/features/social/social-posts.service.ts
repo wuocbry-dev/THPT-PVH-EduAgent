@@ -51,7 +51,8 @@ import {
 import { parseOr400, SocialAccountsService } from './social-accounts.service.js';
 import { SocialCardsService } from './social-cards.service.js';
 import { SocialOccasionsService } from './social-occasions.service.js';
-import { aggregateSocialStatus, isZaloUrl, normalizeSocialText, normalizeZaloTitle, publishAtProblem } from './social-rules.js';
+import { occasionKeyOf } from './social-occasion-rules.js';
+import { aggregateSocialStatus, cardFieldRows, cardFieldsOf, isZaloUrl, normalizeSocialText, normalizeZaloTitle, publishAtProblem, sourceKindOf } from './social-rules.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { mediaUrl, OF_KIND } from '../media/media-file.js';
 
@@ -60,10 +61,11 @@ const INCLUDE = {
   event: { select: { id: true, title: true, startAt: true, audience: true } },
   cardMedia: { select: { id: true, storageKey: true } },
   media: { orderBy: { position: 'asc' }, include: { media: { select: { id: true, storageKey: true, width: true, height: true } } } },
-  targets: { orderBy: { channel: 'asc' }, include: { doer: { select: { fullName: true } } } },
+  cardFields: { select: { key: true, value: true } },
+  targets: { orderBy: { channel: 'asc' }, include: { doer: { select: { fullName: true } }, channelInfo: { select: { publishMode: true } } } },
   creator: { select: { fullName: true } },
   scheduler: { select: { fullName: true } },
-  customOccasion: { select: { id: true, title: true, tone: true } },
+  occasion: { select: { id: true, code: true, title: true, tone: true } },
 } satisfies Prisma.SocialPostInclude;
 type Row = Prisma.SocialPostGetPayload<{ include: typeof INCLUDE }>;
 
@@ -157,11 +159,10 @@ export class SocialPostsService implements OnModuleInit {
     const occasion = await this.occasionColumns(input.occasion);
     const row = await this.prisma.socialPost.create({
       data: {
-        sourceKind: input.source.kind,
         postId: source.postId,
         eventId: source.eventId,
         template: input.template,
-        cardFields: input.cardFields as Prisma.InputJsonValue,
+        cardFields: { create: cardFieldRows(input.cardFields) },
         cardMediaId: media.cardMediaId,
         cardMotif: input.cardMotif ?? null,
         ...occasion,
@@ -170,7 +171,6 @@ export class SocialPostsService implements OnModuleInit {
         targets: {
           create: input.channels.map((c) => ({
             channel: c,
-            mode: c === 'FACEBOOK' ? ('API' as const) : ('MANUAL' as const),
             title: c === 'ZALO' ? (texts.zaloTitle ?? '') : null,
             text: (c === 'FACEBOOK' ? texts.facebookText : texts.zaloText) ?? '',
           })),
@@ -187,7 +187,7 @@ export class SocialPostsService implements OnModuleInit {
     const input = parseOr400(updateSocialPostSchema, body);
     const row = await this.rowOrThrow(id);
     this.assertEditable(row);
-    const source = await this.resolveSource(this.sourceOf(row), true);
+    const source = await this.resolveSource(this.sourceOf(row));
     const texts = await this.texts({ ...input, channels: input.channels ?? row.targets.map((t) => t.channel) }, source, row);
     const media =
       input.cardMediaId !== undefined || input.photoMediaIds !== undefined
@@ -204,7 +204,7 @@ export class SocialPostsService implements OnModuleInit {
         where: { id: row.id },
         data: {
           template: input.template,
-          cardFields: input.cardFields as Prisma.InputJsonValue | undefined,
+          ...(input.cardFields ? { cardFields: { deleteMany: {}, create: cardFieldRows(input.cardFields) } } : {}),
           ...(media ? { cardMediaId: media.cardMediaId } : {}),
           ...(input.cardMotif !== undefined ? { cardMotif: input.cardMotif } : {}),
           ...occasion,
@@ -223,7 +223,7 @@ export class SocialPostsService implements OnModuleInit {
           await tx.socialPostTarget.update({ where: { socialPostId_channel: { socialPostId: row.id, channel: c } }, data: { text, ...(c === 'ZALO' ? { title: texts.zaloTitle ?? '' } : {}) } });
         } else {
           await tx.socialPostTarget.create({
-            data: { socialPostId: row.id, channel: c, mode: c === 'FACEBOOK' ? 'API' : 'MANUAL', title: c === 'ZALO' ? (texts.zaloTitle ?? '') : null, text, status: status === 'SCHEDULED' ? 'SCHEDULED' : 'DRAFT' },
+            data: { socialPostId: row.id, channel: c, title: c === 'ZALO' ? (texts.zaloTitle ?? '') : null, text, status: status === 'SCHEDULED' ? 'SCHEDULED' : 'DRAFT' },
           });
         }
       }
@@ -391,15 +391,16 @@ export class SocialPostsService implements OnModuleInit {
     return { summary: input.channels.map((c) => (c === 'FACEBOOK' ? `Facebook lúc ${when}` : `Zalo: nhắc đăng tay lúc ${when}`)).join('; ') };
   }
 
-  // Bài web bị gỡ/xoá (listener của PostsService): bài mạng xã hội đang hẹn → huỷ; đã lên Facebook → chỉ trả danh sách để báo.
-  async onWebPostRemoved(postId: bigint): Promise<{ cancelled: { id: bigint; scheduledBy: bigint | null }[]; published: { id: bigint; scheduledBy: bigint | null }[] }> {
-    const rows = await this.prisma.socialPost.findMany({ where: { postId }, include: { targets: true } });
+  // Nguồn bị gỡ/xoá (listener của PostsService, EventsService – chạy TRƯỚC khi xoá, vì xoá xong khoá ngoại về rỗng và bài thành
+  // bài tự do): bài mạng xã hội đang hẹn → huỷ; đã lên Facebook → chỉ trả danh sách để báo.
+  async onSourceRemoved(source: { postId: bigint } | { eventId: bigint }, reason: string): Promise<{ cancelled: { id: bigint; scheduledBy: bigint | null }[]; published: { id: bigint; scheduledBy: bigint | null }[] }> {
+    const rows = await this.prisma.socialPost.findMany({ where: source, include: { targets: true } });
     const cancelled: { id: bigint; scheduledBy: bigint | null }[] = [];
     const published: { id: bigint; scheduledBy: bigint | null }[] = [];
     for (const r of rows) {
       if (r.targets.some((t) => t.status === 'SCHEDULED')) {
-        await this.prisma.socialPostTarget.updateMany({ where: { socialPostId: r.id, status: 'SCHEDULED' }, data: { status: 'CANCELLED', lastError: 'Bài trên website đã gỡ' } });
-        await this.prisma.socialPost.update({ where: { id: r.id }, data: { cancelledAt: new Date(), cancelReason: 'Bài trên website đã gỡ' } });
+        await this.prisma.socialPostTarget.updateMany({ where: { socialPostId: r.id, status: 'SCHEDULED' }, data: { status: 'CANCELLED', lastError: reason } });
+        await this.prisma.socialPost.update({ where: { id: r.id }, data: { cancelledAt: new Date(), cancelReason: reason } });
         await this.syncStatus(r.id);
         cancelled.push({ id: r.id, scheduledBy: r.scheduledBy });
       }
@@ -522,12 +523,11 @@ export class SocialPostsService implements OnModuleInit {
     if (row.targets.some((t) => t.channel === 'FACEBOOK') && !(await this.accounts.activeFacebook())) {
       throw new BadRequestException('Fanpage chưa kết nối hoặc cần kết nối lại; nhờ Quản trị kết nối trước khi hẹn đăng Facebook');
     }
-    if (row.sourceKind === 'POST') {
-      if (!row.post) throw new BadRequestException('Bài nguồn đã bị xoá');
+    if (row.post) {
       const ok = row.post.status === 'PUBLISHED' || (row.post.status === 'SCHEDULED' && row.post.publishAt !== null && row.post.publishAt <= publishAt);
       if (!ok) throw new BadRequestException('Bài trên website phải đã đăng, hoặc đã hẹn đăng trước giờ đăng mạng xã hội');
     }
-    if (row.sourceKind === 'EVENT' && (!row.event || row.event.audience !== 'SCHOOL')) throw new BadRequestException('Chỉ chia sẻ sự kiện toàn trường');
+    if (row.event && row.event.audience !== 'SCHOOL') throw new BadRequestException('Chỉ chia sẻ sự kiện toàn trường');
   }
 
   private async enqueue(row: Row): Promise<void> {
@@ -540,23 +540,14 @@ export class SocialPostsService implements OnModuleInit {
   }
 
   private async resolveSource(
-    source: CreateSocialPostInput['source'] | { kind: 'POST'; postId: string | null } | { kind: 'EVENT'; eventId: string | null },
-    allowMissing = false,
+    source: CreateSocialPostInput['source'],
   ): Promise<{ postId: bigint | null; eventId: bigint | null; url: string | null; date: Date | null; title: string | null; max: number }> {
     if (source.kind === 'FREE') return { postId: null, eventId: null, url: null, date: null, title: null, max: SOCIAL_FREE_TEXT_MAX };
     if (source.kind === 'POST') {
-      if (!source.postId) {
-        if (allowMissing) return { postId: null, eventId: null, url: null, date: null, title: null, max: SOCIAL_TEXT_MAX };
-        throw new BadRequestException('Chưa chọn bài nguồn');
-      }
       const post = await this.prisma.post.findUnique({ where: { id: parseId(source.postId) }, select: { id: true, title: true, slug: true, status: true, publishAt: true, publishedAt: true } });
       if (!post) throw new NotFoundException('Không tìm thấy bài viết');
       if (post.status !== 'PUBLISHED' && post.status !== 'SCHEDULED') throw new BadRequestException('Chỉ chia sẻ bài đã đăng hoặc đã hẹn đăng trên website');
       return { postId: post.id, eventId: null, url: `${this.webOrigin}/tin-tuc/${post.slug}`, date: post.publishedAt ?? post.publishAt, title: post.title, max: SOCIAL_TEXT_MAX };
-    }
-    if (!source.eventId) {
-      if (allowMissing) return { postId: null, eventId: null, url: null, date: null, title: null, max: SOCIAL_TEXT_MAX };
-      throw new BadRequestException('Chưa chọn sự kiện');
     }
     const event = await this.prisma.event.findUnique({ where: { id: parseId(source.eventId) }, select: { id: true, title: true, startAt: true, audience: true } });
     if (!event) throw new NotFoundException('Không tìm thấy sự kiện');
@@ -628,9 +619,9 @@ export class SocialPostsService implements OnModuleInit {
 
   // Bước 55: cột dịp của bài (null = bỏ gắn dịp). Ngày phải đúng một lần xảy ra của dịp (resolveOccurrence, 400 nếu sai).
   private async occasionColumns(ref: { occasionKey?: string | null; customId?: string | null; occursOn: string } | null | undefined) {
-    if (!ref) return { occasionKey: null, customOccasionId: null, occasionDate: null };
+    if (!ref) return { occasionId: null, occasionDate: null };
     const o = await this.occasions.resolveOccurrence(ref);
-    return { occasionKey: o.custom ? null : o.key, customOccasionId: o.customId ? BigInt(o.customId) : null, occasionDate: new Date(`${o.date}T00:00:00.000Z`) };
+    return { occasionId: await this.occasions.occasionId(o), occasionDate: new Date(`${o.date}T00:00:00.000Z`) };
   }
 
   private async rowOrThrow(id: string): Promise<Row> {
@@ -639,9 +630,9 @@ export class SocialPostsService implements OnModuleInit {
     return row;
   }
 
-  private sourceOf(row: Row): CreateSocialPostInput['source'] | { kind: 'POST'; postId: string | null } | { kind: 'EVENT'; eventId: string | null } {
-    if (row.sourceKind === 'POST') return { kind: 'POST', postId: row.postId?.toString() ?? null };
-    if (row.sourceKind === 'EVENT') return { kind: 'EVENT', eventId: row.eventId?.toString() ?? null };
+  private sourceOf(row: Row): CreateSocialPostInput['source'] {
+    if (row.postId) return { kind: 'POST', postId: row.postId.toString() };
+    if (row.eventId) return { kind: 'EVENT', eventId: row.eventId.toString() };
     return { kind: 'FREE' };
   }
 
@@ -655,7 +646,7 @@ export class SocialPostsService implements OnModuleInit {
     return {
       id: r.id.toString(),
       source: {
-        kind: r.sourceKind,
+        kind: sourceKindOf(r),
         id: r.postId?.toString() ?? r.eventId?.toString() ?? null,
         title: r.post?.title ?? r.event?.title ?? null,
         date: (r.post?.publishedAt ?? r.post?.publishAt ?? r.event?.startAt)?.toISOString() ?? null,
@@ -663,7 +654,7 @@ export class SocialPostsService implements OnModuleInit {
         status: r.post?.status ?? null,
       },
       template: r.template as SocialCardTemplate,
-      cardFields: r.cardFields as unknown as SocialCardFields,
+      cardFields: cardFieldsOf(r.cardFields),
       cardMotif: r.cardMotif,
       occasion: this.occasionDto(r),
       cardMediaId: r.cardMediaId?.toString() ?? null,
@@ -678,7 +669,7 @@ export class SocialPostsService implements OnModuleInit {
       updatedAt: r.updatedAt.toISOString(),
       targets: r.targets.map((t) => ({
         channel: t.channel,
-        mode: t.mode,
+        mode: t.channelInfo.publishMode,
         title: t.title,
         text: t.text,
         status: t.status as SocialStatus,
@@ -695,29 +686,29 @@ export class SocialPostsService implements OnModuleInit {
   }
 
   private occasionDto(r: Row): SocialPostDto['occasion'] {
-    if (!r.occasionDate) return null;
-    const date = r.occasionDate.toISOString().slice(0, 10);
-    if (r.occasionKey) {
-      const o = builtinOccasion(r.occasionKey);
-      return { key: r.occasionKey, occasionKey: r.occasionKey, customId: null, date, name: o?.name ?? r.occasionKey, tone: o?.tone ?? 'celebrate' };
-    }
-    if (r.customOccasion) {
-      return { key: `custom:${r.customOccasion.id}`, occasionKey: null, customId: r.customOccasion.id.toString(), date, name: r.customOccasion.title, tone: r.customOccasion.tone === 'solemn' ? 'solemn' : 'celebrate' };
-    }
-    return null;
+    if (!r.occasion || !r.occasionDate) return null;
+    const builtin = r.occasion.code ? builtinOccasion(r.occasion.code) : undefined;
+    return {
+      key: occasionKeyOf(r.occasion),
+      occasionKey: r.occasion.code,
+      customId: r.occasion.code ? null : r.occasion.id.toString(),
+      date: r.occasionDate.toISOString().slice(0, 10),
+      name: builtin?.name ?? r.occasion.title,
+      tone: builtin?.tone ?? r.occasion.tone,
+    };
   }
 
   // Audit: kênh, nguồn, giờ, độ dài chữ, số ảnh – không chép chữ.
   private auditParams(r: Row): Record<string, unknown> {
     return {
-      source: r.sourceKind,
+      source: sourceKindOf(r),
       postId: r.postId?.toString() ?? null,
       eventId: r.eventId?.toString() ?? null,
       channels: r.targets.map((t) => t.channel),
       textLength: Object.fromEntries(r.targets.map((t) => [t.channel, t.text.length])),
       photos: r.media.length,
       publishAt: r.publishAt?.toISOString() ?? null,
-      occasion: r.occasionKey ?? (r.customOccasionId ? `custom:${r.customOccasionId}` : null),
+      occasion: r.occasion ? occasionKeyOf(r.occasion) : null,
     };
   }
 

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AgentModule } from '../agent/agent.module.js';
+import { EventsModule } from '../events/events.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { MonitoringModule } from '../monitoring/monitoring.module.js';
 import { PostsModule } from '../posts/posts.module.js';
@@ -15,7 +16,7 @@ import { SocialModule } from './social.module.js';
 // trung tâm giám sát, huỷ bài khi bài web bị gỡ, "Viết giúp bằng AI"; bước 55: nháp theo dịp (chuẩn bị bài, job nhắc
 // trước 7/1 ngày, mục bản tin sáng). Không module nào import module này (tránh vòng).
 @Module({
-  imports: [SocialModule, SettingsModule, MonitoringModule, TelegramModule, AgentModule, PostsModule, MediaModule],
+  imports: [SocialModule, SettingsModule, EventsModule, MonitoringModule, TelegramModule, AgentModule, PostsModule, MediaModule],
   controllers: [SocialRuntimeController],
   providers: [SocialPublisherService, SocialWriterService, SocialOccasionDraftsService],
   exports: [SocialPublisherService, SocialOccasionDraftsService],

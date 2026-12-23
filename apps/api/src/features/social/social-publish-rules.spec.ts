@@ -62,7 +62,7 @@ describe('mạng xã hội – chữ bài, trạng thái, quyết định đăng
       lateMaxMinutes: 120,
       enabled: true,
       accountActive: true as boolean | null,
-      source: { kind: 'POST' as const, exists: true, webStatus: 'PUBLISHED' },
+      source: { kind: 'POST' as const, webStatus: 'PUBLISHED' },
       dailyCount: 0,
       dailyMax: 5,
       webWaitMinutes: 10,
@@ -73,10 +73,9 @@ describe('mạng xã hội – chữ bài, trạng thái, quyết định đăng
       expect(publishDecision({ ...base, source: { ...base.source, webStatus: 'SCHEDULED' } })).toEqual({ action: 'wait' });
       expect(publishDecision({ ...base, now: new Date(at.getTime() + 11 * 60_000), source: { ...base.source, webStatus: 'SCHEDULED' } })).toMatchObject({ action: 'skip' });
     });
-    it('bài web đã gỡ / nguồn bị xoá / sự kiện không còn toàn trường → bỏ qua', () => {
+    it('bài web đã gỡ / sự kiện không còn toàn trường → bỏ qua', () => {
       expect(publishDecision({ ...base, source: { ...base.source, webStatus: 'UNPUBLISHED' } })).toMatchObject({ action: 'skip', reason: expect.stringMatching(/gỡ/) });
-      expect(publishDecision({ ...base, source: { kind: 'POST', exists: false } })).toMatchObject({ action: 'skip', reason: expect.stringMatching(/xoá/) });
-      expect(publishDecision({ ...base, source: { kind: 'EVENT', exists: true, eventSchoolWide: false } })).toMatchObject({ action: 'skip' });
+      expect(publishDecision({ ...base, source: { kind: 'EVENT', eventSchoolWide: false } })).toMatchObject({ action: 'skip' });
     });
     it('quá giờ quá lâu (máy chủ tắt) → bỏ qua; đúng biên thì vẫn đăng', () => {
       expect(publishDecision({ ...base, now: new Date(at.getTime() + 121 * 60_000) })).toMatchObject({ action: 'skip', reason: expect.stringMatching(/Quá giờ/) });
@@ -85,7 +84,7 @@ describe('mạng xã hội – chữ bài, trạng thái, quyết định đăng
     it('Fanpage cần kết nối lại / đủ số bài trong ngày → bỏ qua; Zalo không cần tài khoản', () => {
       expect(publishDecision({ ...base, accountActive: false })).toMatchObject({ action: 'skip', reason: expect.stringMatching(/kết nối/) });
       expect(publishDecision({ ...base, dailyCount: 5 })).toMatchObject({ action: 'skip', reason: expect.stringMatching(/5 bài/) });
-      expect(publishDecision({ ...base, accountActive: null, source: { kind: 'FREE', exists: false } })).toEqual({ action: 'publish' });
+      expect(publishDecision({ ...base, accountActive: null, source: { kind: 'FREE' } })).toEqual({ action: 'publish' });
     });
   });
 

@@ -818,6 +818,7 @@ export interface RetentionPurgeResult {
   // Số dòng đã xoá theo từng loại dữ liệu.
   deleted: Record<string, number>;
   total: number;
+  failed: string[]; // loại dữ liệu có câu lệnh dọn bị lỗi (đêm sau làm lại)
 }
 
 // GET /monitoring/tables: các bảng lớn nhất trong CSDL (byte gồm cả index).

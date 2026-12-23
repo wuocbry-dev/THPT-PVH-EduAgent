@@ -18,7 +18,7 @@ export type PurgeKind =
   | 'library_reports'
   | 'library_scout_runs'
   | 'social_posts'
-  | 'social_occasion_suggestions';
+  | 'occasion_suggestions';
 
 export interface PurgeSpec {
   kind: PurgeKind;
@@ -62,8 +62,8 @@ export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'library_scout_runs', table: 'library_scout_runs', setting: null, fixedDays: LIBRARY_SCOUT_RUN_KEEP_DAYS, label: 'Lượt tìm của trợ lý thư viện đã xong' },
   { kind: 'social_posts', table: 'social_posts', setting: null, fixedDays: SOCIAL_POST_KEEP_DAYS, label: 'Bài mạng xã hội nháp, đã huỷ, bỏ qua hoặc lỗi' },
   {
-    kind: 'social_occasion_suggestions',
-    table: 'social_occasion_suggestions',
+    kind: 'occasion_suggestions',
+    table: 'occasion_suggestions',
     setting: null,
     fixedDays: SOCIAL_SUGGESTION_KEEP_DAYS,
     label: 'Nháp bài theo dịp đã dùng, bỏ qua hoặc lỗi',

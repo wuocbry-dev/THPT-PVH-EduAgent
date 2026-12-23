@@ -17,6 +17,7 @@ import { RevalidateService } from '../../infrastructure/revalidate/revalidate.se
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { findPublishedImage, findPublishedMedia } from '../public-site/published-image.js';
 import type { UpdateSettingsInput } from './dto/settings.dto.js';
+import { isSchoolKey, SCHOOL_COLUMNS, schoolSettings } from './school-info.js';
 
 // F17 – cấu hình hệ thống (bảng system_settings). Xem: system:read (ADMIN, BGH); sửa: chỉ setting:manage (ADMIN).
 // Chỉ các khóa trong SETTING_KEYS; API key và bí mật không bao giờ lưu ở đây (nằm trong .env).
@@ -57,13 +58,7 @@ export class SettingsService {
       if (!found) throw new BadRequestException('Video banner phải là video tải lên cho banner hoặc nằm trong một bài đã đăng. Hãy chọn video khác trong danh sách.');
       if (found.size > HERO_VIDEO_MAX_BYTES) throw new BadRequestException(HERO_VIDEO_TOO_BIG);
     }
-    const current = new Map(
-      (
-        await this.prisma.systemSetting.findMany({
-          where: { key: { in: [...SETTING_KEYS] } },
-        })
-      ).map((row) => [row.key, row.value]),
-    );
+    const current = new Map((await this.storedRows()).map((row) => [row.key, row.value]));
 
     const changes: Record<string, { from: string | null; to: string | null }> = {};
     for (const key of SETTING_KEYS) {
@@ -74,7 +69,11 @@ export class SettingsService {
       const to = value === '' ? null : value;
       if (from === to) continue;
       changes[key] = { from, to };
-      if (to === null) {
+      if (isSchoolKey(key)) {
+        const column = SCHOOL_COLUMNS[key];
+        const data = { [column]: to, updatedBy: BigInt(user.id) };
+        await this.prisma.schoolProfile.upsert({ where: { id: 1 }, update: data, create: { id: 1, name: SETTING_META['school.name'].defaultValue, ...data } });
+      } else if (to === null) {
         await this.prisma.systemSetting.deleteMany({ where: { key } });
       } else {
         await this.prisma.systemSetting.upsert({
@@ -111,15 +110,22 @@ export class SettingsService {
 
   // Giá trị đang có hiệu lực của một khóa: giá trị đã lưu, chưa lưu thì dùng mặc định.
   async effective(key: SettingKey): Promise<string> {
+    if (isSchoolKey(key)) return (await schoolSettings(this.prisma)).find((r) => r.key === key)?.value ?? SETTING_META[key].defaultValue;
     const row = await this.prisma.systemSetting.findUnique({ where: { key } });
     return row?.value ?? SETTING_META[key].defaultValue;
   }
 
+  // Mọi khoá đã lưu: system_settings cộng thông tin trường ở school_profile.
+  private async storedRows() {
+    const [rows, school] = await Promise.all([
+      this.prisma.systemSetting.findMany({ where: { key: { in: [...SETTING_KEYS] } }, include: { updater: { select: { fullName: true } } } }),
+      schoolSettings(this.prisma),
+    ]);
+    return [...rows, ...school];
+  }
+
   private async read(): Promise<SettingDto[]> {
-    const rows = await this.prisma.systemSetting.findMany({
-      where: { key: { in: [...SETTING_KEYS] } },
-      include: { updater: { select: { fullName: true } } },
-    });
+    const rows = await this.storedRows();
     const byKey = new Map(rows.map((row) => [row.key, row]));
     return SETTING_KEYS.map((key: SettingKey) => {
       const row = byKey.get(key);

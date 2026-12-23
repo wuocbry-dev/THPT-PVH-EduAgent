@@ -1,5 +1,7 @@
 import {
   addIsoDays,
+  type BuiltinOccasion,
+  customOccasionKey,
   type OccasionOccurrence,
   SOCIAL_CARD_FIELD_LIMITS,
   SOCIAL_CARD_TEMPLATE_INFO,
@@ -43,7 +45,25 @@ export function occasionInfo(o: OccasionOccurrence): SocialOccasionInfoDto {
 
 // Khoá chung của một dịp (dịp có sẵn: khoá; dịp riêng: custom:<id>) – dùng để so khớp bài/nháp với dịp.
 export const occasionRefKey = (occasionKey: string | null | undefined, customId: string | bigint | null | undefined): string | null =>
-  occasionKey ? occasionKey : customId !== null && customId !== undefined ? `custom:${customId}` : null;
+  occasionKey ? occasionKey : customId !== null && customId !== undefined ? customOccasionKey(String(customId)) : null;
+
+// Khoá chung từ dòng bảng occasions (dịp có sẵn có code, dịp riêng thì không).
+export const OCCASION_REF = { select: { id: true, code: true } } as const;
+export const occasionKeyOf = (o: { id: bigint; code: string | null }): string => o.code ?? customOccasionKey(o.id.toString());
+
+// Dòng occasions của một dịp có sẵn. Dịp tương đối (Giao thừa = hôm trước Tết) lưu theo ngày âm 30 tháng Chạp: tháng thiếu thì
+// lunar.ts lấy ngày cuối tháng, vẫn đúng ngày. Ngày hiển thị luôn tính từ VN_OCCASIONS, không từ dòng này.
+export const builtinOccasionRow = (o: BuiltinOccasion) => ({
+  code: o.key,
+  title: o.name,
+  calendar: o.calendar === 'solar' ? ('SOLAR' as const) : ('LUNAR' as const),
+  month: o.calendar === 'relative' ? 12 : o.month!,
+  day: o.calendar === 'relative' ? 30 : o.day!,
+  tone: o.tone,
+  motif: o.motif,
+  enabled: o.defaultOn,
+  note: o.note ?? null,
+});
 
 // Dịp trang trọng: không emoji. Bỏ ký tự biểu tượng (emoji, ký hiệu hình) khỏi chữ AI trả về (giữ chữ, số, dấu câu tiếng Việt).
 const EMOJI_RE = /\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]|\u{FE0F}|\u{200D}|\u{20E3}/gu;

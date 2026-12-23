@@ -32,6 +32,8 @@ type EventRow = Prisma.EventGetPayload<{ include: typeof WITH_CLASS }>;
 // nhân sự đúng đối tượng (bước 20). Thêm/sửa/xóa: cần post:approve (biên tập, BGH).
 @Injectable()
 export class EventsService {
+  private readonly removedListeners: ((eventId: bigint) => Promise<unknown>)[] = [];
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
@@ -39,6 +41,11 @@ export class EventsService {
     private readonly important: ImportantQuotaService,
     private readonly settings: SettingsService,
   ) {}
+
+  // Module khác nối vào việc xoá sự kiện (mạng xã hội: huỷ bài đang hẹn). Listener lỗi thì sự kiện chưa bị xoá.
+  onRemoved(listener: (eventId: bigint) => Promise<unknown>): void {
+    this.removedListeners.push(listener);
+  }
 
   // Bước 43: mốc nhắc mặc định của trường (`notify.event_default_offsets`, vd. "1440").
   private async defaultOffsets(): Promise<number[]> {
@@ -185,6 +192,8 @@ export class EventsService {
   async remove(user: AuthUser, id: string, ip?: string): Promise<void> {
     assertPermission(user, 'post:approve');
     const existing = await this.findOrThrow(id);
+    // Chạy trước khi xoá để listener còn tìm được bản ghi gắn với sự kiện.
+    for (const listener of this.removedListeners) await listener(existing.id);
     await this.prisma.event.delete({ where: { id: existing.id } });
     // Bước 43: email nhắc còn chờ của sự kiện đã xoá thì thôi gửi.
     await this.prisma.emailDelivery.updateMany({

@@ -4,6 +4,7 @@ import {
   SOCIAL_MIN_LEAD_MINUTES,
   SOCIAL_TEXT_MAX,
   SOCIAL_ZALO_TITLE_MAX,
+  type SocialCardFields,
   type SocialStatus,
 } from '@pvh/shared';
 
@@ -97,14 +98,13 @@ export function publishDecision(input: {
   lateMaxMinutes: number;
   enabled: boolean;
   accountActive: boolean | null; // null = kênh tay (Zalo), không cần tài khoản
-  source: { kind: 'POST' | 'EVENT' | 'FREE'; exists: boolean; webStatus?: string | null; eventSchoolWide?: boolean };
+  source: { kind: 'POST' | 'EVENT' | 'FREE'; webStatus?: string | null; eventSchoolWide?: boolean };
   dailyCount: number;
   dailyMax: number;
   webWaitMinutes: number;
 }): PublishDecision {
   const late = (input.now.getTime() - input.publishAt.getTime()) / 60_000;
   if (!input.enabled) return { action: 'skip', reason: 'Đăng mạng xã hội đang tắt ở trang Cấu hình' };
-  if (input.source.kind !== 'FREE' && !input.source.exists) return { action: 'skip', reason: 'Bài hoặc sự kiện nguồn đã bị xoá' };
   if (input.source.kind === 'EVENT' && input.source.eventSchoolWide === false) return { action: 'skip', reason: 'Sự kiện không còn dành cho toàn trường' };
   if (input.source.kind === 'POST' && input.source.webStatus !== 'PUBLISHED') {
     if (input.source.webStatus === 'SCHEDULED' && late < input.webWaitMinutes) return { action: 'wait' };
@@ -126,3 +126,11 @@ export function isZaloUrl(url: string): boolean {
     return false;
   }
 }
+
+// Loại nguồn suy từ khoá ngoại: bài web, sự kiện toàn trường, hoặc bài tự do (cả hai trống).
+export const sourceKindOf = (r: { postId: bigint | null; eventId: bigint | null }): 'POST' | 'EVENT' | 'FREE' => (r.postId ? 'POST' : r.eventId ? 'EVENT' : 'FREE');
+
+// Ô chữ của ảnh thẻ ↔ bảng social_post_card_fields (mỗi ô một dòng, ô trống thì không lưu).
+export const cardFieldRows = (fields: SocialCardFields): { key: string; value: string }[] =>
+  Object.entries(fields).flatMap(([key, value]) => (typeof value === 'string' && value !== '' ? [{ key, value }] : []));
+export const cardFieldsOf = (rows: readonly { key: string; value: string }[]): SocialCardFields => ({ headline: '', ...Object.fromEntries(rows.map((r) => [r.key, r.value])) });

@@ -377,6 +377,8 @@ async function seedContent(users: Map<Role, bigint>) {
     },
   });
 
+  await prisma.schoolProfile.updateMany({ where: { id: 1, address: null }, data: { address: 'Khu tái định cư 38ha, phường Đông Hưng Thuận, TP.HCM' } });
+
   // Bước 41: Trợ lý học tập của học sinh và ô "Hỏi nhà trường" mặc định TẮT (ADMIN bật khi nhà trường đồng ý). CSDL dev bật
   // sẵn để thử; CSDL test (e2e, cờ E2E_ALLOW_DB_RESET) giữ mặc định tắt, test tự bật khi cần.
   // Bước 43: email thông báo (`mail.notify_enabled`) cũng mặc định TẮT; CSDL dev bật sẵn (driver outbox ghi ra thư mục).
@@ -392,11 +394,7 @@ async function seedContent(users: Map<Role, bigint>) {
           // Bước 54: đăng mạng xã hội (CSDL test giữ tắt, test bật bằng spy).
           ['social.enabled', 'true'],
         ];
-  for (const [key, value] of [
-    ['school.name', 'Trường THPT Phan Văn Hớn'],
-    ['school.address', 'Khu tái định cư 38ha, phường Đông Hưng Thuận, TP.HCM'],
-    ...devSwitches,
-  ]) {
+  for (const [key, value] of devSwitches) {
     await prisma.systemSetting.upsert({
       where: { key },
       update: {},

@@ -1,7 +1,7 @@
 // Bước 55 – dịp lễ cho lịch nội dung mạng xã hội. Ngày của MỌI dịp do code tính (dương lịch, âm lịch qua lunar.ts, hoặc
 // tương đối với dịp khác); AI không bao giờ tự đoán ngày. Hàm thuần: "hôm nay" do bên gọi truyền vào (API: vnDateOf, web:
 // vnToday). Ngày thay đổi theo năm do cơ quan khác quyết (kỳ thi tốt nghiệp THPT, lịch thi của Sở…) KHÔNG có ở đây: trường
-// tự thêm dịp riêng (bảng social_occasions).
+// tự thêm dịp riêng (bảng occasions).
 //
 // Nguồn đối chiếu tên và ngày (ghi chi tiết ở docs/TIEN-DO.md, bước 55): Bộ luật Lao động 2019 Điều 112 (ngày nghỉ lễ, tết);
 // Nghị định 145/2013/NĐ-CP Điều 4 (các ngày lễ lớn: Tết Nguyên đán, 3/2, Giỗ Tổ 10/3 âm lịch, 30/4, 7/5, 19/5, 19/8 và 2/9);
@@ -108,7 +108,7 @@ export const VN_OCCASION_KEYS = VN_OCCASIONS.map((o) => o.key);
 const BY_KEY = new Map(VN_OCCASIONS.map((o) => [o.key, o]));
 export const builtinOccasion = (key: string): BuiltinOccasion | undefined => BY_KEY.get(key);
 
-// Dịp riêng của trường (bảng social_occasions). `year` rỗng = lặp hằng năm; có = một lần (năm dương lịch với SOLAR, năm âm
+// Dịp riêng của trường (bảng occasions). `year` rỗng = lặp hằng năm; có = một lần (năm dương lịch với SOLAR, năm âm
 // lịch – năm có mùng 1 Tết – với LUNAR).
 export interface CustomOccasionInput {
   id: string;
@@ -141,7 +141,7 @@ export interface OccasionOccurrence {
 export const customOccasionKey = (id: string) => `custom:${id}`;
 
 export interface OccasionFilter {
-  // Bật/tắt của dịp có sẵn (bảng social_occasion_settings); không có thì theo defaultOn.
+  // Bật/tắt của dịp có sẵn (cột occasions.enabled); không có thì theo defaultOn.
   overrides?: Readonly<Record<string, boolean>>;
   includeDisabled?: boolean; // mặc định false: chỉ dịp đang bật
 }

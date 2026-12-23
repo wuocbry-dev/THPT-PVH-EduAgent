@@ -41,7 +41,7 @@ import { TelegramBotService } from '../telegram/telegram-bot.service.js';
 import { prepareSchema } from './dto/social-occasions.dto.js';
 import { parseOr400 } from './social-accounts.service.js';
 import { SocialCardsService } from './social-cards.service.js';
-import { occasionInfo, occasionRefKey, reminderTargets } from './social-occasion-rules.js';
+import { OCCASION_REF, occasionInfo, occasionKeyOf, reminderTargets } from './social-occasion-rules.js';
 import { SocialOccasionsService } from './social-occasions.service.js';
 import { SocialPostsService } from './social-posts.service.js';
 import { SocialWriterService, WriterParseError } from './social-writer.service.js';
@@ -108,13 +108,13 @@ export class SocialOccasionDraftsService implements OnModuleInit, OnApplicationB
     assertPermission(actor, 'social:publish');
     const input = parseOr400(prepareSchema, body);
     const occurrence = await this.occasions.resolveOccurrence(input);
-    const key = { occasionKey: occurrence.custom ? null : occurrence.key, customOccasionId: occurrence.customId ? BigInt(occurrence.customId) : null, occursOn: dateOnly(occurrence.date) };
+    const key = { occasionId: await this.occasions.occasionId(occurrence), occursOn: dateOnly(occurrence.date) };
     const channels = await this.allowedChannels(input.channels);
 
     // 1) Nháp soạn sẵn: chỉ định (suggestionId) hoặc nháp READY gần ngày nhất (D1 trước D7).
     let suggestion = input.suggestionId
-      ? await this.prisma.socialOccasionSuggestion.findFirst({ where: { id: parseId(input.suggestionId), ...key } })
-      : await this.prisma.socialOccasionSuggestion.findFirst({ where: { ...key, status: 'READY' }, orderBy: [{ stage: 'desc' }, { id: 'desc' }] });
+      ? await this.prisma.occasionSuggestion.findFirst({ where: { id: parseId(input.suggestionId), ...key } })
+      : await this.prisma.occasionSuggestion.findFirst({ where: { ...key, status: 'READY' }, orderBy: [{ stage: 'desc' }, { id: 'desc' }] });
     if (input.suggestionId && !suggestion) throw new ConflictException('Nháp không thuộc dịp này');
     if (suggestion && suggestion.status !== 'READY') {
       if (input.suggestionId) {
@@ -128,7 +128,7 @@ export class SocialOccasionDraftsService implements OnModuleInit, OnApplicationB
     }
     if (suggestion) {
       // Cập nhật có điều kiện: hai người bấm cùng lúc chỉ một người dùng được nháp.
-      const { count } = await this.prisma.socialOccasionSuggestion.updateMany({ where: { id: suggestion.id, status: 'READY' }, data: { status: 'USED', usedBy: BigInt(actor.id) } });
+      const { count } = await this.prisma.occasionSuggestion.updateMany({ where: { id: suggestion.id, status: 'READY' }, data: { status: 'USED', usedBy: BigInt(actor.id) } });
       if (!count) throw new ConflictException('Nháp vừa được người khác dùng; tải lại lịch để xem bài đã tạo');
     }
 
@@ -146,7 +146,7 @@ export class SocialOccasionDraftsService implements OnModuleInit, OnApplicationB
         draft = { variants: r.variants, cards: r.cards, droppedCards: r.droppedCards };
       }
       const post = await this.createDraftPost(actor, occurrence, draft, channels, ip);
-      if (suggestion) await this.prisma.socialOccasionSuggestion.update({ where: { id: suggestion.id }, data: { socialPostId: BigInt(post.id) } });
+      if (suggestion) await this.prisma.occasionSuggestion.update({ where: { id: suggestion.id }, data: { socialPostId: BigInt(post.id) } });
       await this.audit.record({
         userId: actor.id,
         channel: 'web',
@@ -160,7 +160,7 @@ export class SocialOccasionDraftsService implements OnModuleInit, OnApplicationB
       return { socialPostId: post.id, fromSuggestion: !!suggestion, droppedCards: post.droppedCards };
     } catch (err) {
       // Tạo bài lỗi sau khi đã nhận nháp → trả nháp về READY để dùng lại.
-      if (suggestion) await this.prisma.socialOccasionSuggestion.updateMany({ where: { id: suggestion.id, status: 'USED', socialPostId: null }, data: { status: 'READY', usedBy: null } });
+      if (suggestion) await this.prisma.occasionSuggestion.updateMany({ where: { id: suggestion.id, status: 'USED', socialPostId: null }, data: { status: 'READY', usedBy: null } });
       throw err;
     }
   }
@@ -240,12 +240,12 @@ export class SocialOccasionDraftsService implements OnModuleInit, OnApplicationB
     const [posts, suggestions] = await Promise.all([
       this.prisma.socialPost.findMany({
         where: { occasionDate: { gte: dateOnly(from), lte: dateOnly(to) }, status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED', 'REMINDED'] } },
-        select: { occasionKey: true, customOccasionId: true, occasionDate: true },
+        select: { occasion: OCCASION_REF, occasionDate: true },
       }),
-      this.prisma.socialOccasionSuggestion.findMany({ where: { occursOn: { gte: dateOnly(from), lte: dateOnly(to) } }, select: { occasionKey: true, customOccasionId: true, occursOn: true, stage: true } }),
+      this.prisma.occasionSuggestion.findMany({ where: { occursOn: { gte: dateOnly(from), lte: dateOnly(to) } }, select: { occasion: OCCASION_REF, occursOn: true, stage: true } }),
     ]);
-    const postKeys = new Set(posts.map((p) => `${occasionRefKey(p.occasionKey, p.customOccasionId)}|${p.occasionDate ? isoDay(p.occasionDate) : ''}`));
-    const suggestionKeys = new Set(suggestions.map((s) => `${occasionRefKey(s.occasionKey, s.customOccasionId)}|${isoDay(s.occursOn)}|${s.stage}`));
+    const postKeys = new Set(posts.map((p) => `${p.occasion ? occasionKeyOf(p.occasion) : ''}|${p.occasionDate ? isoDay(p.occasionDate) : ''}`));
+    const suggestionKeys = new Set(suggestions.map((s) => `${occasionKeyOf(s.occasion)}|${isoDay(s.occursOn)}|${s.stage}`));
     const targets = reminderTargets(today, occurrences, {
       hasPost: (k, d) => postKeys.has(`${k}|${d}`),
       hasSuggestion: (k, d, stage) => suggestionKeys.has(`${k}|${d}|${stage}`),
@@ -263,8 +263,8 @@ export class SocialOccasionDraftsService implements OnModuleInit, OnApplicationB
         this.logger.warn(`Đã đủ ${SOCIAL_OCCASION_DRAFTS_PER_DAY} nháp theo dịp trong ngày ${today}; các dịp còn lại không soạn nháp, không nhắc hôm nay`);
         break;
       }
-      let data: Prisma.SocialOccasionSuggestionUncheckedCreateInput;
-      const base = { occasionKey: occurrence.custom ? null : occurrence.key, customOccasionId: occurrence.customId ? BigInt(occurrence.customId) : null, occursOn: dateOnly(occurrence.date), stage };
+      let data: Prisma.OccasionSuggestionUncheckedCreateInput;
+      const base = { occasionId: await this.occasions.occasionId(occurrence), occursOn: dateOnly(occurrence.date), stage };
       try {
         const r = await this.generateFor(SOCIAL_OCCASION_ACTOR, 'social_occasion', 'scheduler', occurrence, channels);
         const draft: StoredDraft = { variants: r.variants, cards: r.cards, droppedCards: r.droppedCards };
@@ -275,7 +275,7 @@ export class SocialOccasionDraftsService implements OnModuleInit, OnApplicationB
         data = { ...base, status: 'FAILED', failReason: reason };
       }
       try {
-        await this.prisma.socialOccasionSuggestion.create({ data });
+        await this.prisma.occasionSuggestion.create({ data });
       } catch (err) {
         if (isUniqueViolation(err)) continue; // lượt quét khác đã soạn mốc này: không nhắc lần hai
         throw err;

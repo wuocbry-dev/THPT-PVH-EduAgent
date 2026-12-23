@@ -20,7 +20,8 @@ import { SOCIAL_CHANNEL, SocialChannelError, UNCERTAIN_MESSAGE, type SocialChann
 import { SOCIAL_TOKEN_ALERT_KEY, SocialAccountsService } from './social-accounts.service.js';
 import { SocialOccasionDraftsService } from './social-occasion-drafts.service.js';
 import { SocialPostsService } from './social-posts.service.js';
-import { publishDecision } from './social-rules.js';
+import { publishDecision, sourceKindOf } from './social-rules.js';
+import { EventsService } from '../events/events.service.js';
 
 const MAX_ATTEMPTS = 3;
 const BACKOFF_BASE_MS = 30_000;
@@ -59,6 +60,7 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     private readonly settings: SettingsService,
     private readonly telegram: TelegramBotService,
     private readonly posts: PostsService,
+    private readonly events: EventsService,
     private readonly accounts: SocialAccountsService,
     private readonly social: SocialPostsService,
     private readonly occasionDrafts: SocialOccasionDraftsService,
@@ -72,6 +74,7 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     );
     this.accounts.onTokenRestored((name) => this.alerts.resolveByKey(SOCIAL_TOKEN_ALERT_KEY, name ? { title: `Fanpage ${name} đã hoạt động lại` } : undefined));
     this.posts.onRemoved((postId) => this.onWebPostRemoved(postId));
+    this.events.onRemoved((eventId) => this.onEventRemoved(eventId));
   }
 
   async onApplicationBootstrap(): Promise<void> {
@@ -155,7 +158,7 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
       lateMaxMinutes: Number(lateMax) || 120,
       enabled: enabled === 'true' && (channel === 'FACEBOOK' || zaloManual !== 'false'),
       accountActive: channel === 'FACEBOOK' ? account !== null : null,
-      source: { kind: sp.sourceKind, exists: sp.sourceKind === 'FREE' || !!(sp.post ?? sp.event), webStatus: sp.post?.status ?? null, eventSchoolWide: sp.event ? sp.event.audience === 'SCHOOL' : undefined },
+      source: { kind: sourceKindOf(sp), webStatus: sp.post?.status ?? null, eventSchoolWide: sp.event ? sp.event.audience === 'SCHOOL' : undefined },
       dailyCount: (await this.limits.peek('social-day', dayKey)).count,
       dailyMax: Number(dailyMax) || 5,
       webWaitMinutes: SOCIAL_WEB_WAIT_MINUTES,
@@ -203,7 +206,7 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
 
   // Bài web bị gỡ/xoá: huỷ bài mạng xã hội đang hẹn, báo người hẹn; bài đã lên Facebook thì không tự gỡ, chỉ nhắc.
   private async onWebPostRemoved(postId: bigint): Promise<void> {
-    const { cancelled, published } = await this.social.onWebPostRemoved(postId);
+    const { cancelled, published } = await this.social.onSourceRemoved({ postId }, 'Bài trên website đã gỡ');
     for (const c of cancelled) {
       if (!c.scheduledBy) continue;
       await this.notifyUser(c.scheduledBy, `Đã huỷ bài mạng xã hội #${c.id}`, 'Bài trên website đã gỡ nên bài hẹn đăng Facebook/Zalo của bài này đã được huỷ.', c.id);
@@ -211,6 +214,14 @@ export class SocialPublisherService implements OnModuleInit, OnApplicationBootst
     for (const p of published) {
       if (!p.scheduledBy) continue;
       await this.notifyUser(p.scheduledBy, `Bài trên website đã gỡ – bài Facebook #${p.id} vẫn còn`, 'Hệ thống không tự gỡ bài trên Fanpage. Mở trang bài mạng xã hội và bấm "Gỡ trên Facebook" nếu cần.', p.id);
+    }
+  }
+
+  // Sự kiện bị xoá: huỷ bài đang hẹn, báo người hẹn.
+  private async onEventRemoved(eventId: bigint): Promise<void> {
+    const { cancelled } = await this.social.onSourceRemoved({ eventId }, 'Sự kiện nguồn đã bị xoá');
+    for (const c of cancelled) {
+      if (c.scheduledBy) await this.notifyUser(c.scheduledBy, `Đã huỷ bài mạng xã hội #${c.id}`, 'Sự kiện nguồn đã bị xoá nên bài hẹn đăng Facebook/Zalo về sự kiện này đã được huỷ.', c.id);
     }
   }
 

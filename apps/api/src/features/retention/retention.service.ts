@@ -23,6 +23,7 @@ export class RetentionService {
 
   async run(now = new Date()): Promise<RetentionPurgeResult> {
     const deleted: Record<string, number> = {};
+    const failed: PurgeKind[] = [];
     for (const spec of PURGE_SPECS) {
       const fallback = spec.setting ? Number(SETTING_META[spec.setting].defaultValue) : (spec.fixedDays ?? 30);
       const days = spec.setting ? Number(await this.settings.effective(spec.setting)) : fallback;
@@ -37,6 +38,7 @@ export class RetentionService {
       } catch (err) {
         // Một loại lỗi không chặn các loại còn lại; đêm sau làm tiếp.
         this.logger.error(`Không dọn được ${spec.label}: ${describeError(err)}`);
+        failed.push(spec.kind);
       }
       deleted[spec.kind] = count;
     }
@@ -48,7 +50,7 @@ export class RetentionService {
       params: { ...deleted, total },
       ok: true,
     });
-    return { deleted, total };
+    return { deleted, total, failed };
   }
 
   // Một lô của một loại. Mỗi nhánh là một câu lệnh cố định (tham số chỉ là mốc thời gian, kích thước lô, mẫu tiền tố).
@@ -112,8 +114,8 @@ export class RetentionService {
             SELECT "id" FROM "email_deliveries" WHERE "created_at" < ${cutoff} AND "status" NOT IN ('QUEUED', 'SENDING') LIMIT ${limit})`);
       case 'event_reminders':
         return this.prisma.$executeRaw(Prisma.sql`
-          DELETE FROM "event_reminders" WHERE "id" IN (
-            SELECT "id" FROM "event_reminders" WHERE "start_at" < ${cutoff} LIMIT ${limit})`);
+          DELETE FROM "event_reminders" WHERE ("event_id", "user_id", "offset_minutes", "start_at") IN (
+            SELECT "event_id", "user_id", "offset_minutes", "start_at" FROM "event_reminders" WHERE "start_at" < ${cutoff} LIMIT ${limit})`);
       case 'email_tokens':
         return this.prisma.$executeRaw(Prisma.sql`
           DELETE FROM "user_tokens" WHERE "id" IN (
@@ -139,11 +141,11 @@ export class RetentionService {
         return this.prisma.$executeRaw(Prisma.sql`
           DELETE FROM "social_posts" WHERE "id" IN (
             SELECT "id" FROM "social_posts" WHERE "status" IN ('DRAFT', 'CANCELLED', 'SKIPPED', 'FAILED') AND "updated_at" < ${cutoff} LIMIT ${limit})`);
-      case 'social_occasion_suggestions':
+      case 'occasion_suggestions':
         // Bước 55: nháp theo dịp đã dùng/bỏ qua/lỗi; nháp READY giữ (dịp chưa tới hoặc chưa ai dùng).
         return this.prisma.$executeRaw(Prisma.sql`
-          DELETE FROM "social_occasion_suggestions" WHERE "id" IN (
-            SELECT "id" FROM "social_occasion_suggestions" WHERE "status" IN ('USED', 'DISMISSED', 'FAILED') AND "updated_at" < ${cutoff} LIMIT ${limit})`);
+          DELETE FROM "occasion_suggestions" WHERE "id" IN (
+            SELECT "id" FROM "occasion_suggestions" WHERE "status" IN ('USED', 'DISMISSED', 'FAILED') AND "updated_at" < ${cutoff} LIMIT ${limit})`);
     }
   }
 }

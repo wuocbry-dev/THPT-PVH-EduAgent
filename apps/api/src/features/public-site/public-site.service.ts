@@ -34,6 +34,7 @@ import { GUEST, publishedWhere } from '../library/library-audience.js';
 import { findPublishedImage, findPublishedMedia } from './published-image.js';
 import { className } from '../academic/class-name.js';
 import { mediaUrl, OF_KIND, toMediaFile } from '../media/media-file.js';
+import { schoolSettings } from '../settings/school-info.js';
 
 const WITH_RELATIONS = {
   author: { select: { fullName: true } },
@@ -195,7 +196,7 @@ export class PublicSiteService {
     const rows = await this.prisma.systemSetting.findMany({
       where: { key: { in: [...PUBLIC_SETTING_KEYS, ...PUBLIC_HOME_KEYS, 'site.hero_media_id', 'site.hero_video_id'] } },
     });
-    const stored = new Map(rows.map((r) => [r.key, r.value]));
+    const stored = new Map([...rows, ...(await schoolSettings(this.prisma))].map((r) => [r.key, r.value]));
     const out: PublicSettingsDto = Object.fromEntries(
       PUBLIC_SETTING_KEYS.flatMap((k) => (stored.has(k) ? [[k, stored.get(k)!]] : [])),
     );

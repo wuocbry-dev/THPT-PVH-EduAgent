@@ -13,6 +13,7 @@ import {
   type OccasionOccurrence,
   occasionsBetween,
   SCHOOL_PROFILE_LIMITS,
+  SETTING_META,
   type SchoolProfileDto,
   SOCIAL_OCCASION_NOTE_MAX,
   SOCIAL_OCCASION_RANGE_MAX_DAYS,
@@ -48,7 +49,8 @@ import {
   updateCustomOccasionSchema,
 } from './dto/social-occasions.dto.js';
 import { parseOr400 } from './social-accounts.service.js';
-import { occasionRefKey } from './social-occasion-rules.js';
+import { builtinOccasionRow, OCCASION_REF, occasionKeyOf, occasionRefKey } from './social-occasion-rules.js';
+import { cardFieldsOf } from './social-rules.js';
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const dateOnly = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
@@ -74,12 +76,20 @@ export class SocialOccasionsService {
   // ───────────── Dữ liệu nền ─────────────
 
   async overrides(): Promise<Record<string, boolean>> {
-    const rows = await this.prisma.socialOccasionSetting.findMany();
-    return Object.fromEntries(rows.map((r) => [r.occasionKey, r.enabled]));
+    const rows = await this.prisma.occasion.findMany({ where: { code: { not: null } }, select: { code: true, enabled: true } });
+    return Object.fromEntries(rows.map((r) => [r.code!, r.enabled]));
   }
 
-  async customInputs(where: Prisma.SocialOccasionWhereInput = {}): Promise<CustomOccasionInput[]> {
-    const rows = await this.prisma.socialOccasion.findMany({ where, orderBy: { id: 'asc' } });
+  // Dòng occasions của một lần xảy ra. Dịp mới thêm vào VN_OCCASIONS mà CSDL chưa có thì tạo dòng ở đây.
+  async occasionId(o: Pick<OccasionOccurrence, 'key' | 'customId'>): Promise<bigint> {
+    if (o.customId) return BigInt(o.customId);
+    const builtin = builtinOccasion(o.key);
+    if (!builtin) throw new BadRequestException('Dịp không có trong danh sách');
+    return (await this.prisma.occasion.upsert({ where: { code: builtin.key }, create: builtinOccasionRow(builtin), update: {}, select: { id: true } })).id;
+  }
+
+  async customInputs(where: Prisma.OccasionWhereInput = {}): Promise<CustomOccasionInput[]> {
+    const rows = await this.prisma.occasion.findMany({ where: { ...where, code: null }, orderBy: { id: 'asc' } });
     return rows.map((r) => ({
       id: r.id.toString(),
       title: r.title,
@@ -87,7 +97,7 @@ export class SocialOccasionsService {
       month: r.month,
       day: r.day,
       year: r.year,
-      tone: r.tone as CustomOccasionInput['tone'],
+      tone: r.tone,
       motif: r.motif as CustomOccasionInput['motif'],
       enabled: r.enabled,
       note: r.note,
@@ -129,7 +139,7 @@ export class SocialOccasionsService {
     const [overrides, custom, customRows] = await Promise.all([
       this.overrides(),
       this.customInputs(),
-      this.prisma.socialOccasion.findMany({ include: { creator: { select: { fullName: true } } }, orderBy: [{ month: 'asc' }, { day: 'asc' }, { id: 'asc' }] }),
+      this.prisma.occasion.findMany({ where: { code: null }, include: { creator: { select: { fullName: true } } }, orderBy: [{ month: 'asc' }, { day: 'asc' }, { id: 'asc' }] }),
     ]);
     const occasions = occasionsBetween(q.from, q.to, custom, { overrides, includeDisabled: q.all });
     const fromDate = new Date(`${q.from}T00:00:00+07:00`);
@@ -142,11 +152,11 @@ export class SocialOccasionsService {
             { occasionDate: { gte: dateOnly(q.from), lte: dateOnly(q.to) }, status: { not: 'CANCELLED' } },
           ],
         },
-        include: { post: { select: { title: true } }, event: { select: { title: true } }, targets: { select: { channel: true }, orderBy: { channel: 'asc' } } },
+        include: { post: { select: { title: true } }, event: { select: { title: true } }, occasion: OCCASION_REF, cardFields: true, targets: { select: { channel: true }, orderBy: { channel: 'asc' } } },
         orderBy: [{ publishAt: 'asc' }, { id: 'asc' }],
         take: 500,
       }),
-      this.prisma.socialOccasionSuggestion.findMany({ where: { occursOn: { gte: dateOnly(q.from), lte: dateOnly(q.to) } }, orderBy: [{ occursOn: 'asc' }, { id: 'asc' }] }),
+      this.prisma.occasionSuggestion.findMany({ where: { occursOn: { gte: dateOnly(q.from), lte: dateOnly(q.to) } }, include: { occasion: OCCASION_REF }, orderBy: [{ occursOn: 'asc' }, { id: 'asc' }] }),
     ]);
     return {
       from: q.from,
@@ -155,11 +165,11 @@ export class SocialOccasionsService {
       occasions,
       posts: posts.map((p): SocialCalendarPostDto => ({
         id: p.id.toString(),
-        title: p.post?.title ?? p.event?.title ?? ((p.cardFields as { headline?: string } | null)?.headline || 'Bài tự do'),
+        title: p.post?.title ?? p.event?.title ?? (cardFieldsOf(p.cardFields).headline || 'Bài tự do'),
         publishAt: p.publishAt?.toISOString() ?? null,
         status: p.status as SocialStatus,
         channels: p.targets.map((t) => t.channel),
-        occasionKey: occasionRefKey(p.occasionKey, p.customOccasionId),
+        occasionKey: p.occasion ? occasionKeyOf(p.occasion) : null,
         occasionDate: p.occasionDate ? isoDay(p.occasionDate) : null,
       })),
       suggestions: suggestions.map((s) => this.suggestionDto(s)),
@@ -189,19 +199,19 @@ export class SocialOccasionsService {
           motif: input.motif,
           note: r.note,
           enabled: r.enabled,
-          createdByName: r.creator.fullName,
+          createdByName: r.creator?.fullName ?? '',
           nextDate: nextOccurrence(input, today)?.date ?? null,
         };
       }),
     };
   }
 
-  suggestionDto(s: Prisma.SocialOccasionSuggestionGetPayload<object>): SocialSuggestionDto {
+  suggestionDto(s: Prisma.OccasionSuggestionGetPayload<{ include: { occasion: typeof OCCASION_REF } }>): SocialSuggestionDto {
     const draft = (s.draft ?? null) as { variants?: { facebookText?: string | null; zaloTitle?: string | null; zaloText?: string | null }[]; cards?: unknown[] } | null;
     const v = draft?.variants?.[0];
     return {
       id: s.id.toString(),
-      occasionKey: occasionRefKey(s.occasionKey, s.customOccasionId)!,
+      occasionKey: occasionKeyOf(s.occasion),
       occursOn: isoDay(s.occursOn),
       stage: s.stage as SocialSuggestionStage,
       status: s.status as SocialSuggestionStatus,
@@ -221,7 +231,7 @@ export class SocialOccasionsService {
     const input = parseOr400(customOccasionSchema, body);
     const title = cleanPlainText(input.title, SOCIAL_OCCASION_TITLE_MAX);
     if (!title) throw new BadRequestException('Chưa nhập tên dịp');
-    const row = await this.prisma.socialOccasion.create({
+    const row = await this.prisma.occasion.create({
       data: {
         title,
         calendar: input.calendar,
@@ -242,7 +252,7 @@ export class SocialOccasionsService {
   async updateCustom(actor: AuthUser, id: string, body: unknown, ip?: string): Promise<CustomOccasionDto> {
     assertPermission(actor, 'social:publish');
     const input = parseOr400(updateCustomOccasionSchema, body);
-    const row = await this.prisma.socialOccasion.findUnique({ where: { id: parseId(id) } });
+    const row = await this.prisma.occasion.findFirst({ where: { id: parseId(id), code: null } });
     if (!row) throw new NotFoundException('Không tìm thấy dịp riêng của trường');
     // Kiểm lại cả bản ghi sau khi ghép (ngày hợp lệ theo lịch, giọng – hoạ tiết).
     const merged = parseOr400(customOccasionSchema, {
@@ -258,7 +268,7 @@ export class SocialOccasionsService {
     });
     const title = cleanPlainText(merged.title, SOCIAL_OCCASION_TITLE_MAX);
     if (!title) throw new BadRequestException('Chưa nhập tên dịp');
-    await this.prisma.socialOccasion.update({
+    await this.prisma.occasion.update({
       where: { id: row.id },
       data: {
         title,
@@ -279,9 +289,12 @@ export class SocialOccasionsService {
   // Xoá dịp riêng: nháp soạn sẵn của dịp bị xoá theo (khoá ngoại CASCADE); bài mạng xã hội giữ lại, cột dịp về rỗng.
   async deleteCustom(actor: AuthUser, id: string, ip?: string): Promise<void> {
     assertPermission(actor, 'social:publish');
-    const row = await this.prisma.socialOccasion.findUnique({ where: { id: parseId(id) } });
+    const row = await this.prisma.occasion.findFirst({ where: { id: parseId(id), code: null } });
     if (!row) throw new NotFoundException('Không tìm thấy dịp riêng của trường');
-    await this.prisma.socialOccasion.delete({ where: { id: row.id } });
+    await this.prisma.$transaction([
+      this.prisma.socialPost.updateMany({ where: { occasionId: row.id }, data: { occasionId: null, occasionDate: null } }),
+      this.prisma.occasion.delete({ where: { id: row.id } }),
+    ]);
     await this.record(actor, 'social.occasion_delete', row.id.toString(), ip, { title: row.title });
   }
 
@@ -290,11 +303,7 @@ export class SocialOccasionsService {
     const input = parseOr400(toggleBuiltinSchema, body);
     const o = builtinOccasion(key);
     if (!o) throw new NotFoundException('Dịp không có trong danh sách');
-    await this.prisma.socialOccasionSetting.upsert({
-      where: { occasionKey: key },
-      create: { occasionKey: key, enabled: input.enabled, updatedBy: BigInt(actor.id) },
-      update: { enabled: input.enabled, updatedBy: BigInt(actor.id) },
-    });
+    await this.prisma.occasion.upsert({ where: { code: key }, create: { ...builtinOccasionRow(o), enabled: input.enabled }, update: { enabled: input.enabled } });
     await this.record(actor, 'social.occasion_toggle', null, ip, { key, title: o.name, enabled: input.enabled });
     const today = vnDateOf();
     return {
@@ -313,7 +322,7 @@ export class SocialOccasionsService {
   }
 
   private async customDto(id: bigint): Promise<CustomOccasionDto> {
-    const r = await this.prisma.socialOccasion.findUniqueOrThrow({ where: { id }, include: { creator: { select: { fullName: true } } } });
+    const r = await this.prisma.occasion.findUniqueOrThrow({ where: { id }, include: { creator: { select: { fullName: true } } } });
     const input = (await this.customInputs({ id }))[0]!;
     return {
       id: r.id.toString(),
@@ -326,7 +335,7 @@ export class SocialOccasionsService {
       motif: input.motif,
       note: r.note,
       enabled: r.enabled,
-      createdByName: r.creator.fullName,
+      createdByName: r.creator?.fullName ?? '',
       nextDate: nextOccurrence(input, vnDateOf())?.date ?? null,
     };
   }
@@ -338,21 +347,21 @@ export class SocialOccasionsService {
     assertPermission(actor, 'social:publish');
     const ref = parseOr400(occasionRefSchema, body);
     const o = await this.resolveOccurrence(ref);
-    const where = { occasionKey: o.custom ? null : o.key, customOccasionId: o.customId ? BigInt(o.customId) : null, occursOn: dateOnly(o.date) };
+    const where = { occasionId: await this.occasionId(o), occursOn: dateOnly(o.date) };
     for (const stage of SOCIAL_SUGGESTION_STAGES) {
-      const existing = await this.prisma.socialOccasionSuggestion.findFirst({ where: { ...where, stage } });
+      const existing = await this.prisma.occasionSuggestion.findFirst({ where: { ...where, stage } });
       if (existing) {
-        if (existing.status !== 'USED') await this.prisma.socialOccasionSuggestion.update({ where: { id: existing.id }, data: { status: 'DISMISSED', usedBy: BigInt(actor.id) } });
+        if (existing.status !== 'USED') await this.prisma.occasionSuggestion.update({ where: { id: existing.id }, data: { status: 'DISMISSED', usedBy: BigInt(actor.id) } });
         continue;
       }
       try {
-        await this.prisma.socialOccasionSuggestion.create({ data: { ...where, stage, status: 'DISMISSED', usedBy: BigInt(actor.id) } });
+        await this.prisma.occasionSuggestion.create({ data: { ...where, stage, status: 'DISMISSED', usedBy: BigInt(actor.id) } });
       } catch (err) {
         if (!isUniqueViolation(err)) throw err; // lượt quét vừa tạo cùng lúc: lần bấm sau sẽ đánh dấu
       }
     }
     await this.record(actor, 'social.occasion_dismiss', o.customId, ip, { key: o.key, title: o.name, occursOn: o.date });
-    const rows = await this.prisma.socialOccasionSuggestion.findMany({ where });
+    const rows = await this.prisma.occasionSuggestion.findMany({ where, include: { occasion: OCCASION_REF } });
     return rows.map((s) => this.suggestionDto(s));
   }
 
@@ -392,7 +401,7 @@ export class SocialOccasionsService {
     const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => next[k] !== before[k]);
     if (!changed.length) return before;
     const flagged = [next.motto, next.traditions, next.achievements, next.voice].reduce((n, t) => n + (t ? injectionSignals(t) : 0), 0);
-    await this.prisma.schoolProfile.upsert({ where: { id: 1 }, create: { id: 1, ...next, updatedBy: BigInt(actor.id) }, update: { ...next, updatedBy: BigInt(actor.id) } });
+    await this.prisma.schoolProfile.upsert({ where: { id: 1 }, create: { id: 1, name: SETTING_META['school.name'].defaultValue, ...next, updatedBy: BigInt(actor.id) }, update: { ...next, updatedBy: BigInt(actor.id) } });
     await this.audit.record({ userId: actor.id, channel: 'web', action: 'social.profile_update', targetType: 'school_profile', targetId: '1', params: { fields: changed, flagged }, ok: true, ip });
     return this.profileDto();
   }
@@ -416,12 +425,12 @@ export class SocialOccasionsService {
     const posts = showPosts && list.length
       ? await this.prisma.socialPost.findMany({
           where: { status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED', 'REMINDED'] }, occasionDate: { gte: dateOnly(from), lte: dateOnly(to) } },
-          select: { occasionKey: true, customOccasionId: true, occasionDate: true, status: true, publishAt: true },
+          select: { occasion: OCCASION_REF, occasionDate: true, status: true, publishAt: true },
         })
       : [];
     return {
       items: list.slice(0, 40).map((o) => {
-        const post = posts.find((p) => occasionRefKey(p.occasionKey, p.customOccasionId) === o.key && p.occasionDate && isoDay(p.occasionDate) === o.date);
+        const post = posts.find((p) => p.occasion && occasionKeyOf(p.occasion) === o.key && p.occasionDate && isoDay(p.occasionDate) === o.date);
         return {
           occasionKey: o.custom ? null : o.key,
           customOccasionId: o.customId,
