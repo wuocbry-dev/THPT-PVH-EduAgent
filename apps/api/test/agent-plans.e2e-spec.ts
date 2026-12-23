@@ -173,7 +173,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
     vi.spyOn(settings, 'effective').mockImplementation(async (key) => values[key] ?? original(key));
   }
   const stubRun = (impl: RunFn) => vi.spyOn(agent as unknown as { run: RunFn }, 'run').mockImplementation(impl);
-  const eventsTitled = (title: string) => prisma.event.findMany({ where: { title: { contains: title } } });
+  const eventsTitled = (title: string) => prisma.event.findMany({ where: { title: { contains: title } }, include: { grade: true } });
   const steps = (actionId: string) => prisma.agentActionStep.findMany({ where: { actionId: BigInt(actionId) }, orderBy: { position: 'asc' } });
 
   // Kế hoạch họp phụ huynh của BGH: sự kiện → thông báo (dùng tên, giờ sự kiện) → giao việc (dùng tên sự kiện).
@@ -225,15 +225,15 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       expect(res.steps![2].link).toMatch(/\/bgh\/cong-viec$/);
 
       const [event] = await eventsTitled(title);
-      expect(event).toMatchObject({ audience: 'GRADE', gradeLevel: 10, location: 'Hội trường A' });
+      expect(event).toMatchObject({ audience: 'GRADE', grade: { level: 10 }, location: 'Hội trường A' });
       const notice = await prisma.announcement.findFirstOrThrow({ where: { createdBy: ids.principal, title: `Mời dự ${title}` } });
       expect(notice).toMatchObject({ audience: 'CLASS', classId: BigInt(classId) });
       expect(notice.content).toContain(`Kính mời quý phụ huynh dự ${title} lúc `);
       expect(notice.content).toContain('tại Hội trường A');
       expect(notice.content).not.toContain('{{');
       expect(notice.content).toMatch(/^<p>.*<\/p><p>Xem lịch: mục Lịch trong cổng của bạn<\/p>$/);
-      const task = await prisma.task.findFirstOrThrow({ where: { createdBy: ids.principal, title: `Chuẩn bị phòng cho ${title}` } });
-      expect(task.assigneeId).toBe(ids.teacher);
+      const task = await prisma.task.findFirstOrThrow({ where: { createdBy: ids.principal, title: `Chuẩn bị phòng cho ${title}` }, include: { assignees: true } });
+      expect(task.assignees.map((a) => a.userId)).toEqual([ids.teacher]);
 
       // Audit: kế hoạch (số bước, loại bước) và từng nghiệp vụ ghi riêng, kênh web.
       const proposed = await prisma.auditLog.findFirstOrThrow({ where: { action: 'agent_action.plan_propose', targetId: BigInt(action!.id) } });

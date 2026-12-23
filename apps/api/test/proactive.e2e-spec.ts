@@ -25,6 +25,7 @@ import { PrismaService } from './../src/infrastructure/database/prisma.service.j
 import { RateLimitService } from './../src/infrastructure/rate-limit/rate-limit.service.js';
 import { resetLimits } from './reset-limits.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { taskFor } from './task-status.js';
 
 const PASSWORD = 'Pvh@2026';
 const TAG = `e38x${Date.now()}`;
@@ -81,8 +82,8 @@ describe('Agent chủ động (bước 38, e2e)', () => {
       ids[key] = u.id;
     }
     // Việc của test (năm 2031): một việc sắp đến hạn của giáo viên, một việc đã quá hạn (BGH đếm việc quá hạn của trường).
-    await prisma.task.create({ data: { title: `${TAG} báo cáo tuần`, createdBy: ids.principal, assigneeId: ids.teacher, dueAt: new Date('2031-03-10T09:30:00+07:00') } });
-    await prisma.task.create({ data: { title: `${TAG} kế hoạch tổ`, createdBy: ids.principal, assigneeId: ids.teacher, dueAt: new Date('2031-03-01T09:30:00+07:00') } });
+    await prisma.task.create({ data: taskFor(ids.teacher, { title: `${TAG} báo cáo tuần`, createdBy: ids.principal, dueAt: new Date('2031-03-10T09:30:00+07:00') }) });
+    await prisma.task.create({ data: taskFor(ids.teacher, { title: `${TAG} kế hoạch tổ`, createdBy: ids.principal, dueAt: new Date('2031-03-01T09:30:00+07:00') }) });
   });
 
   afterEach(async () => {

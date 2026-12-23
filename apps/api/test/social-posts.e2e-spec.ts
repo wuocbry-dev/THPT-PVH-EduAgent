@@ -175,7 +175,7 @@ describe('Bài mạng xã hội: soạn, hẹn, đăng đúng giờ (bước 54,
     const draftPost = await webPost('DRAFT');
     const base = { channels: ['FACEBOOK'], template: 'notice', cardFields: { headline: 'Tin' } };
     await principal.post('/social/posts').send({ ...base, source: { kind: 'POST', postId: draftPost } }).expect(400);
-    const ev = await prisma.event.create({ data: { title: `Họp khối 11 ${RUN}`, startAt: new Date(), endAt: new Date(Date.now() + 3600_000), audience: 'GRADE', gradeLevel: 11, createdBy: BigInt(principalAuth.id) } });
+    const ev = await prisma.event.create({ data: { title: `Họp khối 11 ${RUN}`, startAt: new Date(), endAt: new Date(Date.now() + 3600_000), audience: 'GRADE', gradeId: (await prisma.grade.findUniqueOrThrow({ where: { level: 11 } })).id, createdBy: BigInt(principalAuth.id) } });
     eventIds.push(ev.id);
     await principal.post('/social/posts').send({ ...base, source: { kind: 'EVENT', eventId: ev.id.toString() } }).expect(400);
     const published = await webPost();

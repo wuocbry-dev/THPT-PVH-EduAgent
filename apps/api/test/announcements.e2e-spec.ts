@@ -218,7 +218,7 @@ describe('Thông báo theo đối tượng, sự kiện theo lớp, lớp chủ 
       const inbox = (await studentP.get('/announcements/inbox').expect(200)).body as InboxDto;
       expect(inbox.items[0]).toMatchObject({ title: tag('TRUONG '), pinned: true, senderName: expect.any(String), audienceLabel: 'Toàn trường' });
       await prisma.announcement.create({
-        data: { title: tag('HETHAN '), content: '<p>cũ</p>', audience: 'SCHOOL', expiresAt: new Date(Date.now() - 60_000), createdBy: BigInt(t1.id) },
+        data: { title: tag('HETHAN '), content: '<p>cũ</p>', audience: 'SCHOOL', publishAt: new Date(Date.now() - 3_600_000), expiresAt: new Date(Date.now() - 60_000), createdBy: BigInt(t1.id) },
       });
       expect(await mine(studentP)).not.toContain('HETHAN');
     });
@@ -322,6 +322,11 @@ describe('Thông báo theo đối tượng, sự kiện theo lớp, lớp chủ 
       // Đã gửi thì không đổi đối tượng/giờ gửi, không huỷ được.
       await principal.patch(`/announcements/${a.id}`).send({ audience: 'SCHOOL' }).expect(400);
       await principal.post(`/announcements/${a.id}/cancel`).expect(409);
+
+      // Dời giờ gửi ra sau hạn hiển thị cũ mà không đặt hạn mới thì báo lỗi, không để CSDL từ chối.
+      const short = (await post(principal, 'Hạn ngắn', { audience: 'SCHOOL', publishAt: inHour, expiresAt: new Date(Date.now() + 2 * 3_600_000).toISOString() }).expect(201)).body as AnnouncementDto;
+      const later = await principal.patch(`/announcements/${short.id}`).send({ publishAt: new Date(Date.now() + 3 * 3_600_000).toISOString() }).expect(400);
+      expect(later.body.message).toContain('Hạn hiển thị');
 
       const b = (await post(principal, 'Huỷ hẹn', { audience: 'SCHOOL', publishAt: inHour }).expect(201)).body as AnnouncementDto;
       expect((await principal.post(`/announcements/${b.id}/cancel`).expect(200)).body.state).toBe('CANCELLED');

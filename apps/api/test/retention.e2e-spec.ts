@@ -81,7 +81,7 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
     // Dấu đã đọc: thông báo hết hạn 200 ngày (xoá), thông báo còn hạn (giữ).
     const ann = (expiresAt: Date | null) =>
       prisma.announcement.create({
-        data: { title: `${TAG} tb`, content: '<p>x</p>', audience: 'SCHOOL', createdBy: adminId, expiresAt, reads: { create: { userId: studentId } } },
+        data: { title: `${TAG} tb`, content: '<p>x</p>', audience: 'SCHOOL', createdBy: adminId, publishAt: new Date('2020-01-01T00:00:00Z'), expiresAt, reads: { create: { userId: studentId } } },
         select: { id: true },
       });
     ids.annExpired = (await ann(ago(200))).id;
@@ -186,7 +186,7 @@ describe('Lưu giữ dữ liệu, xuất nhật ký (bước 37, e2e)', () => {
   });
 
   it('xuất nhật ký CSV: cần setting:manage và mật khẩu, tối đa 1 năm, ô bắt đầu bằng = bị vô hiệu hoá', async () => {
-    await prisma.auditLog.create({ data: { channel: 'web', action: `post.csv_${TAG}`, targetType: `=HYPERLINK("x")${TAG}`.slice(0, 50) } });
+    await prisma.auditLog.create({ data: { channel: 'web', action: `post.csv_${TAG}`, targetType: `=HYPERLINK("x")${TAG}`.slice(0, 50), targetId: 1n } });
     const admin = await loginAs(ADMIN);
     const principal = await loginAs(PRINCIPAL);
     const from = new Date(Date.now() - 2 * 3_600_000).toISOString();

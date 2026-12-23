@@ -26,6 +26,7 @@ import {
 } from './../src/infrastructure/queue/queue.constants.js';
 import { QueueService } from './../src/infrastructure/queue/queue.service.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { taskFor } from './task-status.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -597,12 +598,8 @@ describe('Xác nhận 2 bước cho AI Agent (A07, A08, e2e)', () => {
       const inHour = new Date(Date.now() + 1000);
       const today = new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })}T23:59:00+07:00`);
       const dueAt = today.getTime() > Date.now() ? today : inHour;
-      await prisma.task.createMany({
-        data: [
-          { title: `${TAG} việc GV`, assigneeId: teacher, createdBy: principal, dueAt },
-          { title: `${TAG} việc BT`, assigneeId: editor, createdBy: principal, dueAt: new Date('2016-01-01T00:00:00Z') },
-        ],
-      });
+      await prisma.task.create({ data: taskFor(teacher, { title: `${TAG} việc GV`, createdBy: principal, dueAt }) });
+      await prisma.task.create({ data: taskFor(editor, { title: `${TAG} việc BT`, createdBy: principal, dueAt: new Date('2016-01-01T00:00:00Z') }) });
       const run = async (email: string) => {
         const tool = app.get(SystemAgentTools).buildTools({ user: await authUser(email), channel: 'telegram' }).find((t) => t.name === 'summarize_day')!;
         return JSON.parse(textOf(await (tool.handler as Handler)({}, {})));

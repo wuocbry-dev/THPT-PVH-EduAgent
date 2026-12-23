@@ -441,7 +441,7 @@ describe('AI cho học sinh và công khai (bước 41, e2e)', () => {
       const start = new Date(Date.now() + 2 * 24 * 3600_000);
       const end = new Date(start.getTime() + 3600_000);
       await prisma.event.create({ data: { title: `Lễ toàn trường ${RUN}`, startAt: start, endAt: end, audience: 'SCHOOL', createdBy: authorId } });
-      await prisma.event.create({ data: { title: `Họp khối 11 ${RUN}`, startAt: start, endAt: end, audience: 'GRADE', gradeLevel: 11, createdBy: authorId } });
+      await prisma.event.create({ data: { title: `Họp khối 11 ${RUN}`, startAt: start, endAt: end, audience: 'GRADE', gradeId: (await prisma.grade.findUniqueOrThrow({ where: { level: 11 } })).id, createdBy: authorId } });
       const events = ((await tool('list_school_events').handler({}, {})) as ToolResult).content[0].text;
       expect(events).toContain(`Lễ toàn trường ${RUN}`);
       expect(events).not.toContain(`Họp khối 11 ${RUN}`);

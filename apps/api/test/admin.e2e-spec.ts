@@ -8,6 +8,8 @@ import { AppModule } from './../src/app.module.js';
 import { AuditLogService } from './../src/features/audit-log/audit-log.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
+import { TASK_OPEN } from '../src/features/tasks/task-where.js';
+import { taskFor } from './task-status.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -313,7 +315,7 @@ describe('Nhật ký, cấu hình, dashboard (F16, F17, e2e)', () => {
         prisma.post.count({ where: { status: 'PENDING_REVIEW' } }),
         prisma.post.count({ where: { status: 'SCHEDULED' } }),
         prisma.contact.count({ where: { status: 'NEW' } }),
-        prisma.task.count({ where: { status: { not: 'DONE' }, dueAt: { lt: new Date() } } }),
+        prisma.task.count({ where: { ...TASK_OPEN, dueAt: { lt: new Date() } } }),
       ]);
 
       const principal = await loginAs(PRINCIPAL);
@@ -338,7 +340,7 @@ describe('Nhật ký, cấu hình, dashboard (F16, F17, e2e)', () => {
       const teacher = await loginAs(TEACHER);
       const teacherId = await meId(teacher);
       const own = await prisma.task.count({
-        where: { assigneeId: BigInt(teacherId), status: { not: 'DONE' }, dueAt: { lt: new Date() } },
+        where: { assignees: { some: { userId: BigInt(teacherId), removedAt: null, status: { not: 'DONE' } } }, dueAt: { lt: new Date() } },
       });
       const tc = (await teacher.get('/system/dashboard').expect(200)).body;
       expect(tc).toEqual({ tasksOverdue: own, tasksOverdueScope: 'own' });
@@ -357,12 +359,11 @@ describe('Nhật ký, cấu hình, dashboard (F16, F17, e2e)', () => {
       await editor.post(`/posts/${post.id}/submit`).expect(200);
       await prisma.contact.create({ data: { fullName: TAG, subject: TAG, message: 'Nội dung liên hệ thử' } });
       const task = await prisma.task.create({
-        data: {
+        data: taskFor(BigInt(await meId(editor)), {
           title: `${TAG} quá hạn`,
           createdBy: BigInt(await meId(principal)),
-          assigneeId: BigInt(await meId(editor)),
           dueAt: new Date(Date.now() - 3_600_000),
-        },
+        }),
       });
 
       try {

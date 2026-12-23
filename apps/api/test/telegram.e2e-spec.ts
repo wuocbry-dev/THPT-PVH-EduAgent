@@ -16,6 +16,7 @@ import { TelegramRateLimiter } from './../src/features/telegram/telegram-rate-li
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { RedisService } from './../src/infrastructure/queue/redis.service.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { taskFor } from './task-status.js';
 
 const PASSWORD = 'Pvh@2026';
 const SEED_TEACHER = 'gv.toan@pvh.edu.vn';
@@ -363,14 +364,10 @@ describe('Bot Telegram (A01–A04, e2e)', () => {
       const teacherId = await userId(TEACHER);
       const editorId = await userId(EDITOR);
       const hour = 3_600_000;
-      await prisma.task.createMany({
-        data: [
-          { title: `${TAG} việc GV sắp hạn`, assigneeId: teacherId, createdBy: principalId, dueAt: new Date(Date.now() + 5 * hour) },
-          { title: `${TAG} việc GV quá hạn`, assigneeId: teacherId, createdBy: principalId, dueAt: new Date(Date.now() - hour) },
-          // Hạn rất cũ để đứng đầu danh sách (BGH thấy toàn trường, danh sách cắt ở 30 việc).
-          { title: `${TAG} việc BT`, assigneeId: editorId, createdBy: principalId, dueAt: new Date('2016-01-01T00:00:00Z') },
-        ],
-      });
+      await prisma.task.create({ data: taskFor(teacherId, { title: `${TAG} việc GV sắp hạn`, createdBy: principalId, dueAt: new Date(Date.now() + 5 * hour) }) });
+      await prisma.task.create({ data: taskFor(teacherId, { title: `${TAG} việc GV quá hạn`, createdBy: principalId, dueAt: new Date(Date.now() - hour) }) });
+      // Hạn rất cũ để đứng đầu danh sách (BGH thấy toàn trường, danh sách cắt ở 30 việc).
+      await prisma.task.create({ data: taskFor(editorId, { title: `${TAG} việc BT`, createdBy: principalId, dueAt: new Date('2016-01-01T00:00:00Z') }) });
 
       const teacher = await linkChat(TEACHER);
       const own = (await say(teacher, '/deadline')).join('\n');

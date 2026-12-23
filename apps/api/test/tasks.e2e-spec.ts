@@ -10,6 +10,7 @@ import { AuditLogService } from './../src/features/audit-log/audit-log.service.j
 import { TasksAgentTools } from './../src/features/tasks/tasks.agent-tools.js';
 import { UsersService } from './../src/features/users/users.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { taskStatusOf } from './task-status.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -188,12 +189,15 @@ describe('Công việc, hạn chót, lịch sự kiện (F14, F15, e2e)', () => 
       const teacher = await loginAs(TEACHER);
       const teacherId = await meId(teacher);
       const editorId = await meId(await loginAs(EDITOR));
-      const late = await createTask(principal, 'trễ', teacherId, { dueAt: inHours(-3) });
-      const lateDone = await createTask(principal, 'trễ đã xong', teacherId, { dueAt: inHours(-3) });
+      const late = await createTask(principal, 'trễ', teacherId);
+      const lateDone = await createTask(principal, 'trễ đã xong', teacherId);
+      // Không giao được việc có hạn ở quá khứ; việc trễ là việc giao từ trước nay đã qua hạn.
+      await principal.post('/tasks').send({ title: `${TAG} hạn cũ`, assigneeId: teacherId, dueAt: inHours(-3) }).expect(400);
+      await prisma.task.updateMany({ where: { id: { in: [BigInt(late.id), BigInt(lateDone.id)] } }, data: { createdAt: inHours(-9), dueAt: inHours(-3) } });
       const soon = await createTask(principal, 'sắp tới', editorId, { dueAt: inHours(30) });
       await teacher.patch(`/tasks/${lateDone.id}/status`).send({ status: 'DONE' }).expect(200);
 
-      expect(late.overdue).toBe(true);
+      expect((await principal.get(`/tasks/${late.id}`).expect(200)).body).toMatchObject({ status: 'OVERDUE', overdue: true });
       const overdue = await principal.get('/tasks').query({ status: 'OVERDUE' }).expect(200);
       const overdueIds = overdue.body.map((t: { id: string }) => t.id);
       expect(overdueIds).toContain(late.id);
@@ -424,7 +428,7 @@ describe('Công việc, hạn chót, lịch sự kiện (F14, F15, e2e)', () => 
 
       const denied = await callTool(TEACHER, 'update_task_status', { taskId: others.id, status: 'DONE' });
       expect(denied.isError).toBe(true);
-      expect((await prisma.task.findUniqueOrThrow({ where: { id: BigInt(others.id) } })).status).toBe('TODO');
+      expect(await taskStatusOf(prisma, BigInt(others.id))).toBe('TODO');
       expect((await agentAudit('agent:update_task_status', denied.userId, false)).length).toBeGreaterThan(0);
 
       const byAssigner = await callTool(PRINCIPAL, 'update_task_status', { taskId: others.id, status: 'IN_PROGRESS' });

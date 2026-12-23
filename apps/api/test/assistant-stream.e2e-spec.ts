@@ -298,7 +298,7 @@ describe('Chatbot trợ lý – luồng, dừng, ngữ cảnh trang, đánh giá
     await as('principal').send({ runId, rating: 'DOWN', reason: 'SLOW' }).expect(200);
     let rows = await prisma.agentFeedback.findMany({ where: { runId: BigInt(runId) } });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ rating: 'DOWN', reason: 'SLOW', source: 'chat' });
+    expect(rows[0]).toMatchObject({ rating: 'DOWN', reason: 'SLOW' });
     await as('principal').send({ runId, rating: 'UP', reason: 'WRONG' }).expect(200);
     rows = await prisma.agentFeedback.findMany({ where: { runId: BigInt(runId) } });
     expect(rows[0]).toMatchObject({ rating: 'UP', reason: null });
@@ -307,7 +307,7 @@ describe('Chatbot trợ lý – luồng, dừng, ngữ cảnh trang, đánh giá
     await as('principal').send({ runId, rating: 'UP', comment: 'nội dung' }).expect(400);
     const columns = await prisma.$queryRaw<{ column_name: string }[]>`
       SELECT column_name FROM information_schema.columns WHERE table_name = 'agent_feedback' ORDER BY column_name`;
-    expect(columns.map((c) => c.column_name)).toEqual(['created_at', 'id', 'rating', 'reason', 'run_id', 'source', 'tools', 'updated_at', 'user_id']);
+    expect(columns.map((c) => c.column_name)).toEqual(['created_at', 'id', 'rating', 'reason', 'run_id', 'updated_at', 'user_id']);
     const stats = (await request(app.getHttpServer()).get('/monitoring/agent?days=7').set('Cookie', await login('admin@pvh.edu.vn')).expect(200)).body as AgentStatsDto;
     expect(stats.feedback.bySource.find((s) => s.source === 'chat')?.up).toBeGreaterThan(0);
   });

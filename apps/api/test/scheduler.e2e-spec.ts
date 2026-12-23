@@ -31,6 +31,8 @@ import {
   SCHEDULER_PUBLISH_SWEEP,
 } from './../src/infrastructure/queue/queue.constants.js';
 import { QueueService } from './../src/infrastructure/queue/queue.service.js';
+import { TASK_OPEN } from '../src/features/tasks/task-where.js';
+import { taskFor, taskStatusOf } from './task-status.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -287,13 +289,16 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       for (const s of specs) {
         tasks.push(
           await prisma.task.create({
-            data: { title: `${TAG} ${s.name}`, createdBy: creatorId, assigneeId, status: s.status ?? 'TODO', dueAt: inMs(s.dueMs) },
+            data: {
+              ...taskFor(assigneeId, { title: `${TAG} ${s.name}`, createdBy: creatorId, dueAt: inMs(s.dueMs) }),
+              assignees: { create: { userId: assigneeId, status: s.status ?? 'TODO', completedAt: s.status === 'DONE' ? new Date() : null } },
+            },
           }),
         );
       }
       return tasks;
     }
-    const reminders = (taskId: bigint) => prisma.taskReminder.findMany({ where: { taskId }, orderBy: { id: 'asc' } });
+    const reminders = (taskId: bigint) => prisma.taskReminder.findMany({ where: { assignee: { taskId } }, orderBy: { sentAt: 'asc' } });
     const noteCount = (userId: bigint, titleStart: string, name: string) =>
       prisma.notification.count({ where: { userId, title: { startsWith: titleStart }, body: { contains: `${TAG} ${name}` } } });
 
@@ -308,8 +313,8 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       ]);
 
       const first = await deadlines.run();
-      expect(first.markedOverdue).toBeGreaterThanOrEqual(1);
-      const status = async (id: bigint) => (await prisma.task.findUniqueOrThrow({ where: { id } })).status;
+      expect(first.overdueNotified).toBeGreaterThanOrEqual(1);
+      const status = (id: bigint) => taskStatusOf(prisma, id);
       expect(await status(late.id)).toBe('OVERDUE');
       expect(await status(soon.id)).toBe('TODO');
       expect(await status(doneLate.id)).toBe('DONE'); // việc đã xong không bị đụng tới
@@ -360,7 +365,7 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       const principal = BigInt(await meId(principalAgent));
       const [task] = await makeTasks(teacher, principal, [{ name: 'gia hạn', dueMs: -HOUR }]);
       await deadlines.run();
-      expect((await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).status).toBe('OVERDUE');
+      expect(await taskStatusOf(prisma, task.id)).toBe('OVERDUE');
       expect((await reminders(task.id)).map((r) => r.remindType)).toEqual(['OVERDUE']);
 
       const res = await principalAgent.patch(`/tasks/${task.id}`).send({ dueAt: inMs(3 * HOUR).toISOString() }).expect(200);
@@ -387,7 +392,7 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       const now = new Date('2031-03-05T17:30:00Z');
       const title = 'Báo cáo ngày 06/03/2031';
       const task = await prisma.task.create({
-        data: { title: `${TAG} việc trong ngày`, createdBy: principalId, assigneeId: teacherId, dueAt: new Date('2031-03-06T09:00:00Z') }, // 16:00 VN
+        data: taskFor(teacherId, { title: `${TAG} việc trong ngày`, createdBy: principalId, dueAt: new Date('2031-03-06T09:00:00Z') }), // 16:00 VN
       });
       const post = await prisma.post.create({
         data: {
@@ -414,9 +419,9 @@ describe('Bộ lập lịch BullMQ (A05, A06, A09, e2e)', () => {
       expect(result.recipients).toBeGreaterThanOrEqual(2);
 
       const dueToday = await prisma.task.count({
-        where: { status: { not: 'DONE' }, dueAt: { gte: new Date('2031-03-05T17:00:00Z'), lt: new Date('2031-03-06T17:00:00Z') } },
+        where: { ...TASK_OPEN, dueAt: { gte: new Date('2031-03-05T17:00:00Z'), lt: new Date('2031-03-06T17:00:00Z') } },
       });
-      const overdue = await prisma.task.count({ where: { status: { not: 'DONE' }, dueAt: { lt: now } } });
+      const overdue = await prisma.task.count({ where: { ...TASK_OPEN, dueAt: { lt: now } } });
       const pending = await prisma.post.count({ where: { status: 'PENDING_REVIEW' } });
       expect(result.body).toContain(`Việc đến hạn hôm nay: ${dueToday}`);
       expect(result.body).toContain(`${TAG} việc trong ngày (Giáo viên Toán, hạn 16:00)`);

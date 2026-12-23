@@ -182,7 +182,7 @@ describe('Sao lưu CSDL (bước 32, e2e)', () => {
         const key = `backup-202611${String(1 + i).padStart(2, '0')}-0200.dump.enc`;
         await encryptFile(join(dir, 'x'), join(dir, key), KEY);
         await storage.putFile(key, join(dir, key));
-        ids.push((await prisma.backup.create({ data: { status: 'SUCCESS', trigger: 'schedule', startedAt, objectKey: key, sizeBytes: 35n } })).id);
+        ids.push((await prisma.backup.create({ data: { status: 'SUCCESS', trigger: 'schedule', startedAt, finishedAt: startedAt, objectKey: key, sizeBytes: 35n } })).id);
       }
     } finally {
       await rm(dir, { recursive: true, force: true });
