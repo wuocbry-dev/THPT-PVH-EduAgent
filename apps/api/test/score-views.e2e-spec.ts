@@ -167,7 +167,8 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
     const adjIds = (await prisma.scoreAdjustment.findMany({ where: { assessmentId: { in: aIds } }, select: { id: true } })).map((a) => a.id);
     await prisma.scoreAdjustment.deleteMany({ where: { id: { in: adjIds } } });
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
     ]);
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
@@ -249,7 +250,8 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
       const body = JSON.stringify(report);
       for (const other of [studentsP[1]!, studentsP[2]!, studentQ]) {
         expect(body).not.toContain(other.code);
-        expect(body).not.toContain(`"${other.id}"`); // id có ngoặc kép: tránh trùng ngẫu nhiên với hậu tố mã
+        // Chỉ xét trường mã người: id môn, lớp, học kỳ có thể trùng số với id học sinh khác.
+        expect(body).not.toMatch(new RegExp(`"(studentId|userId)":"${other.id}"`));
       }
     });
 
@@ -419,7 +421,7 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
         where: { assessmentId: BigInt(tx1.id), studentId: BigInt(studentsP[0]!.id) },
         orderBy: { id: 'desc' },
       });
-      expect(last).toMatchObject({ source: 'ADJUST', action: 'UPDATE', changedBy: BigInt(t1.id), approvedBy: BigInt(principalId), reason: 'Chấm sót câu 3, đã có biên bản' });
+      expect(last).toMatchObject({ source: 'ADJUST', changedBy: BigInt(t1.id), approvedBy: BigInt(principalId), reason: 'Chấm sót câu 3, đã có biên bản' });
       expect(Number(last.oldValue)).toBe(8);
       expect(Number(last.newValue)).toBe(9.5);
       await principal.post(`/scores/adjustments/${adjId}/approve`).send({}).expect(409);

@@ -140,7 +140,8 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
     const aIds = assessments.map((a) => a.id);
     // Lịch sử điểm chỉ xoá được khi bật rõ ràng trong transaction (dọn dữ liệu kiểm thử).
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
     ]);
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
@@ -266,13 +267,13 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
       expect(unchanged).toMatchObject({ unchanged: 1, updated: 0 });
       await save(teacher1, tx.id, clsP.id, [{ studentId: a, value: null }]).expect(200);
       const history = await historyOf(tx.id, a);
-      expect(history.map((h) => [h.action, h.oldValue?.toString() ?? null, h.newValue?.toString() ?? null, h.changedBy.toString(), h.source])).toEqual([
-        ['CREATE', null, '8.5', t1.id, 'GRID'],
-        ['UPDATE', '8.5', '9', t1.id, 'GRID'],
-        ['DELETE', '9', null, t1.id, 'GRID'],
+      expect(history.map((h) => [h.oldValue?.toString() ?? null, h.newValue?.toString() ?? null, h.changedBy.toString(), h.source])).toEqual([
+        [null, '8.5', t1.id, 'GRID'],
+        ['8.5', '9', t1.id, 'GRID'],
+        ['9', null, t1.id, 'GRID'],
       ]);
       await expect(prisma.$executeRawUnsafe(`UPDATE score_history SET new_value = 10 WHERE id = ${history[0]!.id}`)).rejects.toThrow(
-        /không được sửa hoặc xoá/,
+        /không được sửa hay xóa/,
       );
       await expect(prisma.$executeRawUnsafe(`DELETE FROM score_history WHERE id = ${history[0]!.id}`)).rejects.toThrow();
       expect(await historyOf(tx.id, a)).toHaveLength(3);
@@ -412,8 +413,8 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
       const sheet = (await principal.put(path).send({ exempt: true, note: 'Miễn theo quyết định của BGH' }).expect(200)).body as ScoreSheetDto;
       expect(sheet.rows.find((r) => r.studentId === studentsP[1]!.id)).toMatchObject({ status: 'EXEMPT', value: null });
       await save(teacher1, gk.id, clsP.id, [{ studentId: studentsP[1]!.id, value: 5 }]).expect(409);
-      expect((await historyOf(gk.id, studentsP[1]!.id)).map((h) => [h.action, h.newStatus, h.source, h.changedBy.toString()])).toEqual([
-        ['CREATE', 'EXEMPT', 'EXEMPT', expect.any(String)],
+      expect((await historyOf(gk.id, studentsP[1]!.id)).map((h) => [h.oldStatus, h.newStatus, h.source, h.changedBy.toString()])).toEqual([
+        [null, 'EXEMPT', 'EXEMPT', expect.any(String)],
       ]);
       await principal.put(path).send({ exempt: false }).expect(200);
       await save(teacher1, gk.id, clsP.id, [{ studentId: studentsP[1]!.id, value: 5 }]).expect(200);

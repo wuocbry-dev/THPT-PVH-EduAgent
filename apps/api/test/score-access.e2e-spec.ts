@@ -237,14 +237,15 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
   afterAll(async () => {
     const classes = [BigInt(classA1), BigInt(classA2)];
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_report_card_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
       prisma.reportAck.deleteMany({ where: { card: { periodId: BigInt(periodId) } } }),
       prisma.reportCard.deleteMany({ where: { periodId: BigInt(periodId) } }),
     ]);
     await prisma.reportPeriod.deleteMany({ where: { id: BigInt(periodId) } });
     const aIds = (await prisma.assessment.findMany({ where: { subjectId: { in: [BigInt(math), BigInt(lit)] } }, select: { id: true } })).map((a) => a.id);
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
     ]);
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });

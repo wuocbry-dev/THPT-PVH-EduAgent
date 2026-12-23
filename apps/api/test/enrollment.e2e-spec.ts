@@ -184,7 +184,8 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
     const classes = [clsP, clsQ, clsR].map((c) => BigInt(c.id));
     const aIds = (await prisma.assessment.findMany({ where: { subjectId: BigInt(subjectA) }, select: { id: true } })).map((a) => a.id);
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
     ]);
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
@@ -416,9 +417,9 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
       const assignment = await prisma.teachingAssignment.findFirstOrThrow({ where: { classId: BigInt(clsP.id) } });
       const draft = await prisma.timetable.create({ data: { semesterId: BigInt(sem1.id), name: tag('TKB nháp '), createdBy: BigInt(principalId) } });
       const archived = await prisma.timetable.create({ data: { semesterId: BigInt(sem1.id), name: tag('TKB cũ '), status: 'ARCHIVED', effectiveDate: new Date(`${sem1.start}T00:00:00Z`), publishedAt: new Date(), publishedBy: BigInt(principalId), createdBy: BigInt(principalId) } });
-      const slotData = { classId: BigInt(clsP.id), assignmentId: assignment.id, teacherId: assignment.teacherId };
+      const slotData = { classId: BigInt(clsP.id), subjectId: assignment.subjectId };
       // Tiết 6, 7 là buổi chiều trong khung mặc định; bản đã lưu trữ không tính.
-      const slots = await Promise.all([
+      await Promise.all([
         prisma.timetableSlot.create({ data: { ...slotData, timetableId: draft.id, day: 1, period: 6 } }),
         prisma.timetableSlot.create({ data: { ...slotData, timetableId: draft.id, day: 2, period: 7 } }),
         prisma.timetableSlot.create({ data: { ...slotData, timetableId: draft.id, day: 3, period: 1 } }),
@@ -440,7 +441,7 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
       expect(await sessionsOf(clsQ)).toBe('BOTH');
       expect(await sessionsOf(clsP)).toBe('BOTH');
 
-      await prisma.timetableSlot.deleteMany({ where: { id: { in: [slots[0]!.id, slots[1]!.id] } } });
+      await prisma.timetableSlot.deleteMany({ where: { timetableId: draft.id, period: { in: [6, 7] } } });
       await principal.patch(`/academic/classes/${clsP.id}`).send({ sessions: 'MORNING' }).expect(200);
       expect((await principal.patch('/academic/classes/sessions').send({ classIds: [clsP.id, clsQ.id], sessions: 'MORNING' }).expect(200)).body.updated).toBe(2);
       expect(await sessionsOf(clsQ)).toBe('MORNING');

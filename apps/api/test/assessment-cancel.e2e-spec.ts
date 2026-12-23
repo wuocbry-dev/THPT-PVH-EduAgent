@@ -73,7 +73,7 @@ describe('Huỷ đợt thi nhầm (bước 36, e2e)', () => {
         subjectId,
         testDate: sem1.startDate,
         createdBy: teacherId,
-        classes: { create: { classId, status: 'PUBLISHED', publishedAt: new Date(), publishedBy: teacherId } },
+        classes: { create: { classId, publishedAt: new Date(), publishedBy: teacherId } },
       },
     });
     await prisma.score.create({ data: { assessmentId: a.id, studentId, classId, value, enteredBy: teacherId } });
@@ -113,7 +113,8 @@ describe('Huỷ đợt thi nhầm (bước 36, e2e)', () => {
     const aIds = (await prisma.assessment.findMany({ where: { subjectId }, select: { id: true } })).map((a) => a.id);
     const termIds = (await prisma.termResult.findMany({ where: { classId }, select: { id: true } })).map((t) => t.id);
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.termResultHistory.deleteMany({ where: { termResultId: { in: termIds } } }),
     ]);
@@ -136,7 +137,7 @@ describe('Huỷ đợt thi nhầm (bước 36, e2e)', () => {
       .send({ type: 'THUONG_XUYEN', semesterId: sem1.id.toString(), subjectId: subjectId.toString(), classId: classId.toString(), testDate: sem1.startDate.toISOString().slice(0, 10) })
       .expect(201)).body as AssessmentDto;
     const done = (await teacher.post(`/scores/assessments/${created.id}/cancel`).send({}).expect(200)).body as AssessmentDto;
-    expect(done).toMatchObject({ status: 'CANCELLED', cancelReason: null });
+    expect(done).toMatchObject({ status: 'CANCELLED', cancelReason: 'Không ghi lý do' });
     const save = await teacher.put(`/scores/assessments/${created.id}/classes/${classId}`).send({ entries: [{ studentId: studentId.toString(), value: '7' }] }).expect(409);
     expect(save.body.message).toMatch(/đã bị huỷ/);
     await teacher.post(`/scores/assessments/${created.id}/cancel`).send({}).expect(409);

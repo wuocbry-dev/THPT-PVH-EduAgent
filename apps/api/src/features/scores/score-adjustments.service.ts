@@ -16,15 +16,17 @@ import { desiredFromInput, diffScore, type DesiredScore } from './score-rules.js
 import { ScoresService } from './scores.service.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { className, type ClassNameParts } from '../academic/class-name.js';
+import { adjustmentClasses } from './adjustment-class.js';
+import { setChangeContext } from './change-context.js';
 
 const INCLUDE = {
   assessment: { include: { subject: true, semester: true } },
-  class: { include: { grade: true } },
   student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
   requester: { select: { fullName: true } },
   reviewer: { select: { fullName: true } },
 } satisfies Prisma.ScoreAdjustmentInclude;
-type AdjustmentRow = Prisma.ScoreAdjustmentGetPayload<{ include: typeof INCLUDE }>;
+type StoredRow = Prisma.ScoreAdjustmentGetPayload<{ include: typeof INCLUDE }>;
+type AdjustmentRow = StoredRow & { class: { id: bigint } & ClassNameParts };
 
 const num = (v: Prisma.Decimal | null) => (v === null ? null : Number(v));
 const text = (v: Prisma.Decimal | null) => (v === null ? null : String(Number(v)));
@@ -80,11 +82,10 @@ export class ScoreAdjustmentsService {
 
     let row: AdjustmentRow;
     try {
-      row = await this.prisma.scoreAdjustment.create({
+      const created = await this.prisma.scoreAdjustment.create({
         data: {
           assessmentId: ctx.ac.assessmentId,
           studentId: student.id,
-          classId: ctx.ac.classId,
           oldValue: current?.value ?? null,
           oldVerdict: current?.verdict ?? null,
           oldStatus: current?.status ?? null,
@@ -97,6 +98,7 @@ export class ScoreAdjustmentsService {
         },
         include: INCLUDE,
       });
+      row = { ...created, class: { ...ctx.ac.class, id: ctx.ac.classId } };
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('Học sinh này đã có một đề nghị điều chỉnh đang chờ duyệt cho đợt thi');
       throw err;
@@ -116,7 +118,7 @@ export class ScoreAdjustmentsService {
       orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
-    return rows.map((r) => this.toDto(r));
+    return (await this.withClass(rows)).map((r) => this.toDto(r));
   }
 
   // Duyệt: kiểm tra điểm hiện tại vẫn đúng như lúc gửi đề nghị rồi ghi điểm mới, tất cả trong một transaction.
@@ -127,13 +129,15 @@ export class ScoreAdjustmentsService {
     const applied = await this.prisma.$transaction(async (tx) => {
       const adj = await tx.scoreAdjustment.findUnique({
         where: { id: adjId },
-        include: { assessment: { select: { semesterId: true, status: true, code: true, semester: { select: { schoolYearId: true } } } } },
+        include: { assessment: { select: { semesterId: true, cancelledAt: true, code: true, semester: { select: { schoolYearId: true } } } } },
       });
       if (!adj) throw new NotFoundException('Đề nghị điều chỉnh không tồn tại');
       if (adj.status !== 'PENDING') throw new ConflictException('Đề nghị đã được xử lý');
-      if (adj.assessment.status === 'CANCELLED') throw new ConflictException(`Đợt ${adj.assessment.code} đã bị huỷ; hãy từ chối đề nghị này`);
+      if (adj.assessment.cancelledAt) throw new ConflictException(`Đợt ${adj.assessment.code} đã bị huỷ; hãy từ chối đề nghị này`);
+      const classId = (await adjustmentClasses(tx, [adj])).get(adj.id.toString())?.id;
+      if (!classId) throw new ConflictException('Học sinh không còn thuộc lớp nào của năm học này');
       // Năm cũ: chỉ duyệt khi lớp đang được mở lại (cùng ngoại lệ với lúc gửi).
-      await assertYearOpen(tx, adj.assessment.semester.schoolYearId, { kind: 'adjustment', classId: adj.classId });
+      await assertYearOpen(tx, adj.assessment.semester.schoolYearId, { kind: 'adjustment', classId });
       const current = await tx.score.findUnique({ where: { assessmentId_studentId: { assessmentId: adj.assessmentId, studentId: adj.studentId } } });
       const now = { value: num(current?.value ?? null), verdict: current?.verdict ?? null, status: current?.status ?? null };
       if (!sameScore(now, { value: num(adj.oldValue), verdict: adj.oldVerdict, status: adj.oldStatus })) {
@@ -146,6 +150,8 @@ export class ScoreAdjustmentsService {
         : null;
       const stored = current ? { value: num(current.value), verdict: current.verdict, status: current.status, note: current.note } : null;
       const change = diffScore(stored, desired);
+      // Lịch sử do trigger ghi: người thay đổi là giáo viên đề nghị, người duyệt là BGH.
+      if (change) await setChangeContext(tx, { userId: adj.requestedBy, scoreSource: 'ADJUST', approvedBy: actor.id, reason: adj.reason });
       if (change === 'DELETE') {
         await tx.score.delete({ where: { assessmentId_studentId: { assessmentId: adj.assessmentId, studentId: adj.studentId } } });
       } else if (change) {
@@ -155,30 +161,10 @@ export class ScoreAdjustmentsService {
           status: desired!.status,
           note: desired!.note,
           enteredBy: adj.requestedBy,
-          classId: adj.classId,
+          classId,
         };
         if (change === 'CREATE') await tx.score.create({ data: { ...data, assessmentId: adj.assessmentId, studentId: adj.studentId } });
         else await tx.score.update({ where: { assessmentId_studentId: { assessmentId: adj.assessmentId, studentId: adj.studentId } }, data });
-      }
-      if (change) {
-        await tx.scoreHistory.create({
-          data: {
-            assessmentId: adj.assessmentId,
-            studentId: adj.studentId,
-            action: change,
-            oldValue: current?.value ?? null,
-            newValue: desired?.value ?? null,
-            oldVerdict: current?.verdict ?? null,
-            newVerdict: desired?.verdict ?? null,
-            oldStatus: current?.status ?? null,
-            newStatus: desired?.status ?? null,
-            note: desired?.note ?? null,
-            reason: adj.reason,
-            source: 'ADJUST',
-            changedBy: adj.requestedBy,
-            approvedBy: BigInt(actor.id),
-          },
-        });
       }
       // Cập nhật có điều kiện: hai người duyệt cùng lúc thì chỉ một người thành công.
       const done = await tx.scoreAdjustment.updateMany({
@@ -186,7 +172,7 @@ export class ScoreAdjustmentsService {
         data: { status: 'APPROVED', reviewedBy: BigInt(actor.id), reviewedAt: new Date(), reviewNote: input.note?.trim() || null },
       });
       if (done.count === 0) throw new ConflictException('Đề nghị đã được xử lý');
-      const published = !!change && (await tx.assessmentClass.count({ where: { assessmentId: adj.assessmentId, classId: adj.classId, status: 'PUBLISHED' } })) > 0;
+      const published = !!change && (await tx.assessmentClass.count({ where: { assessmentId: adj.assessmentId, classId, publishedAt: { not: null } } })) > 0;
       return { studentId: adj.studentId, semesterId: adj.assessment.semesterId, reason: adj.reason, assessmentId: adj.assessmentId, published };
     });
     // Bước 37: điểm đã công bố được sửa qua điều chỉnh: báo học sinh ngay (kênh web, không kèm giá trị điểm).
@@ -224,7 +210,7 @@ export class ScoreAdjustmentsService {
     if (!adj || adj.requestedBy.toString() !== actor.id) throw new ForbiddenException('Bạn chỉ huỷ được đề nghị do mình gửi');
     const done = await this.prisma.scoreAdjustment.updateMany({ where: { id: adjId, status: 'PENDING' }, data: { status: 'CANCELLED' } });
     if (done.count === 0) throw new ConflictException('Đề nghị đã được xử lý');
-    const row = await this.prisma.scoreAdjustment.findUniqueOrThrow({ where: { id: adjId }, include: INCLUDE });
+    const row = (await this.withClass([await this.prisma.scoreAdjustment.findUniqueOrThrow({ where: { id: adjId }, include: INCLUDE })]))[0]!;
     await this.record(actor, 'score.adjust.cancel', row, ip);
     return this.toDto(row);
   }
@@ -285,6 +271,11 @@ export class ScoreAdjustmentsService {
     return parsed.desired;
   }
 
+  private async withClass(rows: StoredRow[]): Promise<AdjustmentRow[]> {
+    const classes = await adjustmentClasses(this.prisma, rows);
+    return rows.flatMap((r) => (classes.has(r.id.toString()) ? [{ ...r, class: classes.get(r.id.toString())! }] : []));
+  }
+
   private async pendingOrThrow(id: bigint) {
     const adj = await this.prisma.scoreAdjustment.findUnique({ where: { id } });
     if (!adj) throw new NotFoundException('Đề nghị điều chỉnh không tồn tại');
@@ -293,7 +284,7 @@ export class ScoreAdjustmentsService {
   }
 
   private async finish(actor: AuthUser, id: bigint, action: string, ip: string | undefined, verb: string): Promise<ScoreAdjustmentDto> {
-    const row = await this.prisma.scoreAdjustment.findUniqueOrThrow({ where: { id }, include: INCLUDE });
+    const row = (await this.withClass([await this.prisma.scoreAdjustment.findUniqueOrThrow({ where: { id }, include: INCLUDE })]))[0]!;
     await this.record(actor, action, row, ip);
     // Báo giáo viên trong cổng (kênh web, không qua Telegram), không kèm giá trị điểm.
     await this.notifications.notify(
@@ -346,7 +337,7 @@ export class ScoreAdjustmentsService {
       assessmentType: r.assessment.type,
       subjectName: r.assessment.subject.name,
       semesterName: semesterName(r.assessment.semester),
-      classId: r.classId.toString(),
+      classId: r.class.id.toString(),
       className: className(r.class),
       studentId: r.studentId.toString(),
       studentCode: r.student.studentProfile?.studentCode ?? '',

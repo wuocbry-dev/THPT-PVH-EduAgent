@@ -631,8 +631,8 @@ export class ReportCardsService {
     const rows = await this.prisma.assessmentClass.findMany({
       where: {
         classId: cls.id,
-        status: { not: 'PUBLISHED' },
-        assessment: { semesterId: period.semesterId, status: 'ACTIVE', type: { in: ['GIUA_KY', 'CUOI_KY'] }, testDate: { gte: period.fromDate, lte: period.toDate } },
+        publishedAt: null,
+        assessment: { semesterId: period.semesterId, cancelledAt: null, type: { in: ['GIUA_KY', 'CUOI_KY'] }, testDate: { gte: period.fromDate, lte: period.toDate } },
       },
       select: { assessment: { select: { subject: { select: { name: true } } } } },
     });

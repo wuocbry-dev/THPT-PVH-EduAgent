@@ -20,6 +20,7 @@ import { UsersService } from './../src/features/users/users.service.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { loadFixed, loadSlots } from '../src/features/timetable/slots.js';
 
 const PASSWORD = 'Pvh@2026';
 const YEAR = '2093-2094';
@@ -151,7 +152,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
     try {
       const classIds = [BigInt(cls.A.id), BigInt(cls.B.id)];
       await prisma.timetableSubstitution.deleteMany({ where: { classId: { in: classIds } } });
-      await prisma.timetableClassNotice.deleteMany({ where: { classId: { in: classIds } } });
+      await prisma.classDayNotice.deleteMany({ where: { classId: { in: classIds } } });
       await prisma.teacherAbsence.deleteMany({ where: { teacherId: { in: userIds } } });
       await prisma.timetableSuggestion.deleteMany({ where: { semester: { schoolYear: { name: YEAR } } } });
       await prisma.agentAction.deleteMany({ where: { user: { emails: hasLogin('bgh@pvh.edu.vn') }, createdAt: { gte: new Date(Date.now() - 3600_000) }, toolName: 'propose_plan' } });
@@ -213,7 +214,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
         expect(td[0].day).toBe(td[1].day);
         expect(td[1].period - td[0].period).toBe(1);
       }
-      const fixed = await prisma.fixedPeriod.findMany();
+      const fixed = await loadFixed(prisma);
       expect(slots.some((s) => fixed.some((f) => f.day === s.day && f.period === s.period && (f.gradeLevel === null || f.gradeLevel === 10)))).toBe(false);
       expect((await prisma.notification.findFirst({ where: { title: 'Gợi ý xếp lịch đã xong' }, orderBy: { id: 'desc' } }))?.body).toMatch(/18\/18 tiết/);
 
@@ -386,7 +387,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
         const names = l.candidates.map((c) => c.teacherId);
         expect(names).not.toContain(t.t4.id);
         // Không có người đang dạy tiết đó theo bản đang hiệu lực.
-        const busy = (await prisma.timetableSlot.findMany({ where: { timetableId: BigInt((await slotsOf(published.id))[0]!.timetableId), day: 4, period: l.period } })).map((s) => s.teacherId.toString());
+        const busy = (await loadSlots(prisma, BigInt((await slotsOf(published.id))[0]!.timetableId), { day: 4, period: l.period })).map((s) => s.teacherId.toString());
         for (const b of busy) if (b !== t.t4.id) expect(names).not.toContain(b);
         expect(JSON.stringify(l.candidates)).not.toMatch(/email|@pvh/);
       }
@@ -416,8 +417,8 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
       const confirmed = await app.get(AgentActionsService).confirm(user, action.id, 'telegram');
       expect(confirmed.status).toBe('DONE');
       expect(await prisma.teacherAbsence.count({ where: { teacherId: BigInt(t.t4.id), cancelledAt: null } })).toBe(1);
-      const sub = await prisma.timetableSubstitution.findFirst({ where: { date: new Date(`${day}T00:00:00Z`), period: first.period, classId: BigInt(first.classId), status: 'ACTIVE' } });
-      expect(sub?.originalTeacherId).toBe(BigInt(t.t4.id));
+      const sub = await prisma.timetableSubstitution.findFirst({ where: { date: new Date(`${day}T00:00:00Z`), period: first.period, classId: BigInt(first.classId), cancelledAt: null } });
+      expect(sub?.subjectId).toBe(BigInt(subj.TD.id)); // môn của thầy T4
       expect(sub?.absenceId).not.toBeNull();
       expect(await prisma.auditLog.count({ where: { action: 'timetable.substitute', channel: 'telegram', userId: BigInt(user.id) } })).toBeGreaterThan(0);
     });

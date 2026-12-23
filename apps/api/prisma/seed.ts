@@ -281,7 +281,7 @@ async function seedAcademic(users: Map<Role, bigint>) {
     { name: 'Chào cờ', kind: 'SCHOOL' as const, day: 1, period: 1 },
     { name: 'Sinh hoạt lớp', kind: 'CLASS_MEETING' as const, day: 6, period: 5 },
   ]) {
-    if (!(await prisma.fixedPeriod.findFirst({ where: { day: f.day, period: f.period, gradeLevel: null } }))) {
+    if (!(await prisma.fixedPeriod.findFirst({ where: { day: f.day, period: f.period, gradeId: null } }))) {
       await prisma.fixedPeriod.create({ data: f });
     }
   }

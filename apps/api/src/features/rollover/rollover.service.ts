@@ -49,7 +49,8 @@ import {
 } from './rollover-rules.js';
 import { ensureCombination } from '../academic/catalog.js';
 import { semesterName } from '../../common/utils/semester-name.js';
-import { CLASS_NAME_SELECT, CLASS_ORDER, className, classSection } from '../academic/class-name.js';
+import { CLASS_NAME_SELECT, CLASS_ORDER, className, classNameOf, classSection } from '../academic/class-name.js';
+import { adjustmentClasses } from '../scores/adjustment-class.js';
 
 // Những gì một lần chuyển năm học đã tạo (cột year_rollovers.created): để hoàn tác và kiểm tra "chưa có dữ liệu mới".
 interface RolloverCreated extends Snapshot {
@@ -597,11 +598,12 @@ export class RolloverService {
         where: { schoolYearId: year.id, semesterId: null },
         select: { studentId: true, outcome: true, learning: true, conduct: true, publishedAt: true, class: { select: { ...CLASS_NAME_SELECT } }, data: true },
       }),
-      this.prisma.assessmentClass.findMany({ where: { status: 'DRAFT', assessment: { ...inYear, status: 'ACTIVE' } }, select: { class: { select: { ...CLASS_NAME_SELECT } }, assessment: { select: { code: true } } } }),
-      this.prisma.scoreAdjustment.findMany({ where: { status: 'PENDING', assessment: inYear }, select: { class: { select: { ...CLASS_NAME_SELECT } }, assessment: { select: { code: true } } } }),
+      this.prisma.assessmentClass.findMany({ where: { publishedAt: null, assessment: { ...inYear, cancelledAt: null } }, select: { class: { select: { ...CLASS_NAME_SELECT } }, assessment: { select: { code: true } } } }),
+      this.prisma.scoreAdjustment.findMany({ where: { status: 'PENDING', assessment: inYear }, select: { id: true, assessmentId: true, studentId: true, requestedAt: true, assessment: { select: { code: true, semester: { select: { schoolYearId: true } } } } } }),
       this.prisma.timetable.findMany({ where: { status: 'DRAFT', ...inYear }, select: { name: true } }),
       this.prisma.yearRollover.count({ where: { fromYearId: year.id, undoneAt: null } }),
     ]);
+    const adjustmentClass = await adjustmentClasses(this.prisma, adjustments);
     const snapped = new Set(snaps.map((s) => s.studentId.toString()));
     const byClass = (names: string[]) => {
       const counts = new Map<string, number>();
@@ -623,7 +625,7 @@ export class RolloverService {
       item('SEMESTER_UNLOCKED', unlocked.length + (semesters.length === 0 ? 1 : 0), semesters.length === 0 ? ['Năm học chưa có học kỳ'] : unlocked.map(semesterName)),
       item('YEAR_NOT_FINALIZED', notFinal.length, byClass(notFinal.map((e) => className(e.class)))),
       item('UNPUBLISHED_ASSESSMENTS', drafts.length, drafts.map((d) => `${d.assessment.code} – lớp ${className(d.class)}`)),
-      item('PENDING_ADJUSTMENTS', adjustments.length, adjustments.map((a) => `${a.assessment.code} – lớp ${className(a.class)}`)),
+      item('PENDING_ADJUSTMENTS', adjustments.length, adjustments.map((a) => `${a.assessment.code} – lớp ${classNameOf(adjustmentClass.get(a.id.toString())) ?? '?'}`)),
       item(
         'INCOMPLETE_RESULTS',
         incomplete.length,
@@ -774,7 +776,7 @@ export class RolloverService {
         this.prisma.scoreLock.count({ where: sem }),
         this.prisma.classTransfer.count({ where: { fromClass: { schoolYearId: toYearId } } }),
         this.prisma.editReopen.count({ where: cls }),
-        this.prisma.scoreAdjustment.count({ where: cls }),
+        this.prisma.scoreAdjustment.count({ where: { assessment: sem } }),
         this.prisma.announcement.count({ where: cls }),
         this.prisma.event.count({ where: cls }),
         this.prisma.quizClass.count({ where: cls }),

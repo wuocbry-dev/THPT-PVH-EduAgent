@@ -27,10 +27,12 @@ import { safeCell } from '../roster/excel.js';
 import type { AbsenceInput, AbsentLessonsQuery, RangeQuery, SubstitutionItem } from './dto/timetable-smart.dto.js';
 import { absentAt, applySubstitutions, busyAt, freePeriodsText, rankCandidates, type AbsenceLike, type DaySub } from './substitution-rules.js';
 import { addDays, isoDay, vnToday } from './timetable-dates.js';
-import { TimetableService, type SlotRow } from './timetable.service.js';
+import { TimetableService } from './timetable.service.js';
 import type { ViewSlotDto } from '@pvh/shared';
 import { semesterContaining } from '../academic/semester.js';
 import { CLASS_NAME_SELECT, className } from '../academic/class-name.js';
+import { lessonTeachers } from '../teaching/lesson-teachers.js';
+import { loadSlots, type SlotRow } from './slots.js';
 
 const MAX_RANGE_DAYS = 31;
 const CANDIDATES_SHOWN = 8;
@@ -40,12 +42,17 @@ const vnDate = (d: string) => d.split('-').reverse().join('/');
 const where = (date: string, period: number) => `${TIMETABLE_DAY_NAMES[isoDay(date)] ?? ''} ${vnDate(date)} tiết ${period}`;
 
 const SUB_INCLUDE = {
-  class: { select: { ...CLASS_NAME_SELECT } },
-  assignment: { select: { subject: { select: { name: true } } } },
-  original: { select: { fullName: true } },
+  class: { select: { ...CLASS_NAME_SELECT, schoolYearId: true } },
+  subject: { select: { name: true } },
   substitute: { select: { fullName: true } },
 } satisfies Prisma.TimetableSubstitutionInclude;
-type SubRow = Prisma.TimetableSubstitutionGetPayload<{ include: typeof SUB_INCLUDE }>;
+type StoredSub = Prisma.TimetableSubstitutionGetPayload<{ include: typeof SUB_INCLUDE }>;
+// Giáo viên của tiết gốc suy từ phân công lớp–môn ở học kỳ chứa ngày dạy thay.
+interface Original {
+  originalTeacherId: bigint;
+  original: { fullName: string };
+}
+type SubRow = StoredSub & Original;
 
 type Meta = { channel?: AuditChannel; ip?: string; deferStudentNotices?: boolean };
 
@@ -147,7 +154,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         const session = sessionOf(frame, slot.period);
         if (query.session !== 'FULL_DAY' && session !== query.session) continue;
         const existing = await this.prisma.timetableSubstitution.findFirst({
-          where: { date: toDate(date), period: slot.period, classId: slot.classId, status: 'ACTIVE' },
+          where: { date: toDate(date), period: slot.period, classId: slot.classId, cancelledAt: null },
           include: SUB_INCLUDE,
         });
         out.push({
@@ -157,10 +164,10 @@ export class TimetableSubstitutionsService implements OnModuleInit {
           classId: slot.classId.toString(),
           className: className(slot.class),
           assignmentId: slot.assignmentId.toString(),
-          subjectName: slot.assignment.subject.name,
+          subjectName: slot.subject.name,
           originalTeacherId: teacher.id.toString(),
           originalTeacherName: teacher.fullName,
-          existing: existing ? this.toDto(existing, false) : null,
+          existing: existing ? this.toDto((await this.withOriginals([existing]))[0]!, false) : null,
           candidates: (await this.candidates(date, slot, session, extraAbsences)).slice(0, CANDIDATES_SHOWN),
         });
       }
@@ -178,11 +185,11 @@ export class TimetableSubstitutionsService implements OnModuleInit {
           id: true,
           fullName: true,
           teacherProfile: { select: { departmentId: true, department: { select: { name: true } } } },
-          teachingAssignments: { where: { subjectId: slot.assignment.subjectId }, select: { id: true }, take: 1 },
+          teachingAssignments: { where: { subjectId: slot.subjectId }, select: { id: true }, take: 1 },
         },
       }),
       this.timetable.slotsOn(date, { period: slot.period }),
-      this.prisma.timetableSubstitution.findMany({ where: { date: toDate(date), period: slot.period, status: 'ACTIVE' } }),
+      this.prisma.timetableSubstitution.findMany({ where: { date: toDate(date), period: slot.period, cancelledAt: null }, include: SUB_INCLUDE }).then((rows) => this.withOriginals(rows)),
       this.absencesOn(date),
       this.monthCounts(date),
       this.prisma.teacherUnavailability.findMany({ where: { day: isoDay(date), period: slot.period } }),
@@ -220,16 +227,12 @@ export class TimetableSubstitutionsService implements OnModuleInit {
   async list(actor: AuthUser, query: RangeQuery): Promise<TimetableSubstitutionDto[]> {
     assertPermission(actor, 'timetable:read');
     const teacher = query.teacherId ? parseId(query.teacherId) : undefined;
-    const rows = await this.prisma.timetableSubstitution.findMany({
-      where: {
-        status: 'ACTIVE',
-        date: { gte: toDate(query.from), lte: toDate(query.to) },
-        ...(teacher ? { OR: [{ originalTeacherId: teacher }, { substituteTeacherId: teacher }] } : {}),
-      },
+    const all = await this.prisma.timetableSubstitution.findMany({
+      where: { cancelledAt: null, date: { gte: toDate(query.from), lte: toDate(query.to) } },
       include: SUB_INCLUDE,
       orderBy: [{ date: 'asc' }, { period: 'asc' }],
-      take: 500,
     });
+    const rows = (await this.withOriginals(all)).filter((r) => !teacher || r.originalTeacherId === teacher || r.substituteTeacherId === teacher).slice(0, 500);
     const stale = await this.staleIds(rows);
     return rows.map((r) => this.toDto(r, stale.has(r.id)));
   }
@@ -245,7 +248,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const checked = await this.check(item, opts.pendingAbsences ?? [], opts.pendingItems ?? []);
     const who = checked.substituteName ? `${checked.substituteName} dạy thay` : 'để TIẾT TRỐNG (lớp tự học, báo học sinh)';
     return {
-      description: `${where(item.date, item.period)} lớp ${className(checked.slot.class)} (${checked.slot.assignment.subject.name}) của ${checked.slot.teacher.fullName}: ${who}`,
+      description: `${where(item.date, item.period)} lớp ${className(checked.slot.class)} (${checked.slot.subject.name}) của ${checked.slot.teacher.fullName}: ${who}`,
       warnings: checked.warnings,
     };
   }
@@ -265,8 +268,8 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     }
     let rows: SubRow[];
     try {
-      rows = await this.prisma.$transaction(async (tx) => {
-        const out: SubRow[] = [];
+      const saved = await this.prisma.$transaction(async (tx) => {
+        const out: StoredSub[] = [];
         for (const c of checked) {
           const absence = await tx.teacherAbsence.findFirst({
             where: { teacherId: c.slot.teacherId, cancelledAt: null, fromDate: { lte: toDate(c.item.date) }, toDate: { gte: toDate(c.item.date) } },
@@ -278,8 +281,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
                 date: toDate(c.item.date),
                 period: c.item.period,
                 classId: c.slot.classId,
-                assignmentId: c.slot.assignmentId,
-                originalTeacherId: c.slot.teacherId,
+                subjectId: c.slot.subjectId,
                 substituteTeacherId: c.item.substituteTeacherId ? BigInt(c.item.substituteTeacherId) : null,
                 absenceId: absence?.id ?? null,
                 reason: c.item.reason ? stripHtml(c.item.reason).trim() || null : null,
@@ -291,6 +293,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         }
         return out;
       });
+      rows = await this.withOriginals(saved);
     } catch (err) {
       throw isUniqueViolation(err) ? new ConflictException('Tiết này vừa được ghi dạy thay hoặc người dạy thay vừa được xếp tiết khác, hãy tải lại') : err;
     }
@@ -311,7 +314,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     for (const r of rows) if (!r.substituteTeacherId && r.date >= today) keys.set(`${r.classId}:${r.date}`, r.id);
     for (const id of keys.values()) {
       const sample = await this.prisma.timetableSubstitution.findUnique({ where: { id: BigInt(id) }, include: SUB_INCLUDE });
-      if (sample?.status === 'ACTIVE') await this.notifyFree(sample);
+      if (sample && !sample.cancelledAt) await this.notifyFree(sample);
     }
   }
 
@@ -327,11 +330,12 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     }
     let updated: SubRow;
     try {
-      updated = await this.prisma.timetableSubstitution.update({
+      const saved = await this.prisma.timetableSubstitution.update({
         where: { id: row.id },
         data: { substituteTeacherId: input.substituteTeacherId ? BigInt(input.substituteTeacherId) : null },
         include: SUB_INCLUDE,
       });
+      updated = { ...saved, originalTeacherId: row.originalTeacherId, original: row.original };
     } catch (err) {
       throw isUniqueViolation(err) ? new ConflictException('Người dạy thay vừa được xếp tiết khác cùng lúc, hãy tải lại') : err;
     }
@@ -361,7 +365,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const row = await this.subOrThrow(id);
     await this.prisma.timetableSubstitution.update({
       where: { id: row.id },
-      data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: BigInt(actor.id) },
+      data: { cancelledAt: new Date(), cancelledBy: BigInt(actor.id) },
     });
     const date = dayText(row.date);
     await this.record(actor, 'timetable.substitute_cancel', 'timetable_substitution', row.id, meta, { date, period: row.period });
@@ -407,7 +411,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
         vnDate(dayText(r.date)),
         r.period,
         safeCell(className(r.class)),
-        safeCell(r.assignment.subject.name),
+        safeCell(r.subject.name),
         safeCell(r.substitute!.fullName),
         safeCell(r.original.fullName),
         safeCell(r.reason ?? ''),
@@ -427,33 +431,27 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     scope: { kind: 'class'; classId: bigint } | { kind: 'teacher'; teacherId: bigint },
     slots: (ViewSlotDto & { classId?: string })[],
   ): Promise<ViewSlotDto[]> {
-    const rows = await this.prisma.timetableSubstitution.findMany({
-      where: {
-        date: toDate(date),
-        status: 'ACTIVE',
-        ...(scope.kind === 'class' ? { classId: scope.classId } : { OR: [{ originalTeacherId: scope.teacherId }, { substituteTeacherId: scope.teacherId }] }),
-      },
+    const all = await this.prisma.timetableSubstitution.findMany({
+      where: { date: toDate(date), cancelledAt: null, classId: scope.kind === 'class' ? scope.classId : undefined },
       include: SUB_INCLUDE,
     });
+    const rows = (await this.withOriginals(all)).filter((r) => scope.kind === 'class' || r.originalTeacherId === scope.teacherId || r.substituteTeacherId === scope.teacherId);
     if (rows.length === 0) return slots.map(({ classId: _c, ...s }) => s);
-    const origin = await this.prisma.timetableSlot.findMany({
-      where: { timetableId: versionId, day: isoDay(date), OR: rows.map((r) => ({ classId: r.classId, period: r.period })) },
-      include: { room: true },
-    });
+    const origin = await loadSlots(this.prisma, versionId, { day: isoDay(date) });
     const subs: DaySub[] = [];
     for (const r of rows) {
       const o = origin.find((x) => x.classId === r.classId && x.period === r.period);
-      if (!o || o.assignmentId !== r.assignmentId || o.teacherId !== r.originalTeacherId) continue;
+      if (!matches(o, r)) continue;
       subs.push({
         period: r.period,
         classId: r.classId.toString(),
         className: className(r.class),
-        subjectName: r.assignment.subject.name,
+        subjectName: r.subject.name,
         originalTeacherId: r.originalTeacherId.toString(),
         originalTeacherName: r.original.fullName,
         substituteTeacherId: r.substituteTeacherId?.toString() ?? null,
         substituteTeacherName: r.substitute?.fullName ?? null,
-        roomName: o.room?.name ?? null,
+        roomName: o!.room?.name ?? null,
       });
     }
     return applySubstitutions(
@@ -481,7 +479,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       throw new ConflictException(`${where(item.date, item.period)} lớp ${className(slot.class)} bị ghi hai lần trong cùng đợt`);
     }
     const existing = await this.prisma.timetableSubstitution.findFirst({
-      where: { date: toDate(item.date), period: item.period, classId, status: 'ACTIVE', ...(ignoreId ? { id: { not: ignoreId } } : {}) },
+      where: { date: toDate(item.date), period: item.period, classId, cancelledAt: null, ...(ignoreId ? { id: { not: ignoreId } } : {}) },
     });
     if (existing) throw new ConflictException(`${where(item.date, item.period)} lớp ${className(slot.class)} đã có dạy thay; hãy sửa hoặc huỷ bản đó`);
 
@@ -500,9 +498,9 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const [own, daySubs] = await Promise.all([
       this.timetable.slotsOn(item.date, { teacherId: sub.id, period: item.period }),
       this.prisma.timetableSubstitution.findMany({
-        where: { date: toDate(item.date), period: item.period, status: 'ACTIVE', ...(ignoreId ? { id: { not: ignoreId } } : {}) },
-        include: { class: { select: { ...CLASS_NAME_SELECT } } },
-      }),
+        where: { date: toDate(item.date), period: item.period, cancelledAt: null, ...(ignoreId ? { id: { not: ignoreId } } : {}) },
+        include: SUB_INCLUDE,
+      }).then((rows) => this.withOriginals(rows)),
     ]);
     const taking = daySubs.find((s) => s.substituteTeacherId === sub.id);
     if (taking) throw new ConflictException(`${sub.fullName} đang dạy thay lớp ${className(taking.class)} ${where(item.date, item.period)}`);
@@ -515,13 +513,28 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const ownLike = own.slots.map((s) => ({ period: s.period, classId: s.classId.toString() }));
     if (busyAt(sub.id.toString(), item.period, ownLike, subsLike, false)) {
       const busy = own.slots[0]!;
-      throw new ConflictException(`${sub.fullName} đang dạy lớp ${className(busy.class)} (${busy.assignment.subject.name}) ${where(item.date, item.period)}`);
+      throw new ConflictException(`${sub.fullName} đang dạy lớp ${className(busy.class)} (${busy.subject.name}) ${where(item.date, item.period)}`);
     }
     const warnings: string[] = [];
     if (await this.prisma.teacherUnavailability.findFirst({ where: { teacherId: sub.id, day: isoDay(item.date), period: item.period } })) {
       warnings.push(`${sub.fullName} đã khai bận ${where(item.date, item.period)}`);
     }
     return { item, slot, versionId: version.id, substituteName: sub.fullName, warnings };
+  }
+
+  private async withOriginals<T extends StoredSub>(rows: T[]): Promise<(T & Original)[]> {
+    if (rows.length === 0) return [];
+    const semesters = await this.prisma.semester.findMany({ where: { schoolYearId: { in: [...new Set(rows.map((r) => r.class.schoolYearId))] } } });
+    const lessons = rows.map((r) => ({
+      classId: r.classId,
+      subjectId: r.subjectId,
+      semesterId: semesters.find((s) => s.schoolYearId === r.class.schoolYearId && s.startDate <= r.date && s.endDate >= r.date)?.id ?? 0n,
+    }));
+    const teacherOf = await lessonTeachers(this.prisma, lessons);
+    return rows.flatMap((r, i) => {
+      const t = teacherOf(lessons[i]!);
+      return t ? [{ ...r, originalTeacherId: t.teacherId, original: t.teacher }] : [];
+    });
   }
 
   private async teacherOrThrow(id: string) {
@@ -535,10 +548,10 @@ export class TimetableSubstitutionsService implements OnModuleInit {
 
   private async subOrThrow(id: string): Promise<SubRow> {
     const row = await this.prisma.timetableSubstitution.findUnique({ where: { id: parseId(id) }, include: SUB_INCLUDE });
-    if (!row || row.status !== 'ACTIVE') throw new NotFoundException('Không tìm thấy tiết dạy thay');
+    if (!row || row.cancelledAt) throw new NotFoundException('Không tìm thấy tiết dạy thay');
     const { version } = await this.timetable.slotsOn(dayText(row.date));
     if (version) await assertYearOpen(this.prisma, version.schoolYearId);
-    return row;
+    return (await this.withOriginals([row]))[0]!;
   }
 
   // Ngày phải thuộc học kỳ có năm học còn mở (ngày đã qua vẫn ghi được để tính công).
@@ -564,34 +577,35 @@ export class TimetableSubstitutionsService implements OnModuleInit {
     const end = addDays(addDays(start, 32).slice(0, 7) + '-01', -1);
     const rows = await this.prisma.timetableSubstitution.groupBy({
       by: ['substituteTeacherId'],
-      where: { status: 'ACTIVE', substituteTeacherId: { not: null }, date: { gte: toDate(start), lte: toDate(end) } },
+      where: { cancelledAt: null, substituteTeacherId: { not: null }, date: { gte: toDate(start), lte: toDate(end) } },
       _count: { _all: true },
     });
     return new Map(rows.map((r) => [r.substituteTeacherId!.toString(), r._count._all]));
   }
 
-  private countedRows(month: string) {
+  private async countedRows(month: string) {
     const start = `${month}-01`;
     const end = addDays(addDays(start, 32).slice(0, 7) + '-01', -1);
     const today = vnToday();
     const last = end < today ? end : addDays(today, -1);
-    return this.prisma.timetableSubstitution.findMany({
-      where: { status: 'ACTIVE', substituteTeacherId: { not: null }, date: { gte: toDate(start), lte: toDate(last) } },
+    const rows = await this.prisma.timetableSubstitution.findMany({
+      where: { cancelledAt: null, substituteTeacherId: { not: null }, date: { gte: toDate(start), lte: toDate(last) } },
       include: { ...SUB_INCLUDE, substitute: { select: { fullName: true, teacherProfile: { select: { department: { select: { name: true } } } } } } },
       orderBy: [{ date: 'asc' }, { period: 'asc' }],
     });
+    return this.withOriginals(rows);
   }
 
   // Tiết dạy thay mà tiết gốc không còn trong bản đang hiệu lực của ngày đó.
-  private async staleIds(rows: SubRow[]): Promise<Set<bigint>> {
+  private async staleIds(rows: StoredSub[]): Promise<Set<bigint>> {
     const stale = new Set<bigint>();
-    const byDate = new Map<string, SubRow[]>();
+    const byDate = new Map<string, StoredSub[]>();
     for (const r of rows) byDate.set(dayText(r.date), [...(byDate.get(dayText(r.date)) ?? []), r]);
     for (const [date, list] of byDate) {
       const { slots } = await this.timetable.slotsOn(date);
       for (const r of list) {
         const o = slots.find((s) => s.classId === r.classId && s.period === r.period);
-        if (!o || o.assignmentId !== r.assignmentId || o.teacherId !== r.originalTeacherId) stale.add(r.id);
+        if (!matches(o, r)) stale.add(r.id);
       }
     }
     return stale;
@@ -600,7 +614,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
   // Công bố bản mới: báo BGH số tiết dạy thay (từ ngày hiệu lực trở đi) mà tiết gốc không còn khớp.
   private async reportAffected(actor: AuthUser, _versionId: bigint, effectiveDate: string): Promise<void> {
     const rows = await this.prisma.timetableSubstitution.findMany({
-      where: { status: 'ACTIVE', date: { gte: toDate(effectiveDate) } },
+      where: { cancelledAt: null, date: { gte: toDate(effectiveDate) } },
       include: SUB_INCLUDE,
       take: 2000,
     });
@@ -640,7 +654,7 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       lines.push({
         userId,
         title: 'Lịch dạy thay',
-        body: `Bạn dạy thay: ${list.map((r) => `${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.assignment.subject.name}) thay ${r.original.fullName}`).join('; ')}.`,
+        body: `Bạn dạy thay: ${list.map((r) => `${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.subject.name}) thay ${r.original.fullName}`).join('; ')}.`,
       });
     }
     for (const [userId, list] of byOriginal) {
@@ -662,34 +676,34 @@ export class TimetableSubstitutionsService implements OnModuleInit {
   }
 
   // Một thông báo tiết trống mỗi lớp mỗi ngày, liệt kê mọi tiết trống ACTIVE của ngày đó.
-  private async notifyFree(sample: SubRow): Promise<void> {
+  private async notifyFree(sample: StoredSub): Promise<void> {
     if (!(await this.claimNotice(sample.classId, sample.date, 'FREE'))) return;
     const all = await this.prisma.timetableSubstitution.findMany({
-      where: { classId: sample.classId, date: sample.date, status: 'ACTIVE', substituteTeacherId: null },
+      where: { classId: sample.classId, date: sample.date, cancelledAt: null, substituteTeacherId: null },
       include: SUB_INCLUDE,
     });
     const body = freePeriodsText(
       className(sample.class),
       vnDate(dayText(sample.date)),
-      all.map((r) => ({ period: r.period, subjectName: r.assignment.subject.name })),
+      all.map((r) => ({ period: r.period, subjectName: r.subject.name })),
     );
     await this.notifyStudents(sample.classId, 'Tiết trống của lớp', body);
   }
 
   // Tiết trống đã được bù: báo học sinh một lần (mỗi lớp mỗi ngày), chỉ khi lớp đã được báo tiết trống.
   private async notifyFilled(row: SubRow): Promise<void> {
-    const sent = await this.prisma.timetableClassNotice.findUnique({ where: { classId_date_kind: { classId: row.classId, date: row.date, kind: 'FREE' } } });
+    const sent = await this.prisma.classDayNotice.findUnique({ where: { classId_date_kind: { classId: row.classId, date: row.date, kind: 'FREE' } } });
     if (!sent || !(await this.claimNotice(row.classId, row.date, 'FILLED'))) return;
     await this.notifyStudents(
       row.classId,
       'Tiết trống đã có giáo viên dạy',
-      `Ngày ${vnDate(dayText(row.date))}, ${`tiết ${row.period} (${row.assignment.subject.name})`} của lớp ${className(row.class)} đã có giáo viên dạy thay. Các em học như bình thường.`,
+      `Ngày ${vnDate(dayText(row.date))}, ${`tiết ${row.period} (${row.subject.name})`} của lớp ${className(row.class)} đã có giáo viên dạy thay. Các em học như bình thường.`,
     );
   }
 
   private async claimNotice(classId: bigint, date: Date, kind: 'FREE' | 'FILLED'): Promise<boolean> {
     try {
-      await this.prisma.timetableClassNotice.create({ data: { classId, date, kind } });
+      await this.prisma.classDayNotice.create({ data: { classId, date, kind } });
       return true;
     } catch (err) {
       if (isUniqueViolation(err)) return false;
@@ -722,13 +736,13 @@ export class TimetableSubstitutionsService implements OnModuleInit {
       period: r.period,
       classId: r.classId.toString(),
       className: className(r.class),
-      subjectName: r.assignment.subject.name,
+      subjectName: r.subject.name,
       originalTeacherId: r.originalTeacherId.toString(),
       originalTeacherName: r.original.fullName,
       substituteTeacherId: r.substituteTeacherId?.toString() ?? null,
       substituteTeacherName: r.substitute?.fullName ?? null,
       reason: r.reason,
-      status: r.status,
+      status: r.cancelledAt ? 'CANCELLED' : 'ACTIVE',
       stale,
       createdAt: r.createdAt.toISOString(),
     };
@@ -748,6 +762,10 @@ export class TimetableSubstitutionsService implements OnModuleInit {
   }
 }
 
+// Tiết dạy thay còn khớp thời khoá biểu: lớp vẫn học đúng môn ở tiết đó và người dạy thay chưa thành giáo viên của môn.
+const matches = (o: SlotRow | undefined, r: Pick<StoredSub, 'subjectId' | 'substituteTeacherId'>): o is SlotRow =>
+  !!o && o.subjectId === r.subjectId && o.teacherId !== r.substituteTeacherId;
+
 interface NotificationLine {
   userId: bigint | string;
   title: string;
@@ -757,7 +775,7 @@ interface NotificationLine {
 const substituteLine = (r: SubRow): NotificationLine => ({
   userId: r.substituteTeacherId!,
   title: 'Lịch dạy thay',
-  body: `Bạn dạy thay ${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.assignment.subject.name}) thay ${r.original.fullName}.`,
+  body: `Bạn dạy thay ${where(dayText(r.date), r.period)} lớp ${className(r.class)} (${r.subject.name}) thay ${r.original.fullName}.`,
 });
 
 function sessionOf(frame: { periods: { no: number; session: PeriodSession }[] }, period: number): PeriodSession {

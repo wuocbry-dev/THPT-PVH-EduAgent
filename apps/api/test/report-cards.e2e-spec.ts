@@ -1,5 +1,5 @@
 // Bước 53 – phiếu liên lạc theo đợt: BGH tạo đợt, GVCN nhập/gửi/gửi lại/nhắc, học sinh (cha mẹ) xem và xác nhận theo phiên bản.
-// Dữ liệu tạo mang hậu tố RUN và được dọn khi xong (phiếu và xác nhận xoá bằng cờ pvh.allow_report_card_purge).
+// Dữ liệu tạo mang hậu tố RUN và được dọn khi xong (phiếu và xác nhận xoá bằng cờ thpt.allow_history_purge).
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { AssessmentDto, MyReportCardDto, MyReportCardsDto, ReportClassDto, ReportPeriodDto, ReportProgressDto, ReportSendResultDto } from '@pvh/shared';
@@ -112,7 +112,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
       .expect(200);
     await homeroom.post(`/scores/assessments/${tx.id}/classes/${classId}/publish`).expect(200);
     const gk = await prisma.assessment.create({
-      data: { code: `GK-E53-${RUN}`, type: 'GIUA_KY', semesterId: BigInt(sem1.id), subjectId: BigInt(lit), gradeLevel: 10, testDate: new Date(`${sem1.start}T00:00:00Z`), createdBy: BigInt(tH.id) },
+      data: { code: `GK-E53-${RUN}`, type: 'GIUA_KY', semesterId: BigInt(sem1.id), subjectId: BigInt(lit), gradeId: (await prisma.grade.findUniqueOrThrow({ where: { level: 10 } })).id, testDate: new Date(`${sem1.start}T00:00:00Z`), createdBy: BigInt(tH.id) },
     });
     await prisma.assessmentClass.create({ data: { assessmentId: gk.id, classId: BigInt(classId) } });
   });
@@ -121,14 +121,15 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     const ids = await prisma.reportPeriod.findMany({ where: { OR: [{ id: { in: periodIds } }, { name: { endsWith: RUN } }] }, select: { id: true } });
     const all = ids.map((p) => p.id);
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_report_card_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
       prisma.reportAck.deleteMany({ where: { card: { periodId: { in: all } } } }),
       prisma.reportCard.deleteMany({ where: { periodId: { in: all } } }),
     ]);
     await prisma.reportPeriod.deleteMany({ where: { id: { in: all } } });
     const aIds = (await prisma.assessment.findMany({ where: { subjectId: { in: [BigInt(math), BigInt(lit)] } }, select: { id: true } })).map((a) => a.id);
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
     ]);
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });

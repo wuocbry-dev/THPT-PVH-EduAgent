@@ -45,6 +45,8 @@ import { activeTeacherProfileWhere, activeTeacherWhere } from '../academic/teach
 import { currentSemester } from '../academic/semester.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { CLASS_NAME_SELECT, CLASS_ORDER, className } from '../academic/class-name.js';
+import { adjustmentClasses } from '../scores/adjustment-class.js';
+import { loadSlots, recheckSlots } from '../timetable/slots.js';
 
 const ASSIGNMENT_INCLUDE = {
   semester: true,
@@ -56,6 +58,13 @@ type AssignmentRow = Prisma.TeachingAssignmentGetPayload<{ include: typeof ASSIG
 
 // Phân công giảng dạy (bước 16). Xem: `teaching:read` (chỉ BGH, bước 28); sửa: `teaching:assign` (chỉ BGH).
 // Giáo viên chỉ xem phân công của chính mình (`mine`). Mọi thay đổi ghi audit `teaching.*`.
+// Các tiết thời khoá biểu của một phân công (đúng lớp–môn, đúng học kỳ của phân công).
+const slotsOf = (a: { classId: bigint; subjectId: bigint; semesterId: bigint | null }, timetable: Prisma.TimetableWhereInput = {}): Prisma.TimetableSlotWhereInput => ({
+  classId: a.classId,
+  subjectId: a.subjectId,
+  timetable: { ...timetable, ...(a.semesterId ? { semesterId: a.semesterId } : {}) },
+});
+
 @Injectable()
 export class TeachingService {
   constructor(
@@ -204,12 +213,12 @@ export class TeachingService {
     const teacher = input.teacherId ? await this.teacherOrThrow(input.teacherId) : null;
     if (teacher) this.assertCrossDepartment(teacher, current.subject, input.confirmCrossDepartment);
 
-    // Thời khoá biểu (bước 17): giảm số tiết dưới số tiết đã xếp thì từ chối; đổi giáo viên thì đồng bộ các tiết đã xếp
-    // (bản nháp và bản đã công bố; bản lưu trữ giữ nguyên lịch sử) và báo giáo viên cũ/mới.
+    // Thời khoá biểu (bước 17): giảm số tiết dưới số tiết đã xếp thì từ chối; đổi giáo viên thì mọi tiết đã xếp
+    // của lớp–môn theo người mới (giáo viên suy từ phân công), trùng giờ thì CSDL từ chối; báo giáo viên cũ/mới.
     if (input.periodsPerWeek !== undefined && input.periodsPerWeek < current.periodsPerWeek) {
       const placed = await this.prisma.timetableSlot.groupBy({
         by: ['timetableId'],
-        where: { assignmentId: current.id, timetable: { status: { not: 'ARCHIVED' } } },
+        where: slotsOf(current, { status: { not: 'ARCHIVED' } }),
         _count: { _all: true },
       });
       const most = Math.max(0, ...placed.map((p) => p._count._all));
@@ -228,14 +237,8 @@ export class TeachingService {
           include: ASSIGNMENT_INCLUDE,
         });
         if (teacherChanged) {
-          const slots = await tx.timetableSlot.findMany({
-            where: { assignmentId: current.id, timetable: { status: { in: ['DRAFT', 'PUBLISHED'] } } },
-            include: { timetable: { select: { status: true } } },
-          });
-          publishedAffected = slots.filter((s) => s.timetable.status === 'PUBLISHED').length;
-          if (slots.length > 0) {
-            await tx.timetableSlot.updateMany({ where: { id: { in: slots.map((s) => s.id) } }, data: { teacherId: teacher.id } });
-          }
+          await recheckSlots(tx, slotsOf(current, { status: { in: ['DRAFT', 'PUBLISHED'] } }));
+          publishedAffected = await tx.timetableSlot.count({ where: slotsOf(current, { status: 'PUBLISHED' }) });
         }
         return updated;
       });
@@ -294,22 +297,17 @@ export class TeachingService {
 
     // Tiết cần chuyển và kiểm tra trùng tiết của giáo viên mới trong cùng phiên bản thời khoá biểu.
     const slots = await this.prisma.timetableSlot.findMany({
-      where: { assignmentId: current.id, timetable: { status: { in: ['DRAFT', 'PUBLISHED'] }, semesterId: { in: affectedSemesterIds } } },
+      where: { classId: current.classId, subjectId: current.subjectId, timetable: { status: { in: ['DRAFT', 'PUBLISHED'] }, semesterId: { in: affectedSemesterIds } } },
       include: { timetable: { select: { name: true } } },
     });
     if (slots.length > 0) {
-      const clashes = await this.prisma.timetableSlot.findMany({
-        where: {
-          teacherId: teacher.id,
-          OR: slots.map((s) => ({ timetableId: s.timetableId, day: s.day, period: s.period })),
-        },
-        include: { class: { select: { ...CLASS_NAME_SELECT } }, timetable: { select: { name: true } } },
-        orderBy: [{ day: 'asc' }, { period: 'asc' }],
-      });
+      const others = await Promise.all([...new Set(slots.map((s) => s.timetableId))].map((id) => loadSlots(this.prisma, id, { teacherId: teacher.id })));
+      const clashes = others.flat().filter((o) => slots.some((s) => s.timetableId === o.timetableId && s.day === o.day && s.period === o.period));
+      const nameOf = new Map(slots.map((s) => [s.timetableId, s.timetable.name]));
       if (clashes.length > 0) {
         throw new ConflictException(
           `Giáo viên ${teacher.fullName} đã có tiết trùng giờ: ${clashes
-            .map((c) => `${TIMETABLE_DAY_NAMES[c.day] ?? `thứ ${c.day + 1}`} tiết ${c.period} lớp ${className(c.class)} (${c.timetable.name})`)
+            .map((c) => `${TIMETABLE_DAY_NAMES[c.day] ?? `thứ ${c.day + 1}`} tiết ${c.period} lớp ${className(c.class)} (${nameOf.get(c.timetableId)})`)
             .join('; ')}. Hãy dời các tiết đó trước khi đổi giáo viên.`,
         );
       }
@@ -332,18 +330,11 @@ export class TeachingService {
           for (const s of earlier.slice(1)) {
             await tx.teachingAssignment.create({ data: { ...base(current), semesterId: s.id, teacherId: current.teacherId } });
           }
-          const created = [];
-          for (const s of later) created.push(await tx.teachingAssignment.create({ data: { ...base(current), semesterId: s.id, teacherId: teacher.id } }));
-          // Tiết của từng học kỳ chuyển sang phân công mới của đúng học kỳ đó.
-          for (const c of created) {
-            await tx.timetableSlot.updateMany({
-              where: { id: { in: slots.map((x) => x.id) }, timetable: { semesterId: c.semesterId! } },
-              data: { assignmentId: c.id, teacherId: teacher.id },
-            });
-          }
+          for (const s of later) await tx.teachingAssignment.create({ data: { ...base(current), semesterId: s.id, teacherId: teacher.id } });
         }
-        if (earlier.length === 0 && slots.length > 0) {
-          await tx.timetableSlot.updateMany({ where: { id: { in: slots.map((x) => x.id) } }, data: { teacherId: teacher.id } });
+        // Tiết theo người mới ngay; CSDL kiểm lại trùng giờ.
+        if (slots.length > 0) {
+          await recheckSlots(tx, { classId: current.classId, subjectId: current.subjectId, timetableId: { in: slots.map((x) => x.timetableId) } });
         }
       });
     } catch (err) {
@@ -351,9 +342,11 @@ export class TeachingService {
         ? new ConflictException('Giáo viên mới đã có tiết khác trùng giờ trong thời khoá biểu, hãy gỡ hoặc dời tiết đó trước khi đổi giáo viên')
         : err;
     }
-    const pendingAdjustments = await this.prisma.scoreAdjustment.count({
-      where: { status: 'PENDING', requestedBy: current.teacherId, classId: current.classId, assessment: { subjectId: current.subjectId } },
+    const pending = await this.prisma.scoreAdjustment.findMany({
+      where: { status: 'PENDING', requestedBy: current.teacherId, assessment: { subjectId: current.subjectId } },
+      select: { id: true, assessmentId: true, studentId: true, requestedAt: true, assessment: { select: { semester: { select: { schoolYearId: true } } } } },
     });
+    const pendingAdjustments = [...(await adjustmentClasses(this.prisma, pending)).values()].filter((c) => c.id === current.classId).length;
     const scope = earlier.length ? `từ ${semesterName(from)}` : current.semester ? semesterName(current.semester) : 'cả năm';
     const text = `Lớp ${className(current.class)} môn ${current.subject.name} đổi giáo viên ${scope}: ${current.teacher.fullName} → ${teacher.fullName}.${
       slots.length ? ' Xem lại thời khoá biểu của bạn.' : ''
@@ -394,12 +387,12 @@ export class TeachingService {
     const current = await this.assignmentOrThrow(id);
     await assertYearOpen(this.prisma, current.class.schoolYearId);
     // Tiết đã xếp trong bản nháp thì gỡ theo; nằm trong bản đã công bố/lưu trữ thì giữ lịch sử nên không xoá được.
-    const kept = await this.prisma.timetableSlot.count({ where: { assignmentId: current.id, timetable: { status: { not: 'DRAFT' } } } });
+    const kept = await this.prisma.timetableSlot.count({ where: slotsOf(current, { status: { not: 'DRAFT' } }) });
     if (kept > 0) {
       throw new ConflictException(`Phân công đang có ${kept} tiết trong thời khoá biểu đã công bố, không thể xóa`);
     }
     await this.prisma.$transaction([
-      this.prisma.timetableSlot.deleteMany({ where: { assignmentId: current.id } }),
+      this.prisma.timetableSlot.deleteMany({ where: slotsOf(current) }),
       this.prisma.teachingAssignment.delete({ where: { id: current.id } }),
     ]);
     await this.record(actor, 'teaching.unassign', 'class', current.classId, ip, {

@@ -62,14 +62,20 @@ import { pairKey as periodKey, periodsPerWeekMap, regularCounts } from './score-
 import { effectiveDeadline, isLocked, ScoreCalendarService } from './score-calendar.service.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { CLASS_NAME_SELECT, CLASS_ORDER, className, type ClassNameParts } from '../academic/class-name.js';
+import { GRADE_LEVEL, gradeIdOf } from '../academic/grade.js';
+import { setChangeContext } from './change-context.js';
 
 // Số lần ghi điểm (lưu lưới, nhập Excel, công bố, miễn) tối đa mỗi phút cho một tài khoản.
 export const SCORE_WRITES_PER_MIN = 60;
 export const OUT_OF_SCOPE = 'Bạn không phụ trách lớp–môn của đợt thi này';
 
+// CSDL bắt buộc có lý do khi đợt đã huỷ; đợt chưa công bố được huỷ không cần ghi lý do.
+const NO_CANCEL_REASON = 'Không ghi lý do';
+
 const ASSESSMENT_INCLUDE = {
   semester: { include: { schoolYear: true } },
   subject: true,
+  grade: GRADE_LEVEL,
   creator: { select: { fullName: true } },
   canceller: { select: { fullName: true } },
 } satisfies Prisma.AssessmentInclude;
@@ -278,7 +284,7 @@ export class ScoresService {
     const rows = await this.prisma.assessment.findMany({
       where: {
         semesterId: semester.id,
-        status: 'ACTIVE', // bước 36: đợt đã huỷ không tính vào tiến độ
+        cancelledAt: null, // bước 36: đợt đã huỷ không tính vào tiến độ
         type: query.type,
         subjectId: query.subjectId ? parseId(query.subjectId) : undefined,
       },
@@ -422,6 +428,7 @@ export class ScoresService {
 
     const customCode = input.type === 'THUONG_XUYEN' ? undefined : input.code;
     const deadline = input.type === 'THUONG_XUYEN' ? null : (input.entryDeadline ?? null);
+    const gradeId = await gradeIdOf(this.prisma, gradeLevel);
     let created: AssessmentRow | undefined;
     for (let attempt = 0; !created; attempt++) {
       const stem = codeStem(codeInput);
@@ -434,7 +441,7 @@ export class ScoresService {
             type: input.type,
             semesterId: semester.id,
             subjectId: subject.id,
-            gradeLevel,
+            gradeId,
             testDate: dateOf(input.testDate),
             description: input.description || null,
             entryDeadline: deadline ? new Date(deadline) : null,
@@ -484,7 +491,7 @@ export class ScoresService {
     const a = await this.editableAssessment(actor, id);
     const [history, published] = await Promise.all([
       this.prisma.scoreHistory.count({ where: { assessmentId: a.id } }),
-      this.prisma.assessmentClass.count({ where: { assessmentId: a.id, status: 'PUBLISHED' } }),
+      this.prisma.assessmentClass.count({ where: { assessmentId: a.id, publishedAt: { not: null } } }),
     ]);
     if (history > 0 || published > 0) {
       throw new ConflictException('Đợt thi đã có điểm hoặc đã công bố, không xoá được (lịch sử điểm phải được giữ)');
@@ -534,10 +541,10 @@ export class ScoresService {
     if (!ctx.inScope && !ctx.manager) throw new ForbiddenException(OUT_OF_SCOPE);
     this.assertYearWritable(ctx);
     await this.limitWrites(actor);
-    if (ctx.ac.status !== 'PUBLISHED') {
+    if (!ctx.ac.publishedAt) {
       await this.prisma.assessmentClass.update({
         where: { assessmentId_classId: { assessmentId: ctx.ac.assessmentId, classId: ctx.ac.classId } },
-        data: { status: 'PUBLISHED', publishedAt: new Date(), publishedBy: BigInt(actor.id) },
+        data: { publishedAt: new Date(), publishedBy: BigInt(actor.id) },
       });
       await this.notifyPublished(ctx);
     }
@@ -564,18 +571,13 @@ export class ScoresService {
     if (input.exempt && !input.note?.trim()) throw new BadRequestException('Cần ghi lý do miễn');
 
     await this.prisma.$transaction(async (tx) => {
+      await setChangeContext(tx, { userId: actor.id, scoreSource: 'EXEMPT', reason: input.note?.trim() || 'Bỏ miễn' });
       if (input.exempt) {
         const data = { value: null, verdict: null, status: 'EXEMPT' as const, note: input.note!.trim(), enteredBy: BigInt(actor.id), classId: ctx.ac.classId };
         if (current) await tx.score.update({ where: { assessmentId_studentId: { assessmentId: ctx.ac.assessmentId, studentId: sid } }, data });
         else await tx.score.create({ data: { ...data, assessmentId: ctx.ac.assessmentId, studentId: sid } });
-        await tx.scoreHistory.create({
-          data: this.historyRow(actor, ctx.ac.assessmentId, sid, current ? 'UPDATE' : 'CREATE', current, { value: null, verdict: null, status: 'EXEMPT', note: data.note }, 'EXEMPT', data.note),
-        });
       } else if (current?.status === 'EXEMPT') {
         await tx.score.delete({ where: { assessmentId_studentId: { assessmentId: ctx.ac.assessmentId, studentId: sid } } });
-        await tx.scoreHistory.create({
-          data: this.historyRow(actor, ctx.ac.assessmentId, sid, 'DELETE', current, null, 'EXEMPT', input.note?.trim() || 'Bỏ miễn'),
-        });
       }
     });
     await this.audit.record({
@@ -638,7 +640,7 @@ export class ScoresService {
   }
 
   assertNotCancelled(ctx: Pick<SheetAccess, 'ac'>): void {
-    if (ctx.ac.assessment.status === 'CANCELLED') {
+    if (ctx.ac.assessment.cancelledAt) {
       throw new ConflictException(`Đợt ${ctx.ac.assessment.code} đã bị huỷ, không nhập hay sửa điểm được (Ban giám hiệu khôi phục đợt nếu cần)`);
     }
   }
@@ -660,7 +662,7 @@ export class ScoresService {
     const impact = this.cancelPreviewer
       ? await this.cancelPreviewer({ assessmentId: a.id, semesterId: a.semesterId, studentIds })
       : { finalizedStudents: 0, changedResults: 0, becomeInsufficient: 0, publishedResults: 0 };
-    return { published: a.classes.some((c) => c.status === 'PUBLISHED'), studentsWithScores: studentIds.length, ...impact };
+    return { published: a.classes.some((c) => c.publishedAt), studentsWithScores: studentIds.length, ...impact };
   }
 
   // Huỷ đợt: chưa công bố ở lớp nào thì giáo viên tạo đợt (thường xuyên) hoặc BGH; đã công bố thì chỉ BGH, lý do bắt buộc.
@@ -668,14 +670,14 @@ export class ScoresService {
   async cancel(actor: AuthUser, id: string, input: CancelAssessmentInput, ip?: string): Promise<AssessmentDto> {
     const reason = input.reason?.trim() || null;
     const a = await this.cancellable(actor, id, reason, true);
-    if (a.status === 'CANCELLED') throw new ConflictException('Đợt đã bị huỷ');
+    if (a.cancelledAt) throw new ConflictException('Đợt đã bị huỷ');
     const done = await this.prisma.assessment.updateMany({
-      where: { id: a.id, status: 'ACTIVE' },
-      data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: BigInt(actor.id), cancelReason: reason },
+      where: { id: a.id, cancelledAt: null },
+      data: { cancelledAt: new Date(), cancelledBy: BigInt(actor.id), cancelReason: reason ?? NO_CANCEL_REASON },
     });
     if (done.count === 0) throw new ConflictException('Đợt đã bị huỷ');
     const studentIds = await this.studentsWithScores(a.id);
-    const published = a.classes.filter((c) => c.status === 'PUBLISHED').map((c) => c.classId);
+    const published = a.classes.filter((c) => c.publishedAt).map((c) => c.classId);
     const notifyIds = published.length
       ? (await this.prisma.score.findMany({ where: { assessmentId: a.id, classId: { in: published } }, select: { studentId: true } })).map((s) => s.studentId)
       : [];
@@ -706,9 +708,9 @@ export class ScoresService {
     if (!reason) throw new BadRequestException('Cần ghi lý do khôi phục đợt');
     const a = await this.prisma.assessment.findUnique({ where: { id: parseId(id) }, include: { ...ASSESSMENT_INCLUDE, classes: true } });
     if (!a) throw new NotFoundException('Đợt thi không tồn tại');
-    if (a.status !== 'CANCELLED') throw new ConflictException('Đợt không ở trạng thái đã huỷ');
+    if (!a.cancelledAt) throw new ConflictException('Đợt không ở trạng thái đã huỷ');
     await this.assertCancelYear(a);
-    await this.prisma.assessment.update({ where: { id: a.id }, data: { status: 'ACTIVE', cancelledAt: null, cancelledBy: null, cancelReason: null } });
+    await this.prisma.assessment.update({ where: { id: a.id }, data: { cancelledAt: null, cancelledBy: null, cancelReason: null } });
     const studentIds = await this.studentsWithScores(a.id);
     const affected = await this.emitCancelChange({ assessmentId: a.id, semesterId: a.semesterId, studentIds, actorId: actor.id, reason });
     await this.notifications.notify(
@@ -732,7 +734,7 @@ export class ScoresService {
       if (manager || can(actor, 'score:read:all')) throw new NotFoundException('Đợt thi không tồn tại');
       throw new ForbiddenException(OUT_OF_SCOPE);
     }
-    const published = a.classes.some((c) => c.status === 'PUBLISHED');
+    const published = a.classes.some((c) => c.publishedAt);
     if (!manager) {
       if (published) throw new ForbiddenException('Đợt đã công bố: chỉ Ban giám hiệu huỷ được');
       const own = a.type === 'THUONG_XUYEN' && a.createdBy.toString() === actor.id && can(actor, 'score:enter');
@@ -854,13 +856,14 @@ export class ScoresService {
     }
   }
 
-  // Áp các thay đổi trong MỘT transaction; mỗi ô thay đổi sinh một dòng score_history. Điểm do BGH miễn không sửa được.
+  // Áp các thay đổi trong MỘT transaction; mỗi ô thay đổi sinh một dòng score_history (trigger CSDL). Điểm do BGH miễn không sửa được.
   async apply(actor: AuthUser, ctx: SheetAccess, entries: NormalizedEntry[], source: WriteSource): Promise<ApplyResult> {
     const result: ApplyResult = { created: 0, updated: 0, deleted: 0, unchanged: 0 };
     const assessmentId = ctx.ac.assessmentId;
     const changed: bigint[] = [];
     try {
       await this.prisma.$transaction(async (tx) => {
+        await setChangeContext(tx, { userId: actor.id, scoreSource: source });
         const existing = new Map(
           (await tx.score.findMany({ where: { assessmentId, studentId: { in: entries.map((e) => e.studentId) } } })).map((s) => [
             s.studentId.toString(),
@@ -898,8 +901,7 @@ export class ScoresService {
               result.updated++;
             }
           }
-          await tx.scoreHistory.create({ data: this.historyRow(actor, assessmentId, studentId, change, current, desired, source, null) });
-          changed.push(studentId);
+              changed.push(studentId);
         }
       });
     } catch (err) {
@@ -907,7 +909,7 @@ export class ScoresService {
       throw err;
     }
     // Bước 37: sửa điểm của lớp–đợt ĐÃ công bố thì báo học sinh (gom, gửi sau 10 phút không còn sửa; không kèm giá trị).
-    if (ctx.ac.status === 'PUBLISHED') await this.changes.changed(assessmentId, changed);
+    if (ctx.ac.publishedAt) await this.changes.changed(assessmentId, changed);
     return result;
   }
 
@@ -942,7 +944,7 @@ export class ScoresService {
       gradingType: ac.assessment.subject.gradingType,
       classId: ac.classId.toString(),
       className: className(ac.class),
-      status: ac.status,
+      status: ac.publishedAt ? 'PUBLISHED' : 'DRAFT',
       publishedAt: ac.publishedAt?.toISOString() ?? null,
       deadlinePassed: ctx.deadlinePassed,
       effectiveDeadline: ctx.effectiveDeadline?.toISOString() ?? null,
@@ -950,9 +952,9 @@ export class ScoresService {
       yearClosed: !!ctx.yearClosed,
       adjustOpenUntil: ctx.adjustOpenUntil?.toISOString() ?? null,
       // Đợt đã huỷ (bước 36): chỉ xem.
-      canEdit: ctx.inScope && !ctx.deadlinePassed && ac.assessment.status === 'ACTIVE',
-      canExempt: can(actor, 'assessment:manage') && !ctx.yearClosed && ac.assessment.status === 'ACTIVE',
-      canPublish: (ctx.inScope || ctx.manager) && !ctx.yearClosed && ac.assessment.status === 'ACTIVE',
+      canEdit: ctx.inScope && !ctx.deadlinePassed && !ac.assessment.cancelledAt,
+      canExempt: can(actor, 'assessment:manage') && !ctx.yearClosed && !ac.assessment.cancelledAt,
+      canPublish: (ctx.inScope || ctx.manager) && !ctx.yearClosed && !ac.assessment.cancelledAt,
       rows,
       counts: {
         students: current.length,
@@ -1084,13 +1086,13 @@ export class ScoresService {
   }
 
   private classDto(
-    c: { assessmentId: bigint; classId: bigint; status: 'DRAFT' | 'PUBLISHED'; publishedAt: Date | null; class: ClassNameParts },
+    c: { assessmentId: bigint; classId: bigint; publishedAt: Date | null; class: ClassNameParts },
     counts: Awaited<ReturnType<ScoresService['classCounts']>>,
   ): AssessmentClassDto {
     return {
       classId: c.classId.toString(),
       className: className(c.class),
-      status: c.status,
+      status: c.publishedAt ? 'PUBLISHED' : 'DRAFT',
       publishedAt: c.publishedAt?.toISOString() ?? null,
       students: counts.students.get(c.classId.toString()) ?? 0,
       entered: counts.entered.get(`${c.assessmentId}:${c.classId}`) ?? 0,
@@ -1108,14 +1110,14 @@ export class ScoresService {
       subjectId: a.subjectId.toString(),
       subjectCode: a.subject.code,
       subjectName: a.subject.name,
-      gradeLevel: a.gradeLevel,
+      gradeLevel: a.grade?.level ?? null,
       testDate: day(a.testDate),
       description: a.description,
       entryDeadline: a.entryDeadline?.toISOString() ?? null,
       createdById: a.createdBy.toString(),
       createdByName: a.creator.fullName,
       createdAt: a.createdAt.toISOString(),
-      status: a.status,
+      status: a.cancelledAt ? 'CANCELLED' : 'ACTIVE',
       cancelledAt: a.cancelledAt?.toISOString() ?? null,
       cancelledByName: a.canceller?.fullName ?? null,
       cancelReason: a.cancelReason,
@@ -1123,32 +1125,6 @@ export class ScoresService {
     };
   }
 
-  private historyRow(
-    actor: AuthUser,
-    assessmentId: bigint,
-    studentId: bigint,
-    action: 'CREATE' | 'UPDATE' | 'DELETE',
-    before: { value: Prisma.Decimal | null; verdict: ScoreVerdict | null; status: ScoreStatus } | null,
-    after: { value: number | null; verdict?: ScoreVerdict | null; status: ScoreStatus; note: string | null } | null,
-    source: WriteSource,
-    reason: string | null,
-  ): Prisma.ScoreHistoryUncheckedCreateInput {
-    return {
-      assessmentId,
-      studentId,
-      action,
-      oldValue: before?.value ?? null,
-      newValue: after?.value ?? null,
-      oldVerdict: before?.verdict ?? null,
-      newVerdict: after?.verdict ?? null,
-      oldStatus: before?.status ?? null,
-      newStatus: after?.status ?? null,
-      note: after?.note ?? null,
-      reason,
-      source,
-      changedBy: BigInt(actor.id),
-    };
-  }
 
   private record(actor: AuthUser, action: string, assessmentId: bigint, ip: string | undefined, params: Record<string, unknown>) {
     return this.audit.record({

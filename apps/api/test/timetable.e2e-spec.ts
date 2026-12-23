@@ -14,6 +14,7 @@ import { addDays, vnToday, weekStart } from './../src/features/timetable/timetab
 import { TimetableAgentTools } from './../src/features/timetable/timetable.agent-tools.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { hasLogin, newLogin } from '../src/features/users/user-emails.js';
+import { loadSlots, slotId, slotKey } from '../src/features/timetable/slots.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -134,7 +135,7 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
   afterAll(async () => {
     const classIds = [BigInt(clsA.id), BigInt(clsB.id)];
     await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
-    await prisma.timetableSlot.deleteMany({ where: { OR: [{ classId: { in: classIds } }, { teacherId: { in: userIds } }] } });
+    await prisma.timetableSlot.deleteMany({ where: { classId: { in: classIds } } });
     await prisma.timetable.deleteMany({ where: { semester: { schoolYear: { name: YEAR } } } });
     await prisma.teachingAssignment.deleteMany({ where: { classId: { in: classIds } } });
     await prisma.fixedPeriod.deleteMany({ where: { name: { endsWith: RUN } } });
@@ -240,19 +241,19 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
       expect(del.body.message).toMatch(/đang được xếp 1 tiết/);
 
       // Ràng buộc nằm ở CSDL, không chỉ ở service: chèn thẳng cũng bị chặn.
-      const row = (a: string, over: Record<string, unknown>) => ({
-        timetableId: BigInt(v.id), day: 1, period: 2, classId: BigInt(clsB.id), assignmentId: BigInt(a), teacherId: BigInt(t2.id), roomId: null as bigint | null, ...over,
+      const row = (s: { id: string }, over: Record<string, unknown>) => ({
+        timetableId: BigInt(v.id), day: 1, period: 2, classId: BigInt(clsB.id), subjectId: BigInt(s.id), roomId: null as bigint | null, ...over,
       });
-      await expect(prisma.timetableSlot.create({ data: row(asg.B1, { teacherId: BigInt(t1.id) }) })).rejects.toThrow(); // giáo viên
-      await expect(prisma.timetableSlot.create({ data: row(asg.A2, { classId: BigInt(clsA.id) }) })).rejects.toThrow(); // lớp
-      await expect(prisma.timetableSlot.create({ data: row(asg.B2, { roomId: BigInt(room.id) }) })).rejects.toThrow(); // phòng
-      await expect(prisma.timetableSlot.create({ data: row(asg.B2, { day: 7 }) })).rejects.toThrow(); // thứ ngoài 1–6
+      await expect(prisma.timetableSlot.create({ data: row(subjS1, {}) })).rejects.toThrow(); // giáo viên
+      await expect(prisma.timetableSlot.create({ data: row(subjS2, { classId: BigInt(clsA.id) }) })).rejects.toThrow(); // lớp
+      await expect(prisma.timetableSlot.create({ data: row(subjS2, { roomId: BigInt(room.id) }) })).rejects.toThrow(); // phòng
+      await expect(prisma.timetableSlot.create({ data: row(subjS2, { day: 7 }) })).rejects.toThrow(); // thứ ngoài 1–6
       expect(await prisma.timetableSlot.count({ where: { timetableId: BigInt(v.id) } })).toBe(1);
 
-      // Chuyển phân công sang giáo viên khác có tiết trùng: CSDL chặn cả khi sửa.
+      // Dời tiết sang giờ giáo viên đã dạy lớp khác: CSDL chặn cả khi sửa.
       await place(v.id, asg.B1, 1, 3).expect(201);
-      await expect(prisma.timetableSlot.updateMany({ where: { classId: BigInt(clsB.id), day: 1, period: 3 }, data: { period: 2, teacherId: BigInt(t1.id) } })).rejects.toThrow();
-      await principal.delete(`/timetable/slots/${(await prisma.timetableSlot.findFirstOrThrow({ where: { classId: BigInt(clsB.id), timetableId: BigInt(v.id) } })).id}`).expect(204);
+      await expect(prisma.timetableSlot.updateMany({ where: { classId: BigInt(clsB.id), day: 1, period: 3 }, data: { period: 2 } })).rejects.toThrow();
+      await principal.delete(`/timetable/slots/${slotId(await prisma.timetableSlot.findFirstOrThrow({ where: { classId: BigInt(clsB.id), timetableId: BigInt(v.id) } }))}`).expect(204);
     });
 
     it('hai người BGH xếp cùng lúc vào cùng ô: đúng một người thành công, người kia nhận 409 tiếng Việt (không 500)', async () => {
@@ -396,7 +397,7 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
       // Bản 2 (sao chép từ bản 1, đổi một tiết): công bố với ngày hiệu lực 7 ngày nữa.
       const v2 = await newVersion('Bản 2', sem1, v1.id);
       expect(v2.slotCount).toBe(7);
-      const toMove = (await prisma.timetableSlot.findFirstOrThrow({ where: { timetableId: BigInt(v2.id), classId: BigInt(clsB.id), day: 1, period: 5 } })).id;
+      const toMove = slotId({ timetableId: BigInt(v2.id), classId: BigInt(clsB.id), day: 1, period: 5 });
       await principal.patch(`/timetable/slots/${toMove}`).send({ day: 3, period: 2 }).expect(200);
       // Thứ Hai tuần sau: cả tuần sau dùng lịch mới, không phụ thuộc hôm nay là thứ mấy.
       const nextWeek = weekStart(addDays(TODAY, 7));
@@ -511,25 +512,25 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
   });
 
   describe('đổi phân công sau khi đã xếp lịch', () => {
-    it('đổi giáo viên của phân công: tiết bản nháp và bản đã công bố đồng bộ, bản lưu trữ giữ nguyên, báo giáo viên cũ và mới; trùng giờ thì từ chối', async () => {
+    it('đổi giáo viên của phân công: tiết đã xếp theo người mới, báo giáo viên cũ và mới; trùng giờ thì từ chối', async () => {
       const published = (await prisma.timetable.findMany({ where: { semester: { schoolYear: { name: YEAR } }, status: 'PUBLISHED' } }))[0]!;
       const archived = await prisma.timetable.findFirstOrThrow({ where: { semester: { schoolYear: { name: YEAR } }, status: 'ARCHIVED' } });
       const draft = await newVersion('Nháp đồng bộ', sem1, published.id.toString());
       const before = await prisma.notification.count({ where: { userId: { in: [BigInt(t2.id), BigInt(t3.id)] }, title: 'Thay đổi thời khoá biểu' } });
 
-      // T3 chưa có tiết: đổi B2 (T2 → T3) thành công, slot ở bản nháp và bản đã công bố đổi theo, bản lưu trữ giữ T2.
+      // T3 chưa có tiết: đổi B2 (T2 → T3) thành công, tiết ở mọi phiên bản theo người mới.
       await principal.patch(`/teaching/assignments/${asg.B2}`).send({ teacherId: t3.id }).expect(200);
-      const teacherOf = async (timetableId: bigint) => (await prisma.timetableSlot.findFirstOrThrow({ where: { timetableId, assignmentId: BigInt(asg.B2) } })).teacherId.toString();
+      const teacherOf = async (timetableId: bigint) => (await loadSlots(prisma, timetableId, { classId: BigInt(clsB.id) })).find((s) => s.assignmentId.toString() === asg.B2)!.teacherId.toString();
       expect(await teacherOf(BigInt(draft.id))).toBe(t3.id);
       expect(await teacherOf(published.id)).toBe(t3.id);
-      expect(await teacherOf(archived.id)).toBe(t2.id);
+      expect(await teacherOf(archived.id)).toBe(t3.id); // giáo viên suy từ phân công nên bản lưu trữ cũng theo người mới
       expect(await prisma.notification.count({ where: { userId: { in: [BigInt(t2.id), BigInt(t3.id)] }, title: 'Thay đổi thời khoá biểu' } })).toBe(before + 2);
       expect(JSON.stringify((await prisma.auditLog.findFirstOrThrow({ where: { action: 'teaching.update', targetId: BigInt(clsB.id) }, orderBy: { id: 'desc' } })).payload)).toContain('timetableSlotsSynced');
 
       // Đổi A2 sang T3 nhưng T3 đã có B2 ở tiết (1,5) thì không trùng; tạo trùng: A1 (T1) có (1,2); gán B2→T1 trong khi T1 có tiết ở (1,5)? Không có.
       // Dùng chắc chắn: A2 (1,4) sang T3 khi T3 có B2 ở (1,5) thì ổn; còn B1 (1,3) sang T3 trùng? T3 không có (1,3). Tạo trùng thật bằng cách đưa slot B2 về (1,4) của bản nháp.
-      const clash = await prisma.timetableSlot.findFirstOrThrow({ where: { timetableId: BigInt(draft.id), assignmentId: BigInt(asg.B2) } });
-      await prisma.timetableSlot.update({ where: { id: clash.id }, data: { day: 2, period: 4 } }); // T3 ở (2,4); A2 của T2 cũng ở (2,4) trong bản nháp
+      const clash = await prisma.timetableSlot.findFirstOrThrow({ where: { timetableId: BigInt(draft.id), classId: BigInt(clsB.id), subjectId: BigInt(subjS2.id) } });
+      await prisma.timetableSlot.update({ where: slotKey(clash), data: { day: 2, period: 4 } }); // T3 ở (2,4); A2 của T2 cũng ở (2,4) trong bản nháp
       const refuse = await principal.patch(`/teaching/assignments/${asg.A2}`).send({ teacherId: t3.id }).expect(409);
       expect(refuse.body.message).toMatch(/trùng giờ trong thời khoá biểu/);
       expect((await prisma.teachingAssignment.findUniqueOrThrow({ where: { id: BigInt(asg.A2) } })).teacherId.toString()).toBe(t2.id); // không đổi gì

@@ -142,7 +142,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
         subjectId: math,
         testDate: new Date('2081-10-01T00:00:00Z'),
         createdBy: tH.id,
-        classes: { create: { classId, status, publishedAt: status === 'PUBLISHED' ? new Date() : null, publishedBy: status === 'PUBLISHED' ? principalId : null } },
+        classes: { create: { classId, publishedAt: status === 'PUBLISHED' ? new Date() : null, publishedBy: status === 'PUBLISHED' ? principalId : null } },
       },
     });
     if (scores.length) {
@@ -269,10 +269,12 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     const termIds = (await prisma.termResult.findMany({ where: { schoolYearId: { in: years } }, select: { id: true } })).map((t) => t.id);
     await prisma.scoreAdjustment.deleteMany({ where: { assessmentId: { in: aIds } } });
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.termResultHistory.deleteMany({ where: { termResultId: { in: termIds } } }),
-      prisma.conductHistory.deleteMany({ where: { classId: { in: classIds } } }),
+      prisma.conductRating.deleteMany({ where: { classId: { in: classIds } } }),
+      prisma.conductHistory.deleteMany({ where: { semester: { schoolYearId: { in: years } } } }),
     ]);
     await prisma.termResult.deleteMany({ where: { id: { in: termIds } } });
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
@@ -540,7 +542,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     const b = (await yearBId())!;
     const sem = await prisma.semester.findFirstOrThrow({ where: { schoolYearId: b, number: 1 } });
     const a = await prisma.assessment.create({
-      data: { code: `E35-B-${RUN}`, type: 'GIUA_KY', semesterId: sem.id, subjectId: math, gradeLevel: 11, testDate: new Date('2082-10-10T00:00:00Z'), createdBy: principalId },
+      data: { code: `E35-B-${RUN}`, type: 'GIUA_KY', semesterId: sem.id, subjectId: math, gradeId: (await prisma.grade.findUniqueOrThrow({ where: { level: 11 } })).id, testDate: new Date('2082-10-10T00:00:00Z'), createdBy: principalId },
     });
     const blocked = await principal.post(`/rollover/${id}/undo`).expect(409);
     expect(blocked.body.message).toMatch(/1 đợt thi/);

@@ -39,8 +39,8 @@ export async function regularCounts(
   const rows = await prisma.assessmentClass.findMany({
     where: {
       classId: { in: classIds },
-      status: publishedOnly ? 'PUBLISHED' : undefined,
-      assessment: { semesterId, type: 'THUONG_XUYEN', status: 'ACTIVE' },
+      publishedAt: publishedOnly ? { not: null } : undefined,
+      assessment: { semesterId, type: 'THUONG_XUYEN', cancelledAt: null },
     },
     select: { classId: true, assessment: { select: { subjectId: true } } },
   });

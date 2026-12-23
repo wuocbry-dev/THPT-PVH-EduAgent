@@ -12,6 +12,7 @@ import { AppModule } from './../src/app.module.js';
 import { hashPassword } from './../src/features/auth/password.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { newLogin } from '../src/features/users/user-emails.js';
+import { loadSlots } from '../src/features/timetable/slots.js';
 
 const PASSWORD = 'Pvh@2026';
 const PRINCIPAL = 'bgh@pvh.edu.vn';
@@ -96,14 +97,14 @@ describe('Đổi giáo viên giữa năm (bước 36, e2e)', () => {
 
     assignmentId = (await prisma.teachingAssignment.create({ data: { classId: classX, subjectId: subject, teacherId: tA.id, periodsPerWeek: 2 } })).id;
     // Phân công lớp Y của giáo viên B: tiết trùng giờ ở HK II (thứ Ba tiết 1).
-    const other = await prisma.teachingAssignment.create({ data: { classId: classY, subjectId: subject, teacherId: tB.id, periodsPerWeek: 2 } });
+    await prisma.teachingAssignment.create({ data: { classId: classY, subjectId: subject, teacherId: tB.id, periodsPerWeek: 2 } });
     ttHk1 = (await prisma.timetable.create({ data: { semesterId: sem1.id, name: `TKB HK1 ${RUN}`, createdBy: principalId } })).id;
     ttHk2 = (await prisma.timetable.create({ data: { semesterId: sem2.id, name: `TKB HK2 ${RUN}`, createdBy: principalId } })).id;
     await prisma.timetableSlot.createMany({
       data: [
-        { timetableId: ttHk1, day: 2, period: 1, classId: classX, assignmentId, teacherId: tA.id },
-        { timetableId: ttHk2, day: 2, period: 1, classId: classX, assignmentId, teacherId: tA.id },
-        { timetableId: ttHk2, day: 2, period: 1, classId: classY, assignmentId: other.id, teacherId: tB.id },
+        { timetableId: ttHk1, day: 2, period: 1, classId: classX, subjectId: subject },
+        { timetableId: ttHk2, day: 2, period: 1, classId: classX, subjectId: subject },
+        { timetableId: ttHk2, day: 2, period: 1, classId: classY, subjectId: subject },
       ],
     });
   });
@@ -112,7 +113,8 @@ describe('Đổi giáo viên giữa năm (bước 36, e2e)', () => {
     const aIds = (await prisma.assessment.findMany({ where: { subjectId: subject }, select: { id: true } })).map((a) => a.id);
     await prisma.scoreAdjustment.deleteMany({ where: { assessmentId: { in: aIds } } });
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
     ]);
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
@@ -148,7 +150,7 @@ describe('Đổi giáo viên giữa năm (bước 36, e2e)', () => {
     const hk1 = (await tx(teacherA, sem1.id, HK1_DAY).expect(201)).body as { id: string };
     await prisma.score.create({ data: { assessmentId: BigInt(hk1.id), studentId: student.id, classId: classX, value: 6, enteredBy: tA.id } });
     const adj = await prisma.scoreAdjustment.create({
-      data: { assessmentId: BigInt(hk1.id), studentId: student.id, classId: classX, oldValue: 6, oldStatus: 'GRADED', newValue: 7, newStatus: 'GRADED', reason: 'Chấm nhầm', requestedBy: tA.id },
+      data: { assessmentId: BigInt(hk1.id), studentId: student.id, oldValue: 6, oldStatus: 'GRADED', newValue: 7, newStatus: 'GRADED', reason: 'Chấm nhầm', requestedBy: tA.id },
     });
 
     const res = (await principal
@@ -161,8 +163,8 @@ describe('Đổi giáo viên giữa năm (bước 36, e2e)', () => {
     ]);
     expect(res).toMatchObject({ movedSlots: 1, pendingAdjustments: 1 });
     expect(res.unavailableWarnings).toEqual(['Thứ Ba tiết 1 (Họp tổ)']);
-    const slot1 = await prisma.timetableSlot.findFirstOrThrow({ where: { timetableId: ttHk1, classId: classX } });
-    const slot2 = await prisma.timetableSlot.findFirstOrThrow({ where: { timetableId: ttHk2, classId: classX } });
+    const slot1 = (await loadSlots(prisma, ttHk1, { classId: classX }))[0]!;
+    const slot2 = (await loadSlots(prisma, ttHk2, { classId: classX }))[0]!;
     expect(slot1).toMatchObject({ teacherId: tA.id, assignmentId });
     expect(slot2.teacherId).toBe(tB.id);
     expect(slot2.assignmentId.toString()).toBe(res.assignments[1]!.id);
@@ -194,7 +196,7 @@ describe('Đổi giáo viên giữa năm (bước 36, e2e)', () => {
     const done = (await principal.post(`/teaching/assignments/${assignmentId}/reassign`).send({ ...body, confirmSameSemester: true }).expect(200))
       .body as ReassignTeacherResultDto;
     expect(done.assignments.map((a) => a.teacherId)).toEqual([tC.id.toString(), tB.id.toString()]);
-    expect((await prisma.timetableSlot.findFirstOrThrow({ where: { timetableId: ttHk1, classId: classX } })).teacherId).toBe(tC.id);
+    expect((await loadSlots(prisma, ttHk1, { classId: classX }))[0]!.teacherId).toBe(tC.id);
     await principal.post(`/teaching/assignments/${assignmentId}/reassign`).send({ ...body, confirmSameSemester: true }).expect(400); // trùng giáo viên hiện tại
   });
 });

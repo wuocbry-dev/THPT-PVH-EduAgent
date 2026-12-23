@@ -38,8 +38,16 @@ import { countGaps, evaluatePlacement, type PlacementContext, type PlacementResu
 import { semesterContaining } from '../academic/semester.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { className } from '../academic/class-name.js';
+import { gradeIdOf } from '../academic/grade.js';
+import { lessonTeachers } from '../teaching/lesson-teachers.js';
+import { loadFixed, loadSlots, parseSlotId, SLOT_INCLUDE, slotKey, withTeachers, type SlotRow } from './slots.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
+
+const roomFits = (subject: { roomKindId: bigint | null }, room: { roomKindId: bigint } | null) => !room || !subject.roomKindId || subject.roomKindId === room.roomKindId;
+
+// Xếp/dời tiết trong một phiên bản chạy lần lượt: trùng giáo viên được trigger CSDL kiểm bằng truy vấn nên phải khoá phiên bản trước.
+const lockVersion = (tx: Prisma.TransactionClient, id: bigint) => tx.$queryRaw`SELECT id FROM timetables WHERE id = ${id} FOR UPDATE`;
 
 const VERSION_INCLUDE = {
   semester: { include: { schoolYear: true } },
@@ -47,14 +55,6 @@ const VERSION_INCLUDE = {
   _count: { select: { slots: true } },
 } satisfies Prisma.TimetableInclude;
 type VersionRow = Prisma.TimetableGetPayload<{ include: typeof VERSION_INCLUDE }>;
-
-const SLOT_INCLUDE = {
-  class: { include: { grade: true } },
-  assignment: { include: { subject: true } },
-  teacher: { select: { fullName: true } },
-  room: true,
-} satisfies Prisma.TimetableSlotInclude;
-export type SlotRow = Prisma.TimetableSlotGetPayload<{ include: typeof SLOT_INCLUDE }>;
 
 const dayText = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const vnDate = (iso: string) => iso.split('-').reverse().join('/');
@@ -148,16 +148,22 @@ export class TimetableService {
       if (source) {
         // Lấy giáo viên hiện tại của phân công (có thể đã đổi từ lúc xếp) và bỏ qua tiết sẽ gây trùng.
         const slots = await tx.timetableSlot.findMany({
-          where: { timetableId: source.id, assignment: { OR: [{ semesterId: null }, { semesterId: semester.id }] } },
-          include: { assignment: true },
+          where: { timetableId: source.id },
+          include: { subject: { select: { roomKindId: true } }, room: { select: { roomKindId: true } } },
           orderBy: [{ day: 'asc' }, { period: 'asc' }],
         });
+        const lesson = (s: { classId: bigint; subjectId: bigint }) => ({ classId: s.classId, subjectId: s.subjectId, semesterId: semester.id });
+        const teacherOf = await lessonTeachers(tx, slots.map(lesson));
         const usedTeacher = new Set<string>();
         const usedRoom = new Set<string>();
         const data: Prisma.TimetableSlotCreateManyInput[] = [];
         for (const s of slots) {
-          const teacherKey = `${s.assignment.teacherId}:${s.day}:${s.period}`;
-          const roomKey = s.roomId ? `${s.roomId}:${s.day}:${s.period}` : null;
+          const teacher = teacherOf(lesson(s));
+          if (!teacher) continue; // không còn phân công ở học kỳ này
+          const teacherKey = `${teacher.teacherId}:${s.day}:${s.period}`;
+          // Phòng không còn đúng loại môn cần thì để trống cho BGH chọn lại.
+          const roomId = roomFits(s.subject, s.room) ? s.roomId : null;
+          const roomKey = roomId ? `${roomId}:${s.day}:${s.period}` : null;
           if (usedTeacher.has(teacherKey) || (roomKey && usedRoom.has(roomKey))) continue;
           usedTeacher.add(teacherKey);
           if (roomKey) usedRoom.add(roomKey);
@@ -166,9 +172,8 @@ export class TimetableService {
             day: s.day,
             period: s.period,
             classId: s.classId,
-            assignmentId: s.assignmentId,
-            teacherId: s.assignment.teacherId,
-            roomId: s.roomId,
+            subjectId: s.subjectId,
+            roomId,
           });
         }
         if (data.length > 0) await tx.timetableSlot.createMany({ data });
@@ -193,15 +198,10 @@ export class TimetableService {
   async getSlots(actor: AuthUser, versionId: string, query: SlotsQuery): Promise<TimetableSlotDto[]> {
     assertPermission(actor, 'timetable:read');
     const version = await this.versionOrThrow(versionId);
-    const rows = await this.prisma.timetableSlot.findMany({
-      where: {
-        timetableId: version.id,
-        classId: query.classId ? parseId(query.classId) : undefined,
-        teacherId: query.teacherId ? parseId(query.teacherId) : undefined,
-        roomId: query.roomId ? parseId(query.roomId) : undefined,
-      },
-      include: SLOT_INCLUDE,
-      orderBy: [{ day: 'asc' }, { period: 'asc' }],
+    const rows = await loadSlots(this.prisma, version.id, {
+      classId: query.classId ? parseId(query.classId) : undefined,
+      teacherId: query.teacherId ? parseId(query.teacherId) : undefined,
+      roomId: query.roomId ? parseId(query.roomId) : undefined,
     });
     return rows.map(toSlotDto);
   }
@@ -211,9 +211,11 @@ export class TimetableService {
     const version = await this.draftOrThrow(versionId);
     const assignment = await this.assignmentOrThrow(input.assignmentId);
     const roomId = await this.roomIdOf(input.roomId);
+    await this.assertRoomFits(assignment.subject, roomId);
 
     try {
       const { slot, warnings } = await this.prisma.$transaction(async (tx) => {
+        await lockVersion(tx, version.id);
         const ctx = await this.context(tx, version, assignment, roomId, null);
         const result = evaluatePlacement(ctx, input.day, input.period);
         this.assertPlaceable(result, input.confirmUnavailable);
@@ -223,17 +225,16 @@ export class TimetableService {
             day: input.day,
             period: input.period,
             classId: assignment.classId,
-            assignmentId: assignment.id,
-            teacherId: assignment.teacherId,
+            subjectId: assignment.subjectId,
             roomId,
           },
           include: SLOT_INCLUDE,
         });
-        return { slot: created, warnings: result.warnings };
+        return { slot: (await withTeachers(tx, [created]))[0]!, warnings: result.warnings };
       });
       await this.record(actor, 'timetable.place', 'timetable', version.id, ip, {
         class: className(slot.class),
-        subject: slot.assignment.subject.code,
+        subject: slot.subject.code,
         day: slot.day,
         period: slot.period,
       });
@@ -250,22 +251,24 @@ export class TimetableService {
     const version = await this.draftOrThrow(current.timetableId.toString());
     const assignment = await this.assignmentOrThrow(current.assignmentId.toString());
     const roomId = input.roomId === undefined ? current.roomId : await this.roomIdOf(input.roomId);
+    await this.assertRoomFits(assignment.subject, roomId);
 
     try {
       const { slot, warnings } = await this.prisma.$transaction(async (tx) => {
+        await lockVersion(tx, version.id);
         const ctx = await this.context(tx, version, assignment, roomId, current.id);
         const result = evaluatePlacement(ctx, input.day, input.period);
         this.assertPlaceable(result, input.confirmUnavailable);
         const updated = await tx.timetableSlot.update({
-          where: { id: current.id },
+          where: slotKey(current),
           data: { day: input.day, period: input.period, roomId },
           include: SLOT_INCLUDE,
         });
-        return { slot: updated, warnings: result.warnings };
+        return { slot: (await withTeachers(tx, [updated]))[0]!, warnings: result.warnings };
       });
       await this.record(actor, 'timetable.move', 'timetable', version.id, ip, {
         class: className(slot.class),
-        subject: slot.assignment.subject.code,
+        subject: slot.subject.code,
         from: { day: current.day, period: current.period },
         to: { day: slot.day, period: slot.period },
       });
@@ -280,10 +283,10 @@ export class TimetableService {
     assertPermission(actor, 'timetable:manage');
     const slot = await this.slotOrThrow(slotId);
     const version = await this.draftOrThrow(slot.timetableId.toString());
-    await this.prisma.timetableSlot.delete({ where: { id: slot.id } });
+    await this.prisma.timetableSlot.delete({ where: slotKey(slot) });
     await this.record(actor, 'timetable.unplace', 'timetable', version.id, ip, {
       class: className(slot.class),
-      subject: slot.assignment.subject.code,
+      subject: slot.subject.code,
       day: slot.day,
       period: slot.period,
     });
@@ -312,7 +315,7 @@ export class TimetableService {
     const version = await this.versionOrThrow(versionId);
     const [assignments, slots] = await Promise.all([
       this.applicableAssignments(this.prisma, version),
-      this.prisma.timetableSlot.findMany({ where: { timetableId: version.id }, include: { teacher: { select: { fullName: true } } } }),
+      loadSlots(this.prisma, version.id),
     ]);
     const placed = new Map<string, number>();
     for (const s of slots) placed.set(s.assignmentId.toString(), (placed.get(s.assignmentId.toString()) ?? 0) + 1);
@@ -401,14 +404,8 @@ export class TimetableService {
       slots: version._count.slots,
     });
 
-    const teacherIds = new Set<bigint>(
-      (await this.prisma.timetableSlot.findMany({ where: { timetableId: version.id }, select: { teacherId: true }, distinct: ['teacherId'] })).map((s) => s.teacherId),
-    );
-    if (previous) {
-      for (const s of await this.prisma.timetableSlot.findMany({ where: { timetableId: previous.id }, select: { teacherId: true }, distinct: ['teacherId'] })) {
-        teacherIds.add(s.teacherId);
-      }
-    }
+    const teacherIds = new Set((await loadSlots(this.prisma, version.id)).map((s) => s.teacherId));
+    if (previous) for (const s of await loadSlots(this.prisma, previous.id)) teacherIds.add(s.teacherId);
     await this.notifications.notify(
       [...teacherIds].map((userId) => ({
         userId,
@@ -451,12 +448,7 @@ export class TimetableService {
   async slotsOn(date: string, where: { classId?: bigint; teacherId?: bigint; period?: number } = {}) {
     const version = await this.effectiveOn(date);
     if (!version) return { version: null, slots: [] as SlotRow[] };
-    const slots = await this.prisma.timetableSlot.findMany({
-      where: { timetableId: version.id, day: isoDay(date), ...where },
-      include: SLOT_INCLUDE,
-      orderBy: [{ period: 'asc' }],
-    });
-    return { version, slots };
+    return { version, slots: await loadSlots(this.prisma, version.id, { ...where, day: isoDay(date) }) };
   }
 
   // ───────────── Bước 40: khoá ô ─────────────
@@ -466,14 +458,14 @@ export class TimetableService {
     assertPermission(actor, 'timetable:manage');
     const slot = await this.slotOrThrow(slotId);
     const version = await this.draftOrThrow(slot.timetableId.toString());
-    const row = await this.prisma.timetableSlot.update({ where: { id: slot.id }, data: { locked }, include: SLOT_INCLUDE });
+    const row = await this.prisma.timetableSlot.update({ where: slotKey(slot), data: { locked }, include: SLOT_INCLUDE });
     await this.record(actor, locked ? 'timetable.lock' : 'timetable.unlock', 'timetable', version.id, ip, {
       class: className(slot.class),
-      subject: slot.assignment.subject.code,
+      subject: slot.subject.code,
       day: slot.day,
       period: slot.period,
     });
-    return toSlotDto(row);
+    return toSlotDto((await withTeachers(this.prisma, [row]))[0]!);
   }
 
   // "Khoá tất cả ô hiện có" / "Bỏ khoá tất cả" của một bản nháp.
@@ -506,8 +498,7 @@ export class TimetableService {
   // ───────────── Tiết cố định ─────────────
 
   async listFixed(): Promise<FixedPeriodDto[]> {
-    const rows = await this.prisma.fixedPeriod.findMany({ orderBy: [{ day: 'asc' }, { period: 'asc' }, { gradeLevel: 'asc' }] });
-    return rows.map(toFixedDto);
+    return (await loadFixed(this.prisma)).map(toFixedDto);
   }
 
   async createFixed(actor: AuthUser, input: FixedPeriodInput, ip?: string): Promise<FixedPeriodDto> {
@@ -527,11 +518,12 @@ export class TimetableService {
     });
     if (occupied > 0) throw new ConflictException(`Đang có ${occupied} tiết đã xếp ở ${TIMETABLE_DAY_NAMES[input.day]} tiết ${input.period}, hãy gỡ trước`);
     try {
+      const gradeLevel = input.gradeLevel ?? null;
       const row = await this.prisma.fixedPeriod.create({
-        data: { name: input.name, kind: input.kind, day: input.day, period: input.period, gradeLevel: input.gradeLevel ?? null },
+        data: { name: input.name, kind: input.kind, day: input.day, period: input.period, gradeId: await gradeIdOf(this.prisma, gradeLevel) },
       });
-      await this.record(actor, 'timetable.fixed.create', 'fixed_period', row.id, ip, { name: row.name, day: row.day, period: row.period, gradeLevel: row.gradeLevel });
-      return toFixedDto(row);
+      await this.record(actor, 'timetable.fixed.create', 'fixed_period', row.id, ip, { name: row.name, day: row.day, period: row.period, gradeLevel });
+      return toFixedDto({ ...row, gradeLevel });
     } catch (err) {
       throw isUniqueViolation(err) ? new ConflictException('Đã có tiết cố định ở thứ/tiết này') : err;
     }
@@ -601,7 +593,8 @@ export class TimetableService {
   }
 
   private async slotOrThrow(id: string): Promise<SlotRow> {
-    const s = await this.prisma.timetableSlot.findUnique({ where: { id: parseId(id) }, include: SLOT_INCLUDE });
+    const row = await this.prisma.timetableSlot.findUnique({ where: slotKey(parseSlotId(id)), include: SLOT_INCLUDE });
+    const s = row && (await withTeachers(this.prisma, [row]))[0];
     if (!s) throw new NotFoundException('Không tìm thấy tiết');
     return s;
   }
@@ -620,6 +613,13 @@ export class TimetableService {
     const room = await this.prisma.room.findUnique({ where: { id: parseId(id) } });
     if (!room) throw new BadRequestException('Phòng không tồn tại');
     return room.id;
+  }
+
+  // Môn cần phòng bộ môn thì phòng chọn phải đúng loại (CSDL cũng chặn).
+  private async assertRoomFits(subject: { name: string; roomKindId: bigint | null }, roomId: bigint | null): Promise<void> {
+    if (!roomId || !subject.roomKindId) return;
+    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
+    if (!roomFits(subject, room)) throw new BadRequestException(`Phòng ${room.name} không đúng loại phòng mà môn ${subject.name} cần`);
   }
 
   applicableAssignments(db: Db, version: { semesterId: bigint; semester: { schoolYearId: bigint } }) {
@@ -644,33 +644,24 @@ export class TimetableService {
     version: VersionRow,
     assignment: Awaited<ReturnType<TimetableService['assignmentOrThrow']>>,
     roomId: bigint | null,
-    ignoreSlotId: bigint | null,
+    ignoreSlotId: string | null,
   ): Promise<PlacementContext> {
-    const notIgnored = ignoreSlotId ? { id: { not: ignoreSlotId } } : {};
-    const [frame, fixed, classSlots, teacherSlots, placedCount, homeroom, unavailable, room] = await Promise.all([
+    const [frame, fixed, classRows, teacherRows, roomRows, homeroom, unavailable, room] = await Promise.all([
       this.getFrame(),
-      db.fixedPeriod.findMany(),
-      db.timetableSlot.findMany({
-        where: { timetableId: version.id, classId: assignment.classId, ...notIgnored },
-        include: { assignment: { include: { subject: true } } },
-      }),
-      db.timetableSlot.findMany({
-        where: { timetableId: version.id, teacherId: assignment.teacherId, ...notIgnored },
-        include: { class: { include: { grade: true } }, assignment: { include: { subject: true } } },
-      }),
-      db.timetableSlot.count({ where: { timetableId: version.id, assignmentId: assignment.id, ...notIgnored } }),
+      loadFixed(db),
+      loadSlots(db, version.id, { classId: assignment.classId }),
+      loadSlots(db, version.id, { teacherId: assignment.teacherId }),
+      roomId ? loadSlots(db, version.id, { roomId }) : [],
       db.schoolClass.findMany({
         where: { homeroomTeacherId: assignment.teacherId, schoolYearId: assignment.class.schoolYearId },
         include: { grade: true },
       }),
       db.teacherUnavailability.findMany({ where: { teacherId: assignment.teacherId } }),
-      roomId
-        ? db.room.findUnique({
-            where: { id: roomId },
-            include: { timetableSlots: { where: { timetableId: version.id, ...notIgnored }, include: { class: { include: { grade: true } } } } },
-          })
-        : null,
+      roomId ? db.room.findUnique({ where: { id: roomId } }) : null,
     ]);
+    const others = (rows: SlotRow[]) => rows.filter((s) => s.id !== ignoreSlotId);
+    const classSlots = others(classRows);
+    const teacherSlots = others(teacherRows);
     return {
       frame,
       assignmentInSemester:
@@ -682,12 +673,12 @@ export class TimetableService {
       teacherName: assignment.teacher.fullName,
       subjectName: assignment.subject.name,
       periodsPerWeek: assignment.periodsPerWeek,
-      placedCount,
+      placedCount: classSlots.filter((s) => s.subjectId === assignment.subjectId).length,
       fixed: fixed.map((f) => ({ name: f.name, kind: f.kind, day: f.day, period: f.period, gradeLevel: f.gradeLevel })),
-      classSlots: classSlots.map((s) => ({ day: s.day, period: s.period, subjectName: s.assignment.subject.name })),
-      teacherSlots: teacherSlots.map((s) => ({ day: s.day, period: s.period, className: className(s.class), subjectName: s.assignment.subject.name })),
+      classSlots: classSlots.map((s) => ({ day: s.day, period: s.period, subjectName: s.subject.name })),
+      teacherSlots: teacherSlots.map((s) => ({ day: s.day, period: s.period, className: className(s.class), subjectName: s.subject.name })),
       homeroomClasses: homeroom.map((c) => ({ className: className(c), gradeLevel: c.grade.level })),
-      room: room ? { name: room.name, slots: room.timetableSlots.map((s) => ({ day: s.day, period: s.period, className: className(s.class) })) } : null,
+      room: room ? { name: room.name, slots: others(roomRows).map((s) => ({ day: s.day, period: s.period, className: className(s.class) })) } : null,
       unavailable: unavailable.map((u) => ({ day: u.day, period: u.period, note: u.note })),
     };
   }
@@ -745,16 +736,16 @@ export function toVersionDto(v: VersionRow): TimetableVersionDto {
 
 export function toSlotDto(s: SlotRow): TimetableSlotDto {
   return {
-    id: s.id.toString(),
+    id: s.id,
     timetableId: s.timetableId.toString(),
     day: s.day,
     period: s.period,
     classId: s.classId.toString(),
     className: className(s.class),
     assignmentId: s.assignmentId.toString(),
-    subjectId: s.assignment.subjectId.toString(),
-    subjectCode: s.assignment.subject.code,
-    subjectName: s.assignment.subject.name,
+    subjectId: s.subjectId.toString(),
+    subjectCode: s.subject.code,
+    subjectName: s.subject.name,
     teacherId: s.teacherId.toString(),
     teacherName: s.teacher.fullName,
     roomId: s.roomId?.toString() ?? null,

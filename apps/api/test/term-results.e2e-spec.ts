@@ -99,10 +99,10 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
           type,
           semesterId: sem.id,
           subjectId: subject.id,
-          gradeLevel: type === 'THUONG_XUYEN' ? null : 11,
+          gradeId: type === 'THUONG_XUYEN' ? null : (await prisma.grade.findUniqueOrThrow({ where: { level: 11 } })).id,
           testDate: new Date(`${sem.start}T00:00:00Z`),
           createdBy: BigInt(principalId),
-          classes: { create: { classId: BigInt(cls.id), status: 'PUBLISHED', publishedAt: new Date(), publishedBy: BigInt(principalId) } },
+          classes: { create: { classId: BigInt(cls.id), publishedAt: new Date(), publishedBy: BigInt(principalId) } },
         },
       });
       created.push(a.id);
@@ -188,9 +188,11 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
     const termIds = (await prisma.termResult.findMany({ where: { classId }, select: { id: true } })).map((t) => t.id);
     await prisma.scoreAdjustment.deleteMany({ where: { assessmentId: { in: aIds } } });
     await prisma.$transaction([
-      prisma.$executeRawUnsafe(`SET LOCAL pvh.allow_score_history_purge = 'on'`),
+      prisma.$executeRawUnsafe(`SET LOCAL thpt.allow_history_purge = 'on'`),
+      prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } }),
       prisma.scoreHistory.deleteMany({ where: { assessmentId: { in: aIds } } }),
-      prisma.conductHistory.deleteMany({ where: { classId } }),
+      prisma.conductRating.deleteMany({ where: { classId } }),
+      prisma.conductHistory.deleteMany({ where: { semesterId: { in: sems.map((s) => s.id) } } }),
       prisma.termResultHistory.deleteMany({ where: { termResultId: { in: termIds } } }),
     ]);
     await prisma.termResult.deleteMany({ where: { id: { in: termIds } } });
@@ -263,9 +265,9 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
       // Sửa C thành Đạt: lịch sử ghi cả hai giá trị.
       await commentTeacher.put(sheetPath(tx1!)).send({ entries: [{ studentId: c!.id, value: 'Đ' }] }).expect(200);
       const history = await prisma.scoreHistory.findMany({ where: { assessmentId: BigInt(tx1!.id), studentId: BigInt(c!.id) }, orderBy: { id: 'asc' } });
-      expect(history.map((h) => [h.action, h.oldVerdict, h.newVerdict])).toEqual([
-        ['CREATE', null, 'FAIL'],
-        ['UPDATE', 'FAIL', 'PASS'],
+      expect(history.map((h) => [h.oldVerdict, h.newVerdict])).toEqual([
+        [null, 'FAIL'],
+        ['FAIL', 'PASS'],
       ]);
     });
 
@@ -348,7 +350,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
       expect(sheet).toMatchObject({ view: 'HOMEROOM', canEdit: true });
       expect(sheet.rows.find((r) => r.studentId === a!.id)).toMatchObject({ level: 'TOT', comment: 'Gương mẫu', absencesExcused: 0 });
       await saveConduct(homeroom, 0, [{ p: a!, level: 'TOT', comment: 'Gương mẫu' }]).expect(200);
-      expect(await prisma.conductHistory.count({ where: { classId: BigInt(cls.id), semesterId: sems[0]!.id } })).toBe(4);
+      expect(await prisma.conductHistory.count({ where: { semesterId: sems[0]!.id } })).toBe(4);
     });
 
     it('quá hạn cuối kỳ thì không sửa được; BGH mở lại (có lý do) thì sửa được và ghi nguồn REOPEN', async () => {

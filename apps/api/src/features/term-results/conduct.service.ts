@@ -18,6 +18,7 @@ import type { ReopenConductInput, SaveConductInput } from './dto/term-results.dt
 import { TermResultsService } from './term-results.service.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { className, type ClassNameParts } from '../academic/class-name.js';
+import { setChangeContext } from '../scores/change-context.js';
 
 const NOT_HOMEROOM = 'Chỉ giáo viên chủ nhiệm của lớp mới đánh giá rèn luyện';
 
@@ -81,6 +82,7 @@ export class ConductService {
     const changed: bigint[] = [];
     try {
       await this.prisma.$transaction(async (tx) => {
+        await setChangeContext(tx, { userId: actor.id, conductSource: source }); // lịch sử do trigger CSDL ghi
         const existing = new Map(
           (
             await tx.conductRating.findMany({
@@ -105,39 +107,18 @@ export class ConductService {
             result.unchanged++;
             continue;
           }
-          let action: 'CREATE' | 'UPDATE' | 'DELETE';
           if (!next) {
             await tx.conductRating.delete({ where: { studentId_semesterId: { studentId: sid, semesterId: access.semester.id } } });
-            action = 'DELETE';
             result.deleted++;
           } else if (!current) {
             await tx.conductRating.create({
               data: { ...next, studentId: sid, semesterId: access.semester.id, classId: access.cls.id, ratedBy: BigInt(actor.id) },
             });
-            action = 'CREATE';
             result.created++;
           } else {
             await tx.conductRating.update({ where: { studentId_semesterId: { studentId: sid, semesterId: access.semester.id } }, data: { ...next, classId: access.cls.id, ratedBy: BigInt(actor.id) } });
-            action = 'UPDATE';
             result.updated++;
           }
-          await tx.conductHistory.create({
-            data: {
-              studentId: sid,
-              semesterId: access.semester.id,
-              classId: access.cls.id,
-              action,
-              oldLevel: current?.level ?? null,
-              newLevel: next?.level ?? null,
-              oldAbsencesExcused: current?.absencesExcused ?? null,
-              newAbsencesExcused: next?.absencesExcused ?? null,
-              oldAbsencesUnexcused: current?.absencesUnexcused ?? null,
-              newAbsencesUnexcused: next?.absencesUnexcused ?? null,
-              comment: next?.comment ?? null,
-              source,
-              changedBy: BigInt(actor.id),
-            },
-          });
           changed.push(sid);
         }
       });

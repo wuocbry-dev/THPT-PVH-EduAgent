@@ -14,6 +14,7 @@ import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { currentSemester } from '../academic/semester.js';
 import { activeAssignmentWhere, assignmentContext } from '../teaching/assignment-scope.js';
 import { CLASS_NAME_SELECT, className, classNameOf } from '../academic/class-name.js';
+import { loadFixed, loadSlots, type SlotRow } from './slots.js';
 
 const dayText = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -86,7 +87,7 @@ export class TimetableViewService {
     const [semesters, versions, fixed] = await Promise.all([
       this.prisma.semester.findMany(),
       this.prisma.timetable.findMany({ where: { status: { in: ['PUBLISHED', 'ARCHIVED'] } } }),
-      this.prisma.fixedPeriod.findMany(),
+      loadFixed(this.prisma),
     ]);
     const versionLikes: (VersionLike & { name: string })[] = versions.map((v) => ({
       id: v.id.toString(),
@@ -113,7 +114,7 @@ export class TimetableViewService {
     }
 
     const days: WeekDayDto[] = [];
-    const slotCache = new Map<string, Awaited<ReturnType<TimetableViewService['loadSlots']>>>();
+    const slotCache = new Map<string, SlotRow[]>();
     for (const d of dates) {
       const semester = semesters.filter((s) => dayText(s.startDate)! <= d.date && dayText(s.endDate)! >= d.date).sort((a, b) => Number(b.schoolYearId - a.schoolYearId))[0];
       const version = semester ? pickEffective(versionLikes.filter((v) => v.semesterId === semester.id.toString()), d.date) : null;
@@ -121,7 +122,7 @@ export class TimetableViewService {
       if (version) {
         let rows = slotCache.get(version.id);
         if (!rows) {
-          rows = await this.loadSlots(BigInt(version.id), scope);
+          rows = await loadSlots(this.prisma, BigInt(version.id), scope.kind === 'class' ? { classId: scope.classId } : { teacherId: scope.teacherId });
           slotCache.set(version.id, rows);
         }
         const dayRows = rows
@@ -130,7 +131,7 @@ export class TimetableViewService {
             period: s.period,
             classId: s.classId.toString(),
             className: className(s.class),
-            subjectName: s.assignment.subject.name,
+            subjectName: s.subject.name,
             teacherName: s.teacher.fullName,
             roomName: s.room?.name ?? null,
             fixedName: null,
@@ -168,17 +169,6 @@ export class TimetableViewService {
       });
     }
     return { title: scope.title, weekStart: weekStart(date ?? today), today, frame, days };
-  }
-
-  private loadSlots(timetableId: bigint, scope: Scope) {
-    return this.prisma.timetableSlot.findMany({
-      where: {
-        timetableId,
-        classId: scope.kind === 'class' ? scope.classId : undefined,
-        teacherId: scope.kind === 'teacher' ? scope.teacherId : undefined,
-      },
-      include: { class: { include: { grade: true } }, assignment: { include: { subject: true } }, teacher: { select: { fullName: true } }, room: true },
-    });
   }
 
   // Tra cứu cho AI Agent (chỉ đọc): lịch của một giáo viên hoặc lớp trong một ngày, đúng phạm vi quyền của người hỏi.
@@ -253,11 +243,7 @@ export class TimetableViewService {
         : query.scope === 'teacher'
           ? { teacherId: parseId(query.id!) }
           : {};
-    const slots = await this.prisma.timetableSlot.findMany({
-      where: { timetableId: version.id, ...where },
-      include: { class: { include: { grade: true } }, assignment: { include: { subject: true } }, teacher: { select: { fullName: true } }, room: true },
-      orderBy: [{ day: 'asc' }, { period: 'asc' }],
-    });
+    const slots = await loadSlots(this.prisma, version.id, where);
 
     const wb = new ExcelJS.Workbook();
     const text = (v: string) => safeCell(v);
@@ -286,9 +272,9 @@ export class TimetableViewService {
     };
 
     if (query.scope === 'class') {
-      grid(classNameOf(slots[0]?.class) ?? 'Lớp', slots, (s) => `${s.assignment.subject.name}\n${s.teacher.fullName}${s.room ? `\n${s.room.name}` : ''}`);
+      grid(classNameOf(slots[0]?.class) ?? 'Lớp', slots, (s) => `${s.subject.name}\n${s.teacher.fullName}${s.room ? `\n${s.room.name}` : ''}`);
     } else if (query.scope === 'teacher') {
-      grid(slots[0]?.teacher.fullName ?? 'Giáo viên', slots, (s) => `${className(s.class)} · ${s.assignment.subject.name}${s.room ? `\n${s.room.name}` : ''}`);
+      grid(slots[0]?.teacher.fullName ?? 'Giáo viên', slots, (s) => `${className(s.class)} · ${s.subject.name}${s.room ? `\n${s.room.name}` : ''}`);
     } else {
       const list = wb.addWorksheet('Toàn trường');
       list.addRow(['Lớp', 'Thứ', 'Tiết', 'Giờ', 'Môn', 'Giáo viên', 'Phòng']);
@@ -299,7 +285,7 @@ export class TimetableViewService {
           TIMETABLE_DAY_NAMES[s.day] ?? s.day,
           s.period,
           p ? `${p.start}–${p.end}` : '',
-          text(s.assignment.subject.name),
+          text(s.subject.name),
           text(s.teacher.fullName),
           text(s.room?.name ?? ''),
         ]);
@@ -308,7 +294,7 @@ export class TimetableViewService {
       const names = new Set<string>();
       for (const s of slots) names.add(className(s.class));
       for (const name of [...names].sort((a, b) => a.localeCompare(b, 'vi'))) {
-        grid(`Lớp ${name}`, slots.filter((s) => className(s.class) === name), (s) => `${s.assignment.subject.name}\n${s.teacher.fullName}`);
+        grid(`Lớp ${name}`, slots.filter((s) => className(s.class) === name), (s) => `${s.subject.name}\n${s.teacher.fullName}`);
       }
     }
     return Buffer.from((await wb.xlsx.writeBuffer()) as ArrayBuffer);

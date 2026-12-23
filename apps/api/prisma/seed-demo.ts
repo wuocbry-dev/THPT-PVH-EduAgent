@@ -107,14 +107,15 @@ async function removeDemo(tx: Tx) {
     await tx.schoolClass.findMany({ where: { schoolYearId: year.id, OR: CLASSES.filter((c) => !SEED_CLASSES.includes(c.name)).map((c) => ({ grade: { level: c.grade }, section: classSection(c.name, c.grade) })) }, select: { id: true } })
   ).map((c) => c.id);
 
-  await tx.$executeRaw`SET LOCAL pvh.allow_score_history_purge = 'on'`;
+  await tx.$executeRaw`SET LOCAL thpt.allow_history_purge = 'on'`;
   await tx.scoreAdjustment.deleteMany({ where: { OR: [{ assessmentId: { in: assessments } }, { studentId: { in: students } }] } });
-  await tx.scoreHistory.deleteMany({ where: { OR: [{ assessmentId: { in: assessments } }, { studentId: { in: students } }] } });
   await tx.score.deleteMany({ where: { OR: [{ assessmentId: { in: assessments } }, { studentId: { in: students } }] } });
+  await tx.scoreHistory.deleteMany({ where: { OR: [{ assessmentId: { in: assessments } }, { studentId: { in: students } }] } });
   await tx.assessment.deleteMany({ where: { id: { in: assessments } } });
   await tx.scoreDeadline.deleteMany({ where: { updatedBy: principal.id, deadline: { in: [vn('2026-11-07', 23, 59), vn('2027-01-10', 23, 59)] } } });
   await tx.timetable.deleteMany({ where: { name: { in: [TIMETABLE_PUBLISHED, TIMETABLE_DRAFT] } } });
-  await tx.timetableSlot.deleteMany({ where: { OR: [{ teacherId: { in: teachers } }, { classId: { in: demoClasses } }] } });
+  const taught = await tx.teachingAssignment.findMany({ where: { teacherId: { in: teachers } }, select: { classId: true, subjectId: true } });
+  await tx.timetableSlot.deleteMany({ where: { OR: [...taught, { classId: { in: demoClasses } }] } });
   await tx.announcement.deleteMany({ where: { OR: [{ title: { in: [...ANNOUNCEMENTS] } }, { createdBy: { in: teachers } }, { classId: { in: demoClasses } }] } });
   await tx.event.deleteMany({ where: { OR: [{ title: { in: [...EVENTS] } }, { createdBy: { in: teachers } }, { classId: { in: demoClasses } }] } });
   await tx.task.deleteMany({ where: { OR: [{ title: { in: [...TASKS] } }, { assigneeId: { in: teachers } }, { createdBy: { in: teachers } }] } });
@@ -131,6 +132,7 @@ async function removeDemo(tx: Tx) {
 }
 
 async function seedAll(tx: Tx, passwordHash: string) {
+  await tx.$executeRaw`SET LOCAL thpt.allow_history_purge = 'on'`; // chỉ để lùi thời điểm lịch sử điểm của dữ liệu mẫu
   const year = await tx.schoolYear.findFirstOrThrow({ where: { isCurrent: true } });
   const hk1 = await tx.semester.findFirstOrThrow({ where: { schoolYearId: year.id, number: 1 } });
   const principal = await tx.user.findFirstOrThrow({ where: { emails: hasLogin('bgh@pvh.edu.vn') } });
@@ -258,8 +260,8 @@ async function seedAll(tx: Tx, passwordHash: string) {
   }
 
   // ── Thời khoá biểu HK I: xếp tham lam, ưu tiên buổi sáng, mỗi môn tối đa 1 tiết/ngày (môn 3 tiết được 2). ──
-  const fixed = await tx.fixedPeriod.findMany();
-  const blocked = (d: number, p: number, grade: number) => fixed.some((f) => f.day === d && f.period === p && (f.gradeLevel === null || f.gradeLevel === grade));
+  const fixed = await tx.fixedPeriod.findMany({ include: { grade: true } });
+  const blocked = (d: number, p: number, grade: number) => fixed.some((f) => f.day === d && f.period === p && (!f.grade || f.grade.level === grade));
   const SLOTS: [number, number][] = [];
   for (const p of [1, 2, 3, 4, 5, 6, 7, 8, 9]) for (const d of [1, 2, 3, 4, 5, 6]) SLOTS.push([d, p]);
   const classBusy = new Set<string>();
@@ -306,7 +308,7 @@ async function seedAll(tx: Tx, passwordHash: string) {
     },
   });
   const slotRow = (timetableId: bigint) => (s: (typeof placed)[number]) => ({
-    timetableId, day: s.day, period: s.period, classId: s.a.classId, assignmentId: s.a.id, teacherId: s.a.teacherId, roomId: s.roomId,
+    timetableId, day: s.day, period: s.period, classId: s.a.classId, subjectId: s.a.subjectId, roomId: s.roomId,
   });
   await tx.timetableSlot.createMany({ data: placed.map(slotRow(published.id)) });
   // Bản nháp xếp dở: bỏ các tiết buổi chiều và toàn bộ lớp 12A3 để thử xếp tay, thử báo trùng.
@@ -333,12 +335,8 @@ async function seedAll(tx: Tx, passwordHash: string) {
       };
     });
     await tx.score.createMany({ data: rows });
-    await tx.scoreHistory.createMany({
-      data: rows.map((r) => ({
-        assessmentId, studentId: r.studentId, action: 'CREATE', newValue: r.value, newStatus: r.status, note: r.note,
-        source: 'GRID', changedBy: teacherId, changedAt: at,
-      })),
-    });
+    // Lịch sử do trigger ghi; lùi thời điểm về đúng lúc nhập điểm của dữ liệu mẫu.
+    await tx.scoreHistory.updateMany({ where: { assessmentId, studentId: { in: rows.map((r) => r.studentId) } }, data: { changedAt: at } });
   };
   const assignmentOf = (classId: bigint, subjectId: bigint) => assignments.find((a) => a.classId === classId && a.subjectId === subjectId)!;
 
@@ -358,7 +356,7 @@ async function seedAll(tx: Tx, passwordHash: string) {
           data: {
             code, type: 'THUONG_XUYEN', semesterId: hk1.id, subjectId: s.id, testDate: day(testDate),
             description: k % 2 === 0 ? 'Kiểm tra miệng' : 'Kiểm tra 15 phút', createdBy: a.teacherId, createdAt: at,
-            classes: { create: { classId: c.id, status: 'PUBLISHED', publishedAt: at, publishedBy: a.teacherId } },
+            classes: { create: { classId: c.id, publishedAt: at, publishedBy: a.teacherId } },
           },
         });
         await writeScores(assessment.id, c.id, a.teacherId, at);
@@ -378,7 +376,7 @@ async function seedAll(tx: Tx, passwordHash: string) {
       const done = level !== 12;
       const assessment = await tx.assessment.create({
         data: {
-          code, type: 'GIUA_KY', semesterId: hk1.id, subjectId: s.id, gradeLevel: level, testDate: day(testDate),
+          code, type: 'GIUA_KY', semesterId: hk1.id, subjectId: s.id, gradeId: grades.get(level)!, testDate: day(testDate),
           description: `Kiểm tra giữa kỳ I – ${s.name} khối ${level}${DEMO_TAG}`, entryDeadline: vn('2026-11-07', 23, 59), createdBy: principal.id,
           createdAt: vn('2026-10-01', 9),
         },
@@ -386,7 +384,7 @@ async function seedAll(tx: Tx, passwordHash: string) {
       for (const c of gradeClasses) {
         const a = assignmentOf(c.id, s.id);
         await tx.assessmentClass.create({
-          data: { assessmentId: assessment.id, classId: c.id, status: done ? 'PUBLISHED' : 'DRAFT', publishedAt: done ? at : null, publishedBy: done ? a.teacherId : null },
+          data: { assessmentId: assessment.id, classId: c.id, publishedAt: done ? at : null, publishedBy: done ? a.teacherId : null },
         });
         // Khối 12: 12A3 chưa nhập Toán, Văn; các lớp khác nhập thiếu 2 em để thấy tiến độ nhập điểm.
         if (c.name === '12A3' && ['TOAN', 'VAN'].includes(s.code)) continue;

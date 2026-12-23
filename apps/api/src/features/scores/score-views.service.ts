@@ -150,7 +150,7 @@ export class ScoreViewsService {
         where: {
           classId: cls.id,
           assessment: { subjectId: subject.id, semesterId: semester.id },
-          status: access.publishedOnly ? 'PUBLISHED' : undefined,
+          publishedAt: access.publishedOnly ? { not: null } : undefined,
         },
         include: { assessment: true },
       }),
@@ -196,7 +196,7 @@ export class ScoreViewsService {
       : [];
     const names = await this.classNames([...facts.map((f) => f.classId), ...roster.map((r) => r.placementClassId)]);
     const columnsSource = [
-      ...acs.map((ac) => ({ assessment: ac.assessment, status: ac.status, fromClassName: null as string | null })),
+      ...acs.map((ac) => ({ assessment: ac.assessment, status: ac.publishedAt ? ('PUBLISHED' as const) : ('DRAFT' as const), fromClassName: null as string | null })),
       ...foreignAssessments.map((a) => {
         const f = foreign.get(a.id.toString())!;
         return { assessment: a, status: f.published ? ('PUBLISHED' as const) : ('DRAFT' as const), fromClassName: names.get(f.classId.toString()) ?? null };
@@ -216,7 +216,7 @@ export class ScoreViewsService {
       deadline: effectiveDeadline(c.assessment, gate)?.toISOString() ?? null,
       locked: isLocked(c.assessment, gate),
       fromClassName: c.fromClassName,
-      cancelled: c.assessment.status === 'CANCELLED',
+      cancelled: !!c.assessment.cancelledAt,
       cancelReason: c.assessment.cancelReason,
     }));
     const assessmentIds = columnsSource.map((c) => c.assessment.id);
@@ -861,16 +861,16 @@ export class ScoreViewsService {
         assessment: {
           semesterId: { in: filter.semesterIds },
           subjectId: filter.subjectIds ? { in: filter.subjectIds } : undefined,
-          status: filter.includeCancelled ? undefined : 'ACTIVE',
+          cancelledAt: filter.includeCancelled ? undefined : null,
         },
       },
-      include: { assessment: { select: { code: true, type: true, testDate: true, subjectId: true, semesterId: true, status: true } } },
+      include: { assessment: { select: { code: true, type: true, testDate: true, subjectId: true, semesterId: true, cancelledAt: true } } },
     });
     if (scores.length === 0) return [];
     const published = new Set(
       (
         await this.prisma.assessmentClass.findMany({
-          where: { status: 'PUBLISHED', assessmentId: { in: [...new Set(scores.map((s) => s.assessmentId))] } },
+          where: { publishedAt: { not: null }, assessmentId: { in: [...new Set(scores.map((s) => s.assessmentId))] } },
           select: { assessmentId: true, classId: true },
         })
       ).map((ac) => pairKey(ac.assessmentId, ac.classId)),
@@ -890,7 +890,7 @@ export class ScoreViewsService {
         status: s.status,
         note: s.note,
         published: published.has(pairKey(s.assessmentId, s.classId)),
-        cancelled: s.assessment.status === 'CANCELLED',
+        cancelled: !!s.assessment.cancelledAt,
       }))
       .filter((f) => !filter.publishedOnly || f.published);
   }

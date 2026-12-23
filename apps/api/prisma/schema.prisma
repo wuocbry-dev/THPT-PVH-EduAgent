@@ -102,17 +102,16 @@ model User {
   homeroomClasses     SchoolClass[]        @relation("ClassHomeroom")
   teachingAssignments TeachingAssignment[]
 
-  timetableSlots        TimetableSlot[]
-  unavailability        TeacherUnavailability[]
-  createdTimetables     Timetable[]             @relation("TimetableCreator")
-  publishedTimetables   Timetable[]             @relation("TimetablePublisher")
+  unavailability         TeacherUnavailability[]
+  createdTimetables      Timetable[]             @relation("TimetableCreator")
+  publishedTimetables    Timetable[]             @relation("TimetablePublisher")
   // Bước 40: gợi ý xếp lịch, giáo viên nghỉ, dạy thay theo ngày.
-  timetableSuggestions  TimetableSuggestion[]   @relation("SuggestionCreator")
-  absences              TeacherAbsence[]        @relation("AbsenceTeacher")
-  absencesCreated       TeacherAbsence[]        @relation("AbsenceCreator")
-  substitutionsOriginal TimetableSubstitution[] @relation("SubstitutionOriginal")
-  substitutionsTaken    TimetableSubstitution[] @relation("SubstitutionTeacher")
-  substitutionsCreated  TimetableSubstitution[] @relation("SubstitutionCreator")
+  timetableSuggestions   TimetableSuggestion[]   @relation("SuggestionCreator")
+  absences               TeacherAbsence[]        @relation("AbsenceTeacher")
+  absencesCreated        TeacherAbsence[]        @relation("AbsenceCreator")
+  substitutionsCancelled TimetableSubstitution[] @relation("SubstitutionCanceller")
+  substitutionsTaken     TimetableSubstitution[] @relation("SubstitutionTeacher")
+  substitutionsCreated   TimetableSubstitution[] @relation("SubstitutionCreator")
 
   createdAssessments   Assessment[]      @relation("AssessmentCreator")
   publishedAssessments AssessmentClass[] @relation("AssessmentPublisher")
@@ -942,6 +941,7 @@ model Semester {
   editReopens    EditReopen[]
   termResults    TermResult[]
   reportPeriods  ReportPeriod[]
+  conductHistory ConductHistory[]
 
   @@unique([schoolYearId, number])
   @@map("semesters")
@@ -953,6 +953,8 @@ model Grade {
   name         String               @db.VarChar(20)
   classes      SchoolClass[]
   periodQuotas SubjectPeriodQuota[]
+  assessments  Assessment[]
+  fixedPeriods FixedPeriod[]
 
   @@map("grades")
 }
@@ -985,8 +987,8 @@ model Subject {
   roomKindId    BigInt?     @map("room_kind_id")
   prefersDouble Boolean     @default(false) @map("prefers_double")
 
-  department          Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  roomKind            RoomKind?            @relation(fields: [roomKindId], references: [id], onDelete: SetNull)
+  department          Department?                @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  roomKind            RoomKind?                  @relation(fields: [roomKindId], references: [id], onDelete: SetNull)
   combinations        CombinationSubject[]
   periodQuotas        SubjectPeriodQuota[]
   classQuotas         ClassPeriodQuota[]
@@ -996,6 +998,9 @@ model Subject {
   libraryCandidates   LibraryCandidate[]
   libraryScoutRuns    LibraryScoutRun[]
   quizzes             Quiz[]
+  timetableSlots      TimetableSlot[]
+  substitutions       TimetableSubstitution[]
+  suggestionIssues    TimetableSuggestionIssue[]
 
   @@index([roomKindId])
   @@map("subjects")
@@ -1042,17 +1047,18 @@ model SchoolClass {
 
   assessmentClasses AssessmentClass[]
   scores            Score[]
-  scoreAdjustments  ScoreAdjustment[]
   announcements     Announcement[]
   events            Event[]
   libraryItems      LibraryItemClass[]
   quizzes           QuizClass[]
 
-  conductRatings ConductRating[]
-  editReopens    EditReopen[]
-  termResults    TermResult[]
-  reportEntries  ReportEntry[]
-  reportCards    ReportCard[]
+  conductRatings   ConductRating[]
+  editReopens      EditReopen[]
+  termResults      TermResult[]
+  reportEntries    ReportEntry[]
+  reportCards      ReportCard[]
+  dayNotices       ClassDayNotice[]
+  suggestionIssues TimetableSuggestionIssue[]
 
   @@unique([schoolYearId, gradeId, section])
   @@index([homeroomTeacherId])
@@ -1190,9 +1196,6 @@ model TeachingAssignment {
   subject  Subject     @relation(fields: [subjectId], references: [id])
   teacher  User        @relation(fields: [teacherId], references: [id])
 
-  timetableSlots TimetableSlot[]
-  substitutions  TimetableSubstitution[]
-
   @@index([teacherId])
   @@index([classId])
   @@map("teaching_assignments")
@@ -1245,27 +1248,25 @@ model Timetable {
 // day: 1 = thứ Hai ... 6 = thứ Bảy. teacher_id lặp lại từ phân công để đặt được ràng buộc duy nhất
 // (đồng bộ khi phân công đổi giáo viên).
 model TimetableSlot {
-  id           BigInt   @id @default(autoincrement())
-  timetableId  BigInt   @map("timetable_id")
-  day          Int      @map("day_of_week") @db.SmallInt
-  period       Int      @db.SmallInt
-  classId      BigInt   @map("class_id")
-  assignmentId BigInt   @map("assignment_id")
-  teacherId    BigInt   @map("teacher_id")
-  roomId       BigInt?  @map("room_id")
+  timetableId BigInt  @map("timetable_id")
+  classId     BigInt  @map("class_id")
+  day         Int     @map("day_of_week") @db.SmallInt
+  period      Int     @db.SmallInt
+  // Giáo viên không lưu ở đây: suy từ phân công lớp–môn của học kỳ (features/teaching/lesson-teachers.ts).
+  subjectId   BigInt  @map("subject_id")
+  roomId      BigInt? @map("room_id")
   // Bước 40: BGH khoá ô; gợi ý xếp lịch giữ nguyên các ô khoá của phiên bản gốc.
-  locked       Boolean  @default(false)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  locked      Boolean @default(false)
 
-  timetable  Timetable          @relation(fields: [timetableId], references: [id], onDelete: Cascade)
-  class      SchoolClass        @relation(fields: [classId], references: [id])
-  assignment TeachingAssignment @relation(fields: [assignmentId], references: [id])
-  teacher    User               @relation(fields: [teacherId], references: [id])
-  room       Room?              @relation(fields: [roomId], references: [id])
+  timetable Timetable   @relation(fields: [timetableId], references: [id], onDelete: Cascade)
+  class     SchoolClass @relation(fields: [classId], references: [id])
+  subject   Subject     @relation(fields: [subjectId], references: [id])
+  room      Room?       @relation(fields: [roomId], references: [id], onDelete: Restrict)
 
-  @@unique([timetableId, teacherId, day, period], map: "timetable_slots_teacher_unique")
-  @@unique([timetableId, classId, day, period], map: "timetable_slots_class_unique")
-  @@index([assignmentId])
+  @@id([timetableId, classId, day, period])
+  @@index([classId])
+  @@index([subjectId])
+  @@index([roomId])
   @@map("timetable_slots")
 }
 
@@ -1279,13 +1280,16 @@ enum FixedPeriodKind {
 // Tiết cố định áp cho cả trường (grade_level rỗng) hoặc một khối: Chào cờ, Sinh hoạt lớp...
 // CLASS_MEETING: giáo viên chủ nhiệm của lớp bận ở tiết này.
 model FixedPeriod {
-  id         BigInt          @id @default(autoincrement())
-  name       String          @db.VarChar(80)
-  kind       FixedPeriodKind @default(SCHOOL)
-  day        Int             @map("day_of_week") @db.SmallInt
-  period     Int             @db.SmallInt
-  gradeLevel Int?            @map("grade_level")
+  id      BigInt          @id @default(autoincrement())
+  name    String          @db.VarChar(80)
+  kind    FixedPeriodKind @default(SCHOOL)
+  day     Int             @map("day_of_week") @db.SmallInt
+  period  Int             @db.SmallInt
+  gradeId BigInt?         @map("grade_id")
 
+  grade Grade? @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+
+  @@unique([gradeId, day, period])
   @@map("fixed_periods")
 }
 
@@ -1322,23 +1326,48 @@ model TimetableSuggestion {
   baseVersionId   BigInt?                   @map("base_timetable_id")
   resultVersionId BigInt?                   @map("result_timetable_id")
   name            String                    @db.VarChar(120)
-  params          Json // trọng số, N tiết/môn/ngày, hạt giống, thời gian tối đa
+  seed            Int
+  maxSeconds      Int                       @default(60) @map("max_seconds") @db.SmallInt
+  maxPerDay       Int                       @default(2) @map("max_per_day") @db.SmallInt
+  wGaps           Int                       @default(5) @map("w_gaps") @db.SmallInt
+  wMaxPerDay      Int                       @default(5) @map("w_max_per_day") @db.SmallInt
+  wSameDay        Int                       @default(3) @map("w_same_day") @db.SmallInt
+  wDouble         Int                       @default(2) @map("w_double") @db.SmallInt
+  wBalance        Int                       @default(1) @map("w_balance") @db.SmallInt
   status          TimetableSuggestionStatus @default(QUEUED)
   progress        Int                       @default(0) @db.SmallInt
-  result          Json? // số tiết đã/chưa xếp, lý do, điểm phạt, cảnh báo
+  placedCount     Int?                      @map("placed_count")
+  penalty         Int?
   error           String?                   @db.VarChar(500)
   createdBy       BigInt                    @map("created_by")
   createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz
   startedAt       DateTime?                 @map("started_at") @db.Timestamptz
   finishedAt      DateTime?                 @map("finished_at") @db.Timestamptz
 
-  semester      Semester   @relation(fields: [semesterId], references: [id], onDelete: Cascade)
-  baseVersion   Timetable? @relation("SuggestionBase", fields: [baseVersionId], references: [id], onDelete: SetNull)
-  resultVersion Timetable? @relation("SuggestionResult", fields: [resultVersionId], references: [id], onDelete: SetNull)
-  creator       User       @relation("SuggestionCreator", fields: [createdBy], references: [id])
+  semester      Semester                   @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  baseVersion   Timetable?                 @relation("SuggestionBase", fields: [baseVersionId], references: [id], onDelete: SetNull)
+  resultVersion Timetable?                 @relation("SuggestionResult", fields: [resultVersionId], references: [id], onDelete: SetNull)
+  creator       User                       @relation("SuggestionCreator", fields: [createdBy], references: [id])
+  issues        TimetableSuggestionIssue[]
 
   @@index([semesterId, createdAt])
   @@map("timetable_suggestions")
+}
+
+// Phân công chưa xếp đủ tiết của một lần gợi ý, mỗi lý do một dòng.
+model TimetableSuggestionIssue {
+  suggestionId BigInt @map("suggestion_id")
+  seq          Int    @db.SmallInt
+  classId      BigInt @map("class_id")
+  subjectId    BigInt @map("subject_id")
+  reason       String @db.VarChar(300)
+
+  suggestion TimetableSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  class      SchoolClass         @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subject    Subject             @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@id([suggestionId, seq])
+  @@map("timetable_suggestion_issues")
 }
 
 enum AbsenceSession {
@@ -1369,53 +1398,54 @@ model TeacherAbsence {
   @@map("teacher_absences")
 }
 
-enum SubstitutionStatus {
-  ACTIVE
-  CANCELLED
-}
-
 // Dạy thay theo NGÀY: áp lên bản thời khoá biểu đang hiệu lực khi xem lịch ngày, mẫu tuần không đổi. Không đổi
 // teaching_assignments nên không cấp quyền điểm. substitute_teacher_id rỗng = tiết trống (lớp tự học).
 // Duy nhất khi ACTIVE (index một phần trong migration): (ngày, tiết, lớp) và (ngày, tiết, người dạy thay).
 model TimetableSubstitution {
-  id                  BigInt             @id @default(autoincrement())
-  date                DateTime           @map("sub_date") @db.Date
-  period              Int                @db.SmallInt
-  classId             BigInt             @map("class_id")
-  assignmentId        BigInt             @map("assignment_id")
-  originalTeacherId   BigInt             @map("original_teacher_id")
-  substituteTeacherId BigInt?            @map("substitute_teacher_id")
-  absenceId           BigInt?            @map("absence_id")
-  reason              String?            @db.VarChar(200)
-  status              SubstitutionStatus @default(ACTIVE)
-  createdBy           BigInt             @map("created_by")
-  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  cancelledBy         BigInt?            @map("cancelled_by")
-  cancelledAt         DateTime?          @map("cancelled_at") @db.Timestamptz
+  id                  BigInt    @id @default(autoincrement())
+  date                DateTime  @map("sub_date") @db.Date
+  period              Int       @db.SmallInt
+  classId             BigInt    @map("class_id")
+  subjectId           BigInt    @map("subject_id")
+  substituteTeacherId BigInt?   @map("substitute_teacher_id")
+  absenceId           BigInt?   @map("absence_id")
+  reason              String?   @db.VarChar(200)
+  createdBy           BigInt    @map("created_by")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  cancelledBy         BigInt?   @map("cancelled_by")
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz
 
-  class      SchoolClass        @relation(fields: [classId], references: [id])
-  assignment TeachingAssignment @relation(fields: [assignmentId], references: [id])
-  original   User               @relation("SubstitutionOriginal", fields: [originalTeacherId], references: [id])
-  substitute User?              @relation("SubstitutionTeacher", fields: [substituteTeacherId], references: [id])
-  creator    User               @relation("SubstitutionCreator", fields: [createdBy], references: [id])
-  absence    TeacherAbsence?    @relation(fields: [absenceId], references: [id], onDelete: SetNull)
+  class      SchoolClass     @relation(fields: [classId], references: [id])
+  subject    Subject         @relation(fields: [subjectId], references: [id])
+  canceller  User?           @relation("SubstitutionCanceller", fields: [cancelledBy], references: [id])
+  substitute User?           @relation("SubstitutionTeacher", fields: [substituteTeacherId], references: [id])
+  creator    User            @relation("SubstitutionCreator", fields: [createdBy], references: [id])
+  absence    TeacherAbsence? @relation(fields: [absenceId], references: [id], onDelete: SetNull)
 
-  @@index([date, status])
+  @@index([date], map: "timetable_substitutions_date_idx")
   @@index([substituteTeacherId, date])
   @@map("timetable_substitutions")
 }
 
 // Thông báo tiết trống đã gửi cho học sinh của lớp trong một ngày (gom: tối đa một thông báo mỗi loại mỗi lớp mỗi ngày).
 // kind: FREE = báo các tiết trống của ngày; FILLED = tiết trống đã có người dạy bù.
-model TimetableClassNotice {
-  id      BigInt   @id @default(autoincrement())
-  classId BigInt   @map("class_id")
-  date    DateTime @db.Date
-  kind    String   @db.VarChar(10)
-  sentAt  DateTime @default(now()) @map("sent_at") @db.Timestamptz
+model ClassDayNotice {
+  classId BigInt          @map("class_id")
+  date    DateTime        @map("notice_date") @db.Date
+  kind    ClassNoticeKind
+  sentAt  DateTime        @default(now()) @map("sent_at") @db.Timestamptz
 
-  @@unique([classId, date, kind])
-  @@map("timetable_class_notices")
+  class SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@id([classId, date, kind])
+  @@map("class_day_notices")
+}
+
+enum ClassNoticeKind {
+  FREE
+  FILLED
+
+  @@map("class_notice_kind")
 }
 
 // ───────────────────────────── Đợt thi và điểm (bước 18) ─────────────────────────────
@@ -1428,11 +1458,6 @@ enum AssessmentType {
   CUOI_KY
 
   @@map("assessment_type")
-}
-
-enum AssessmentClassStatus {
-  DRAFT
-  PUBLISHED
 }
 
 enum ScoreStatus {
@@ -1452,33 +1477,26 @@ enum ScoreVerdict {
   @@map("score_verdict")
 }
 
-// Đợt thi/kiểm tra có mã duy nhất (KT-2026-HK1-TOAN-10A1-003). Đợt thường xuyên do giáo viên tạo cho một lớp;
-// giữa kỳ/cuối kỳ do BGH tạo cho nhiều lớp của một khối (grade_level).
-enum AssessmentStatus {
-  ACTIVE
-  CANCELLED
-}
-
 model Assessment {
-  id            BigInt           @id @default(autoincrement())
-  code          String           @unique @db.VarChar(40)
+  id            BigInt         @id @default(autoincrement())
+  code          String         @unique @db.VarChar(40)
   type          AssessmentType
-  semesterId    BigInt           @map("semester_id")
-  subjectId     BigInt           @map("subject_id")
-  gradeLevel    Int?             @map("grade_level")
-  testDate      DateTime         @map("test_date") @db.Date
-  description   String?          @db.VarChar(500)
-  entryDeadline DateTime?        @map("entry_deadline") @db.Timestamptz
-  createdBy     BigInt           @map("created_by")
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  semesterId    BigInt         @map("semester_id")
+  subjectId     BigInt         @map("subject_id")
+  gradeId       BigInt?        @map("grade_id")
+  testDate      DateTime       @map("test_date") @db.Date
+  description   String?        @db.VarChar(500)
+  entryDeadline DateTime?      @map("entry_deadline") @db.Timestamptz
+  createdBy     BigInt         @map("created_by")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
   // Bước 36: đợt tạo nhầm được huỷ (không xoá): không tính vào ĐTB, xếp loại, tiến độ, thống kê; vẫn tra cứu được.
-  status        AssessmentStatus @default(ACTIVE)
-  cancelledAt   DateTime?        @map("cancelled_at") @db.Timestamptz
-  cancelledBy   BigInt?          @map("cancelled_by")
-  cancelReason  String?          @map("cancel_reason") @db.VarChar(300)
+  cancelledAt   DateTime?      @map("cancelled_at") @db.Timestamptz
+  cancelledBy   BigInt?        @map("cancelled_by")
+  cancelReason  String?        @map("cancel_reason") @db.VarChar(300)
 
   semester    Semester          @relation(fields: [semesterId], references: [id])
   subject     Subject           @relation(fields: [subjectId], references: [id])
+  grade       Grade?            @relation(fields: [gradeId], references: [id])
   creator     User              @relation("AssessmentCreator", fields: [createdBy], references: [id])
   canceller   User?             @relation("AssessmentCanceller", fields: [cancelledBy], references: [id], onDelete: SetNull)
   classes     AssessmentClass[]
@@ -1492,11 +1510,10 @@ model Assessment {
 
 // Lớp áp dụng đợt thi; trạng thái nháp/công bố theo từng lớp (giáo viên công bố cho lớp mình).
 model AssessmentClass {
-  assessmentId BigInt                @map("assessment_id")
-  classId      BigInt                @map("class_id")
-  status       AssessmentClassStatus @default(DRAFT)
-  publishedAt  DateTime?             @map("published_at") @db.Timestamptz
-  publishedBy  BigInt?               @map("published_by")
+  assessmentId BigInt    @map("assessment_id")
+  classId      BigInt    @map("class_id")
+  publishedAt  DateTime? @map("published_at") @db.Timestamptz
+  publishedBy  BigInt?   @map("published_by")
 
   assessment Assessment  @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
   class      SchoolClass @relation(fields: [classId], references: [id])
@@ -1530,12 +1547,27 @@ model Score {
   @@map("scores")
 }
 
+enum ScoreSource {
+  GRID
+  EXCEL
+  EXEMPT
+  ADJUST
+
+  @@map("score_source")
+}
+
+enum ConductSource {
+  GRID
+  REOPEN
+
+  @@map("conduct_source")
+}
+
 // Lịch sử mọi lần tạo/sửa/xoá điểm (giá trị điểm CHỈ nằm ở đây và ở scores, không bao giờ trong audit_logs).
 model ScoreHistory {
   id           BigInt        @id @default(autoincrement())
   assessmentId BigInt        @map("assessment_id")
   studentId    BigInt        @map("student_id")
-  action       String        @db.VarChar(10) // CREATE | UPDATE | DELETE
   oldValue     Decimal?      @map("old_value") @db.Decimal(4, 2)
   newValue     Decimal?      @map("new_value") @db.Decimal(4, 2)
   oldVerdict   ScoreVerdict? @map("old_verdict")
@@ -1544,7 +1576,7 @@ model ScoreHistory {
   newStatus    ScoreStatus?  @map("new_status")
   note         String?       @db.VarChar(200)
   reason       String?       @db.VarChar(300)
-  source       String        @db.VarChar(10) // GRID | EXCEL | EXEMPT | ADJUST (điều chỉnh sau hạn, bước 19)
+  source       ScoreSource // GRID | EXCEL | EXEMPT | ADJUST (điều chỉnh sau hạn, bước 19)
   changedBy    BigInt        @map("changed_by")
   // Điều chỉnh sau hạn: changed_by là giáo viên đề nghị, approved_by là người BGH duyệt.
   approvedBy   BigInt?       @map("approved_by")
@@ -1604,7 +1636,6 @@ model ScoreAdjustment {
   id           BigInt                @id @default(autoincrement())
   assessmentId BigInt                @map("assessment_id")
   studentId    BigInt                @map("student_id")
-  classId      BigInt                @map("class_id")
   oldValue     Decimal?              @map("old_value") @db.Decimal(4, 2)
   oldVerdict   ScoreVerdict?         @map("old_verdict")
   oldStatus    ScoreStatus?          @map("old_status")
@@ -1620,11 +1651,10 @@ model ScoreAdjustment {
   reviewedAt   DateTime?             @map("reviewed_at") @db.Timestamptz
   reviewNote   String?               @map("review_note") @db.VarChar(300)
 
-  assessment Assessment  @relation(fields: [assessmentId], references: [id])
-  student    User        @relation("ScoreAdjustmentStudent", fields: [studentId], references: [id])
-  class      SchoolClass @relation(fields: [classId], references: [id])
-  requester  User        @relation("ScoreAdjustmentRequester", fields: [requestedBy], references: [id])
-  reviewer   User?       @relation("ScoreAdjustmentReviewer", fields: [reviewedBy], references: [id])
+  assessment Assessment @relation(fields: [assessmentId], references: [id])
+  student    User       @relation("ScoreAdjustmentStudent", fields: [studentId], references: [id])
+  requester  User       @relation("ScoreAdjustmentRequester", fields: [requestedBy], references: [id])
+  reviewer   User?      @relation("ScoreAdjustmentReviewer", fields: [reviewedBy], references: [id])
 
   @@index([status])
   @@index([assessmentId, studentId])
@@ -1669,24 +1699,23 @@ model ConductRating {
 
 // Lịch sử đánh giá rèn luyện: chỉ thêm (trigger chặn sửa/xoá như score_history).
 model ConductHistory {
-  id                   BigInt       @id @default(autoincrement())
-  studentId            BigInt       @map("student_id")
-  semesterId           BigInt       @map("semester_id")
-  classId              BigInt       @map("class_id")
-  action               String       @db.VarChar(10) // CREATE | UPDATE | DELETE
-  oldLevel             ResultLevel? @map("old_level")
-  newLevel             ResultLevel? @map("new_level")
-  oldAbsencesExcused   Int?         @map("old_absences_excused") @db.SmallInt
-  newAbsencesExcused   Int?         @map("new_absences_excused") @db.SmallInt
-  oldAbsencesUnexcused Int?         @map("old_absences_unexcused") @db.SmallInt
-  newAbsencesUnexcused Int?         @map("new_absences_unexcused") @db.SmallInt
-  comment              String?      @db.VarChar(500)
-  source               String       @db.VarChar(10) // GRID | REOPEN (sửa trong thời gian BGH mở lại)
-  changedBy            BigInt       @map("changed_by")
-  changedAt            DateTime     @default(now()) @map("changed_at") @db.Timestamptz
+  id                   BigInt        @id @default(autoincrement())
+  studentId            BigInt        @map("student_id")
+  semesterId           BigInt        @map("semester_id")
+  oldLevel             ResultLevel?  @map("old_level")
+  newLevel             ResultLevel?  @map("new_level")
+  oldAbsencesExcused   Int?          @map("old_absences_excused") @db.SmallInt
+  newAbsencesExcused   Int?          @map("new_absences_excused") @db.SmallInt
+  oldAbsencesUnexcused Int?          @map("old_absences_unexcused") @db.SmallInt
+  newAbsencesUnexcused Int?          @map("new_absences_unexcused") @db.SmallInt
+  comment              String?       @db.VarChar(500)
+  source               ConductSource // GRID | REOPEN (sửa trong thời gian BGH mở lại)
+  changedBy            BigInt        @map("changed_by")
+  changedAt            DateTime      @default(now()) @map("changed_at") @db.Timestamptz
 
-  student User @relation("ConductHistoryStudent", fields: [studentId], references: [id])
-  changer User @relation("ConductHistoryChanger", fields: [changedBy], references: [id])
+  student  User     @relation("ConductHistoryStudent", fields: [studentId], references: [id])
+  semester Semester @relation(fields: [semesterId], references: [id])
+  changer  User     @relation("ConductHistoryChanger", fields: [changedBy], references: [id])
 
   @@index([studentId, semesterId])
   @@map("conduct_history")

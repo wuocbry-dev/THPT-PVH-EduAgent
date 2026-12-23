@@ -8,7 +8,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import { DEFAULT_SUGGEST_WEIGHTS, type TimetableSuggestionDto, type TimetableSuggestWeights } from '@pvh/shared';
+import { type TimetableSuggestionDto, type TimetableSuggestWeights } from '@pvh/shared';
 import { Worker, type Job } from 'bullmq';
 import { assertPermission } from '../../common/guards/permission.js';
 import { describeError } from '../../common/logging/log-format.js';
@@ -29,7 +29,9 @@ import { hardViolations, type SolverInput, type SolverResult } from './solver/ti
 import { TimetableService } from './timetable.service.js';
 import { STANDARD_ROOM_KIND } from '../academic/catalog.js';
 import { semesterName } from '../../common/utils/semester-name.js';
-import { className } from '../academic/class-name.js';
+import { CLASS_NAME_SELECT, className } from '../academic/class-name.js';
+import { lessonTeachers, type LessonTeacher } from '../teaching/lesson-teachers.js';
+import { loadFixed, loadSlots } from './slots.js';
 
 interface SuggestParams {
   weights: TimetableSuggestWeights;
@@ -41,6 +43,8 @@ interface SuggestParams {
 const INCLUDE = {
   semester: { select: { number: true, schoolYearId: true } },
   baseVersion: { select: { name: true } },
+  resultVersion: { select: { _count: { select: { slots: { where: { locked: true } } } } } },
+  issues: { orderBy: { seq: 'asc' }, include: { class: { select: { ...CLASS_NAME_SELECT } }, subject: { select: { name: true } } } },
 } satisfies Prisma.TimetableSuggestionInclude;
 type Row = Prisma.TimetableSuggestionGetPayload<{ include: typeof INCLUDE }>;
 
@@ -113,7 +117,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
     assertPermission(actor, 'timetable:manage');
     const old = await this.rowOrThrow(id);
     await assertYearOpen(this.prisma, old.semester.schoolYearId);
-    const params = { ...(old.params as unknown as SuggestParams), seed: randomInt(1, 2_147_483_647) };
+    const params = { ...paramsOf(old), seed: randomInt(1, 2_147_483_647) };
     return this.enqueue(actor, old.semesterId, old.baseVersionId, old.name, params, ip);
   }
 
@@ -127,12 +131,12 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
     if (count === 0) throw new ConflictException('Lần gợi ý này đã kết thúc, không huỷ được');
     await this.runs.get(row.id.toString())?.cancel();
     await this.record(actor, 'timetable.suggest_cancel', row.id, ip, {});
-    return toDto(await this.rowOrThrow(id));
+    return this.dto(await this.rowOrThrow(id));
   }
 
   async get(actor: AuthUser, id: string): Promise<TimetableSuggestionDto> {
     assertPermission(actor, 'timetable:manage');
-    return toDto(await this.rowOrThrow(id));
+    return this.dto(await this.rowOrThrow(id));
   }
 
   async list(actor: AuthUser, query: SuggestionsQuery): Promise<TimetableSuggestionDto[]> {
@@ -143,7 +147,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       orderBy: { id: 'desc' },
       take: 20,
     });
-    return rows.map(toDto);
+    return Promise.all(rows.map((r) => this.dto(r)));
   }
 
   // Lần gợi ý gần nhất (tool explain_timetable_gaps của Trợ lý AI): của học kỳ chỉ định, hoặc mới nhất mọi học kỳ.
@@ -154,7 +158,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       include: INCLUDE,
       orderBy: { id: 'desc' },
     });
-    return row ? toDto(row) : null;
+    return row ? this.dto(row) : null;
   }
 
   // ───────────── Chạy ─────────────
@@ -163,7 +167,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
     let row: Row;
     try {
       row = await this.prisma.timetableSuggestion.create({
-        data: { semesterId, baseVersionId: baseId, name, params: params as unknown as Prisma.InputJsonObject, createdBy: BigInt(actor.id) },
+        data: { semesterId, baseVersionId: baseId, name, ...paramColumns(params), createdBy: BigInt(actor.id) },
         include: INCLUDE,
       });
     } catch (err) {
@@ -173,7 +177,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
     await this.record(actor, 'timetable.suggest', row.id, ip, { semesterId: semesterId.toString(), base: baseId?.toString() ?? null, seed: params.seed });
     const queued = await this.queue.enqueue(TIMETABLE_QUEUE, JOB_SUGGEST, { suggestionId: row.id.toString() }, `suggest-${row.id}`);
     if (!queued) void this.run(row.id.toString());
-    return toDto(row);
+    return this.dto(row);
   }
 
   // Một lần gợi ý: QUEUED → RUNNING (có điều kiện; đã huỷ thì bỏ qua), dựng dữ liệu, chạy bộ xếp trong worker, lưu bản nháp.
@@ -203,13 +207,14 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       const versionId = await this.save(row, result);
       const done = await this.prisma.timetableSuggestion.updateMany({
         where: { id: sid, status: 'RUNNING' },
-        data: { status: 'DONE', progress: 100, finishedAt: new Date(), resultVersionId: versionId, result: summary(result) as unknown as Prisma.InputJsonObject },
+        data: { status: 'DONE', progress: 100, finishedAt: new Date(), resultVersionId: versionId, placedCount: result.placedPeriods, penalty: Math.round(result.penalty) },
       });
       if (done.count === 0) {
         // Bị huỷ đúng lúc lưu: bỏ bản nháp vừa tạo.
         await this.prisma.timetable.delete({ where: { id: versionId } }).catch(() => undefined);
         return;
       }
+      await this.saveIssues(sid, result);
       await this.audit.record({
         userId: row.createdBy.toString(),
         channel: 'scheduler',
@@ -224,7 +229,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
           {
             userId: row.createdBy,
             title: 'Gợi ý xếp lịch đã xong',
-            body: `"${row.name}": xếp được ${result.placedPeriods}/${result.totalPeriods} tiết${result.unplaced.length ? `, còn ${result.unplaced.length} phân công chưa đủ tiết (xem lý do)` : ''}. Bản nháp mới đã sẵn sàng để chỉnh trên lưới; chưa công bố.`,
+            body: `"${row.name}": xếp được ${result.placedPeriods}/${result.totalPeriods} tiết${result.unplaced.length ? `, còn ${result.unplaced.length} phân công chưa đủ tiết (xem lý do)` : ''}. Bản nháp mới đã sẵn sàng để chỉnh trên lưới; chưa công bố.${result.warnings.length ? ` Lưu ý: ${result.warnings.slice(0, 3).join('. ')}.` : ''}`,
           },
         ],
         'web',
@@ -241,16 +246,16 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
   }
 
   private async buildInput(row: Row): Promise<SolverInput> {
-    const params = row.params as unknown as SuggestParams;
+    const params = paramsOf(row);
     const [frame, assignments, fixed, rooms, locked] = await Promise.all([
       this.timetable.getFrame(),
       this.prisma.teachingAssignment.findMany({
         where: { class: { schoolYearId: row.semester.schoolYearId }, OR: [{ semesterId: null }, { semesterId: row.semesterId }] },
         include: { class: { include: { grade: true } }, subject: { include: { roomKind: true } }, teacher: { select: { id: true, fullName: true } } },
       }),
-      this.prisma.fixedPeriod.findMany(),
+      loadFixed(this.prisma),
       this.prisma.room.findMany({ where: { roomKind: { code: { not: STANDARD_ROOM_KIND } } }, include: { roomKind: true } }),
-      row.baseVersionId ? this.prisma.timetableSlot.findMany({ where: { timetableId: row.baseVersionId, locked: true } }) : Promise.resolve([]),
+      row.baseVersionId ? loadSlots(this.prisma, row.baseVersionId, { locked: true }) : Promise.resolve([]),
     ]);
     const classMap = new Map<string, SolverInput['classes'][number]>();
     for (const a of assignments) {
@@ -299,10 +304,10 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
         prefersDouble: a.subject.prefersDouble,
       })),
       locked: locked.map((s) => ({ assignmentId: s.assignmentId.toString(), day: s.day, period: s.period, roomId: s.roomId?.toString() ?? null })),
-      weights: params.weights ?? DEFAULT_SUGGEST_WEIGHTS,
-      maxSameSubjectPerDay: params.maxSameSubjectPerDay ?? 2,
+      weights: params.weights,
+      maxSameSubjectPerDay: params.maxSameSubjectPerDay,
       seed: params.seed,
-      timeLimitMs: (params.timeLimitSec ?? 60) * 1000,
+      timeLimitMs: params.timeLimitSec * 1000,
     };
   }
 
@@ -310,7 +315,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
   private async save(row: Row, result: SolverResult): Promise<bigint> {
     const assignments = await this.prisma.teachingAssignment.findMany({
       where: { id: { in: [...new Set(result.placements.map((p) => BigInt(p.assignmentId)))] } },
-      select: { id: true, classId: true, teacherId: true },
+      select: { id: true, classId: true, subjectId: true },
     });
     const byId = new Map(assignments.map((a) => [a.id.toString(), a]));
     return this.prisma.$transaction(async (tx) => {
@@ -322,8 +327,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
           day: p.day,
           period: p.period,
           classId: a.classId,
-          assignmentId: a.id,
-          teacherId: a.teacherId,
+          subjectId: a.subjectId,
           roomId: p.roomId ? BigInt(p.roomId) : null,
           locked: p.locked,
         };
@@ -331,6 +335,25 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       if (data.length > 0) await tx.timetableSlot.createMany({ data });
       return version.id;
     });
+  }
+
+  // Phân công chưa xếp đủ tiết: mỗi lý do một dòng, đầu dòng ghi số tiết còn thiếu.
+  private async saveIssues(id: bigint, result: SolverResult): Promise<void> {
+    const unplaced = result.unplaced.slice(0, 200);
+    if (unplaced.length === 0) return;
+    const subjects = await this.prisma.teachingAssignment.findMany({ where: { id: { in: unplaced.map((u) => BigInt(u.assignmentId)) } }, select: { id: true, subjectId: true } });
+    const subjectOf = new Map(subjects.map((a) => [a.id.toString(), a.subjectId]));
+    const rows = unplaced.flatMap((u) => {
+      const subjectId = subjectOf.get(u.assignmentId);
+      return subjectId ? (u.reasons.length ? u.reasons : ['']).map((reason) => ({ classId: BigInt(u.classId), subjectId, reason: missingText(u.missing, reason).slice(0, 300) })) : [];
+    });
+    await this.prisma.timetableSuggestionIssue.createMany({ data: rows.map((r, seq) => ({ ...r, suggestionId: id, seq })) });
+  }
+
+  private async dto(row: Row): Promise<TimetableSuggestionDto> {
+    const lesson = (i: Row['issues'][number]) => ({ classId: i.classId, subjectId: i.subjectId, semesterId: row.semesterId });
+    const teacherOf = await lessonTeachers(this.prisma, row.issues.map(lesson));
+    return toDto(row, (i) => teacherOf(lesson(i)));
   }
 
   private async rowOrThrow(id: string): Promise<Row> {
@@ -344,31 +367,45 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
   }
 }
 
-interface StoredResult {
-  totalPeriods: number;
-  placedPeriods: number;
-  lockedPeriods: number;
-  unplaced: SolverResult['unplaced'];
-  penalty: number;
-  penaltyParts: SolverResult['penaltyParts'];
-  warnings: string[];
-}
+const paramsOf = (r: Pick<Row, 'seed' | 'maxSeconds' | 'maxPerDay' | 'wGaps' | 'wMaxPerDay' | 'wSameDay' | 'wDouble' | 'wBalance'>): SuggestParams => ({
+  weights: { gaps: r.wGaps, maxPerDay: r.wMaxPerDay, sameDay: r.wSameDay, double: r.wDouble, balance: r.wBalance },
+  maxSameSubjectPerDay: r.maxPerDay,
+  seed: r.seed,
+  timeLimitSec: r.maxSeconds,
+});
+const paramColumns = (p: SuggestParams) => ({
+  seed: p.seed,
+  maxSeconds: p.timeLimitSec,
+  maxPerDay: p.maxSameSubjectPerDay,
+  wGaps: p.weights.gaps,
+  wMaxPerDay: p.weights.maxPerDay,
+  wSameDay: p.weights.sameDay,
+  wDouble: p.weights.double,
+  wBalance: p.weights.balance,
+});
 
-function summary(r: SolverResult): StoredResult {
-  return {
-    totalPeriods: r.totalPeriods,
-    placedPeriods: r.placedPeriods,
-    lockedPeriods: r.placements.filter((p) => p.locked).length,
-    unplaced: r.unplaced.slice(0, 200),
-    penalty: r.penalty,
-    penaltyParts: r.penaltyParts,
-    warnings: r.warnings.slice(0, 50),
-  };
-}
+const missingText = (missing: number, reason: string) => `Thiếu ${missing} tiết${reason ? `: ${reason}` : ''}`;
+const MISSING = /^Thiếu (\d+) tiết(?:: )?/;
 
-function toDto(r: Row): TimetableSuggestionDto {
-  const params = r.params as unknown as SuggestParams;
-  const result = r.result as unknown as StoredResult | null;
+function toDto(r: Row, teacherOf: (i: Row['issues'][number]) => LessonTeacher | undefined): TimetableSuggestionDto {
+  const params = paramsOf(r);
+  const unplaced = new Map<string, TimetableSuggestionDto['unplaced'][number]>();
+  for (const i of r.issues) {
+    const key = `${i.classId}:${i.subjectId}`;
+    const t = teacherOf(i);
+    const entry = unplaced.get(key) ?? {
+      assignmentId: t?.assignmentId.toString() ?? '',
+      className: className(i.class),
+      subjectName: i.subject.name,
+      teacherName: t?.teacher.fullName ?? '',
+      missing: Number(MISSING.exec(i.reason)?.[1] ?? 0),
+      reasons: [],
+    };
+    const reason = i.reason.replace(MISSING, '');
+    if (reason) entry.reasons.push(reason);
+    unplaced.set(key, entry);
+  }
+  const missing = [...unplaced.values()].reduce((sum, u) => sum + u.missing, 0);
   return {
     id: r.id.toString(),
     semesterId: r.semesterId.toString(),
@@ -386,19 +423,13 @@ function toDto(r: Row): TimetableSuggestionDto {
     startedAt: r.startedAt?.toISOString() ?? null,
     finishedAt: r.finishedAt?.toISOString() ?? null,
     error: r.error,
-    totalPeriods: result?.totalPeriods ?? null,
-    placedPeriods: result?.placedPeriods ?? null,
-    lockedPeriods: result?.lockedPeriods ?? null,
-    unplaced: (result?.unplaced ?? []).map((u) => ({
-      assignmentId: u.assignmentId,
-      className: u.className,
-      subjectName: u.subjectName,
-      teacherName: u.teacherName,
-      missing: u.missing,
-      reasons: u.reasons,
-    })),
-    penalty: result?.penalty ?? null,
-    penaltyParts: result?.penaltyParts ?? null,
-    warnings: result?.warnings ?? [],
+    totalPeriods: r.placedCount === null ? null : r.placedCount + missing,
+    placedPeriods: r.placedCount,
+    lockedPeriods: r.resultVersion?._count.slots ?? null,
+    unplaced: [...unplaced.values()],
+    penalty: r.penalty,
+    // Chi tiết điểm phạt và cảnh báo chỉ có lúc chạy (cảnh báo nằm trong thông báo gửi BGH), không lưu.
+    penaltyParts: null,
+    warnings: [],
   };
 }
