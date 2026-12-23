@@ -55,6 +55,23 @@ Quy ước: trang trong `app/` chỉ import từ `@/features/<tên>` (file `inde
 
 ## Chạy dự án
 
+### Cách nhanh: Docker (máy mới không cần cài gì khác)
+
+Cài [Docker Desktop](https://www.docker.com/products/docker-desktop/), rồi ở thư mục gốc:
+
+```bash
+docker compose up -d --build
+```
+
+- Mở http://localhost:3000, đăng nhập ở `/dang-nhap` (tài khoản mẫu, mật khẩu `Pvh@2026`, vd. `bgh@pvh.edu.vn`). Lần đầu mất vài phút để tải và dựng; các lần sau chạy ngay.
+- Lần đầu tự tạo CSDL từ `apps/api/prisma/migrations` rồi nạp dữ liệu mẫu. Mang dữ liệu thật từ máy khác sang: xem [docker/initdb/README.md](docker/initdb/README.md).
+- Trợ lý AI, Telegram, email thật và kho ảnh R2 cần khoá riêng: chép `apps/api/.env` từ máy cũ sang (tệp này không có trên git) rồi chạy lại lệnh trên. Không có thì các phần còn lại vẫn dùng được. Bot Telegram chỉ nên chạy ở một máy tại một thời điểm.
+- Trùng cổng (máy đã có PostgreSQL, Redis hoặc web khác): tạo tệp `.env` cạnh `docker-compose.yml` với `DB_PORT=55432`, `REDIS_PORT=56379`, `WEB_PORT=3100`.
+- Xem log: `docker compose logs -f api`. Dừng: `docker compose down` (giữ dữ liệu); thêm `-v` để xoá cả dữ liệu.
+- Đây là bản chạy trên máy cá nhân, không phải cấu hình đưa lên máy chủ thật.
+
+### Chạy để viết code
+
 ```bash
 pnpm install
 ```
@@ -78,7 +95,7 @@ pnpm dev
 
 ### Cơ sở dữ liệu (PostgreSQL + Prisma)
 
-Lần đầu: tạo tài khoản/CSDL bằng `apps/api/prisma/init-db.sql`, rồi:
+Lần đầu: chạy `pnpm db:up` (PostgreSQL + Redis bằng Docker), hoặc tự cài PostgreSQL rồi tạo tài khoản/CSDL bằng `apps/api/prisma/init-db.sql`. Sau đó:
 
 ```bash
 pnpm db:migrate
