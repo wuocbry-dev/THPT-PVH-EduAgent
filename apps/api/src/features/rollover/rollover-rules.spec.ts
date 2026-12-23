@@ -13,8 +13,8 @@ import {
   undoBlockers,
   type OldClass,
   type PlanFacts,
-  type Snapshot,
 } from './rollover-rules.js';
+import { contentItems, items, summaryOf, type YearContent } from './rollover-items.js';
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
@@ -267,7 +267,7 @@ describe('checkPlan', () => {
 });
 
 describe('undoBlockers', () => {
-  const snap: Snapshot = {
+  const snap: YearContent = {
     classes: [{ id: '1', name: '11A1', homeroomTeacherId: '7', subjectCombo: null, sessions: 'BOTH' }],
     enrollmentIds: ['10', '11'],
     gradeQuotas: [{ id: '5', periodsPerWeek: 3 }],
@@ -280,7 +280,7 @@ describe('undoBlockers', () => {
     undone: false,
     toYearIsCurrent: true,
     laterRollover: false,
-    snapshot: snap,
+    items: [...contentItems(snap), ...items('PROMOTED', ['10']), ...items('PLACED', ['11'])],
     current: { ...structuredClone(snap), enrollmentsNotStudying: 0 },
     newData: { 'đợt thi': 0 },
     ...over,
@@ -312,6 +312,10 @@ describe('undoBlockers', () => {
       'Năm mới đã có 1 đề nghị điều chỉnh điểm',
       'Năm mới đã có 1 lần mở lại rèn luyện hoặc điều chỉnh điểm',
     ]);
+  });
+  it('số lượng của lần chuyển đếm từ các bản ghi đã tạo; em xếp sau không làm đổi số đã báo', () => {
+    const list = [...contentItems(snap), ...items('PROMOTED', ['10']), ...items('PLACED', ['11']), ...items('LEFT', ['3', '4'])];
+    expect(summaryOf(list)).toEqual({ promote: 1, repeat: 0, pending: 0, graduate: 0, left: 2, reassigned: 0, classes: 1, gradeQuotas: 1, overrides: 0, assignments: 1 });
   });
   it('học sinh nghỉ học ở năm mới cũng là dữ liệu mới', () => {
     const f = facts();

@@ -351,7 +351,9 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     const status = (await principal.post('/rollover').send(plan).expect(201)).body as RolloverStatusDto;
     expect(status.currentYear?.name).toBe(YEAR_B);
     expect(status.latest).toMatchObject({ fromYearName: YEAR_A, toYearName: YEAR_B, canUndo: true, undoBlockers: [] });
-    expect(status.latest!.summary).toMatchObject({ reassigned: 1 });
+    expect(status.latest!.summary).toEqual(preview.summary);
+    const skipRows = await prisma.rolloverSkip.findMany({ where: { rolloverId: BigInt(status.latest!.id) } });
+    expect(skipRows).toEqual([expect.objectContaining({ checkKey: 'UNPUBLISHED_ASSESSMENTS', affectedCount: expect.any(Number), reason: skips[0]!.reason })]);
     expect(status.pendingCount).toBe(1);
 
     const b = (await yearBId())!;
@@ -493,7 +495,8 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     await admin.post(`/rollover/${status.latest!.id}/undo`).expect(403);
     const after = (await principal.post(`/rollover/${status.latest!.id}/undo`).expect(200)).body as RolloverStatusDto;
     expect(after.currentYear?.name).toBe(YEAR_A);
-    expect(after.latest).toMatchObject({ canUndo: false, undoneAt: expect.any(String) });
+    // Năm mới đã xoá theo lần hoàn tác nhưng lịch sử vẫn đủ tên năm và số lượng.
+    expect(after.latest).toMatchObject({ canUndo: false, undoneAt: expect.any(String), toYearName: YEAR_B, summary: { promote: 2, repeat: 1, pending: 1, classes: 5, assignments: 1 } });
     expect(await yearBId()).toBeNull();
     expect((await enrollmentIn(st.grad, yearA.id))?.status).toBe('STUDYING');
     expect((await prisma.user.findUniqueOrThrow({ where: { id: st.grad.id } })).status).toBe('ACTIVE');
