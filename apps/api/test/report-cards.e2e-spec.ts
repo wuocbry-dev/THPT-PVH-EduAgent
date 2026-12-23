@@ -93,11 +93,11 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     s1 = await makeUser('STUDENT', `RS1${RUN}`);
     s2 = await makeUser('STUDENT', `RS2${RUN}`);
     classId = (await prisma.schoolClass.create({ data: { name: `10R${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: BigInt(tH.id) } })).id.toString();
-    for (const st of [s1, s2]) await prisma.classEnrollment.create({ data: { studentId: BigInt(st.id), classId: BigInt(classId), schoolYearId: yearId } });
+    for (const st of [s1, s2]) await prisma.classEnrollment.create({ data: { studentId: BigInt(st.id), classId: BigInt(classId) } });
     await prisma.teachingAssignment.createMany({
       data: [
-        { schoolYearId: yearId, classId: BigInt(classId), subjectId: BigInt(math), teacherId: BigInt(tH.id), periodsPerWeek: 2 },
-        { schoolYearId: yearId, classId: BigInt(classId), subjectId: BigInt(lit), teacherId: BigInt(tL.id), periodsPerWeek: 3 },
+        { classId: BigInt(classId), subjectId: BigInt(math), teacherId: BigInt(tH.id), periodsPerWeek: 2 },
+        { classId: BigInt(classId), subjectId: BigInt(lit), teacherId: BigInt(tL.id), periodsPerWeek: 3 },
       ],
     });
     await resetLimits();
@@ -283,7 +283,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
       data: { schoolYearId: y.id, number: 1, startDate: new Date('2001-09-05T00:00:00Z'), endDate: new Date('2002-01-15T00:00:00Z') },
     });
     const cls = await prisma.schoolClass.create({ data: { name: `10Z${RUN}`, gradeId: grade.id, schoolYearId: y.id, homeroomTeacherId: BigInt(tH.id) } });
-    await prisma.classEnrollment.create({ data: { studentId: BigInt(s1.id), classId: cls.id, schoolYearId: y.id } });
+    await prisma.classEnrollment.create({ data: { studentId: BigInt(s1.id), classId: cls.id } });
     const p = await prisma.reportPeriod.create({
       data: { schoolYearId: y.id, semesterId: sem.id, name: `Cũ ${RUN}`, kind: 'MID', fromDate: sem.startDate, toDate: sem.endDate, createdBy: BigInt(tH.id) },
     });

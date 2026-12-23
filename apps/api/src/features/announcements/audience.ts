@@ -26,7 +26,7 @@ type Db = Pick<PrismaService, 'schoolYear' | 'semester' | 'classEnrollment' | 't
 async function teacherClasses(prisma: Db, userId: bigint, schoolYearId: bigint) {
   const ctx = await assignmentContext(prisma);
   const [taught, homeroom] = await Promise.all([
-    prisma.teachingAssignment.findMany({ where: activeAssignmentWhere(ctx, { teacherId: userId, schoolYearId }), include: { class: { include: { grade: true } } } }),
+    prisma.teachingAssignment.findMany({ where: activeAssignmentWhere(ctx, { teacherId: userId, class: { schoolYearId } }), include: { class: { include: { grade: true } } } }),
     prisma.schoolClass.findMany({ where: { homeroomTeacherId: userId, schoolYearId }, include: { grade: true } }),
   ]);
   const map = new Map<string, { id: bigint; name: string; gradeLevel: number; homeroom: boolean }>();
@@ -44,7 +44,7 @@ export async function viewerScope(prisma: Db, user: AuthUser, all: boolean): Pro
   if (user.roles.includes('STUDENT')) {
     // Học sinh đã nghỉ học/chuyển trường không còn là đối tượng của lớp, khối (bước 33).
     const enrollment = await prisma.classEnrollment.findFirst({
-      where: activeEnrollmentWhere({ studentId: uid, schoolYearId: year.id }),
+      where: activeEnrollmentWhere({ studentId: uid, class: { schoolYearId: year.id } }),
       include: { class: { include: { grade: true } } },
     });
     if (enrollment) scope.student = { classId: enrollment.classId, gradeLevel: enrollment.class.grade.level };

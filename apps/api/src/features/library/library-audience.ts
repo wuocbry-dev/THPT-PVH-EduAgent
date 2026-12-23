@@ -33,7 +33,7 @@ export async function libraryViewer(prisma: Db, user: AuthUser | null): Promise<
     const year = await prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
     const enrollment = year
       ? await prisma.classEnrollment.findFirst({
-          where: activeEnrollmentWhere({ studentId: BigInt(user.id), schoolYearId: year.id }),
+          where: activeEnrollmentWhere({ studentId: BigInt(user.id), class: { schoolYearId: year.id } }),
           include: { class: { include: { grade: true } } },
         })
       : null;

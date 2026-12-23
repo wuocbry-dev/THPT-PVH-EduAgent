@@ -535,7 +535,7 @@ export class AcademicService {
     });
     const transfers = await this.prisma.classTransfer.groupBy({
       by: ['studentId'],
-      where: { schoolYearId: cls.schoolYearId, studentId: { in: rows.map((r) => r.studentId) } },
+      where: { fromClass: { schoolYearId: cls.schoolYearId }, studentId: { in: rows.map((r) => r.studentId) } },
       _count: { _all: true },
     });
     const transferCount = new Map(transfers.map((t) => [t.studentId.toString(), t._count._all]));
@@ -574,8 +574,7 @@ export class AcademicService {
     const target = await this.classOrThrow(input.classId);
     const student = await this.prisma.studentProfile.findUnique({ where: { userId: parseId(userId) } });
     if (!student) throw new NotFoundException('Không tìm thấy học sinh');
-    const key = { studentId_schoolYearId: { studentId: student.userId, schoolYearId: target.schoolYearId } };
-    const existing = await this.prisma.classEnrollment.findUnique({ where: key, include: { class: { include: { grade: true } } } });
+    const existing = await this.prisma.classEnrollment.findFirst({ where: { studentId: student.userId, class: { schoolYearId: target.schoolYearId } }, include: { class: { include: { grade: true } } } });
     if (existing?.classId === target.id) throw new BadRequestException('Học sinh đã ở lớp này');
     if (existing && existing.status !== 'STUDYING') {
       throw new ConflictException('Học sinh đã nghỉ học hoặc chuyển trường; hãy cho em học lại trước khi chuyển lớp');
@@ -592,17 +591,13 @@ export class AcademicService {
       throw new BadRequestException(`Ngày chuyển lớp phải trong năm học ${target.schoolYear.name}`);
     }
     await this.prisma.$transaction(async (tx) => {
-      await tx.classEnrollment.upsert({
-        where: key,
-        update: { classId: target.id },
-        create: { studentId: student.userId, classId: target.id, schoolYearId: target.schoolYearId },
-      });
+      if (existing) await tx.classEnrollment.update({ where: { id: existing.id }, data: { classId: target.id } });
+      else await tx.classEnrollment.create({ data: { studentId: student.userId, classId: target.id } });
       // Lần xếp lớp đầu tiên không phải chuyển lớp.
       if (existing) {
         await tx.classTransfer.create({
           data: {
             studentId: student.userId,
-            schoolYearId: target.schoolYearId,
             fromClassId: existing.classId,
             toClassId: target.id,
             effectiveDate: toDate(effective),
@@ -665,7 +660,7 @@ export class AcademicService {
     if (!can(actor, 'academic:manage')) {
       const year = await this.currentYear();
       const enrollment = year
-        ? await this.prisma.classEnrollment.findUnique({ where: { studentId_schoolYearId: { studentId: sid, schoolYearId: year.id } } })
+        ? await this.prisma.classEnrollment.findFirst({ where: { studentId: sid, class: { schoolYearId: year.id } } })
         : null;
       if (!enrollment || !(await isHomeroomOf(this.prisma, actor, enrollment.classId))) {
         throw new ForbiddenException('Bạn chỉ xem được học sinh lớp mình chủ nhiệm');
@@ -686,8 +681,8 @@ export class AcademicService {
       this.prisma.studentProfile.findUnique({ where: { userId } }),
       this.prisma.teacherProfile.findUnique({ where: { userId } }),
       year
-        ? this.prisma.classEnrollment.findUnique({
-            where: { studentId_schoolYearId: { studentId: userId, schoolYearId: year.id } },
+        ? this.prisma.classEnrollment.findFirst({
+            where: { studentId: userId, class: { schoolYearId: year.id } },
             include: { class: { include: { homeroomTeacher: { select: { fullName: true } } } } },
           })
         : null,
@@ -707,11 +702,11 @@ export class AcademicService {
     if (student && !enrollment) {
       const last = await this.prisma.classEnrollment.findFirst({
         where: { studentId: userId },
-        include: { schoolYear: true },
-        orderBy: { schoolYear: { startDate: 'desc' } },
+        include: { class: { include: { schoolYear: true } } },
+        orderBy: { class: { schoolYear: { startDate: 'desc' } } },
       });
-      if (last && (!year || last.schoolYear.startDate < year.startDate)) {
-        lastSchoolYearName = last.schoolYear.name;
+      if (last && (!year || last.class.schoolYear.startDate < year.startDate)) {
+        lastSchoolYearName = last.class.schoolYear.name;
         if (last.status === 'STUDYING') pendingPlacement = true;
         else fallback = { status: last.status, leftAt: last.leftAt };
       }
@@ -754,8 +749,8 @@ export class AcademicService {
     if (!student) throw new NotFoundException('Không tìm thấy học sinh');
     const year = await this.currentYear();
     if (!year) throw new BadRequestException('Chưa có năm học hiện hành');
-    const enrollment = await this.prisma.classEnrollment.findUnique({
-      where: { studentId_schoolYearId: { studentId: student.userId, schoolYearId: year.id } },
+    const enrollment = await this.prisma.classEnrollment.findFirst({
+      where: { studentId: student.userId, class: { schoolYearId: year.id } },
       include: { class: true },
     });
     if (!enrollment) throw new ConflictException(`Học sinh chưa được xếp lớp trong năm học ${year.name}`);
@@ -767,14 +762,14 @@ export class AcademicService {
     const [user, enrollment, transfers] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({ where: { id: studentId }, include: { studentProfile: true } }),
       year
-        ? this.prisma.classEnrollment.findUnique({
-            where: { studentId_schoolYearId: { studentId, schoolYearId: year.id } },
+        ? this.prisma.classEnrollment.findFirst({
+            where: { studentId, class: { schoolYearId: year.id } },
             include: { class: true },
           })
         : null,
       this.prisma.classTransfer.findMany({
         where: { studentId },
-        include: { fromClass: true, toClass: true, schoolYear: true, actor: { select: { fullName: true } } },
+        include: { fromClass: { include: { schoolYear: true } }, toClass: true, actor: { select: { fullName: true } } },
         orderBy: [{ effectiveDate: 'desc' }, { id: 'desc' }],
       }),
     ]);
@@ -788,7 +783,7 @@ export class AcademicService {
       enrollmentNote: enrollment?.note ?? null,
       transfers: transfers.map((t) => ({
         id: t.id.toString(),
-        schoolYearName: t.schoolYear.name,
+        schoolYearName: t.fromClass.schoolYear.name,
         fromClassId: t.fromClassId.toString(),
         fromClassName: t.fromClass.name,
         toClassId: t.toClassId.toString(),

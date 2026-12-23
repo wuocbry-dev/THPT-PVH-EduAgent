@@ -35,7 +35,7 @@ export class TimetableViewService {
       return this.build({ kind: 'teacher', teacherId: userId, title: `Lịch dạy của ${actor.fullName}` }, date);
     }
     const enrollment = await this.prisma.classEnrollment.findFirst({
-      where: activeEnrollmentWhere({ studentId: userId, schoolYear: { isCurrent: true } }),
+      where: activeEnrollmentWhere({ studentId: userId, class: { schoolYear: { isCurrent: true } } }),
       include: { class: true },
     });
     if (enrollment) return this.build({ kind: 'class', classId: enrollment.classId, title: `Thời khoá biểu lớp ${enrollment.class.name}` }, date);

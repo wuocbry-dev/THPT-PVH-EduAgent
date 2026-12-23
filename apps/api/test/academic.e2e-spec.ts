@@ -244,7 +244,7 @@ describe('Học vụ gốc (bước 14, e2e)', () => {
 
       // CSDL cũng chặn: không thể có hai bản ghi ghi danh cùng năm học.
       await expect(
-        prisma.classEnrollment.create({ data: { studentId, classId: BigInt(a.id), schoolYearId: BigInt(b.schoolYearId) } }),
+        prisma.classEnrollment.create({ data: { studentId, classId: BigInt(a.id) } }),
       ).rejects.toThrow();
 
       await admin.post('/academic/students/999999999/transfer').send({ classId: a.id }).expect(404);

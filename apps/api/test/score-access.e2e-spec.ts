@@ -113,7 +113,7 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(classId!), schoolYearId: yearId } } }),
+          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(classId!) } } }),
       },
     });
     userIds.push(user.id);
@@ -196,7 +196,6 @@ describe('Quyền xem điểm ở mọi đường đọc (bước 53, e2e)', () 
     s1 = await makeUser('STUDENT', `S1Q${RUN}`, classA1);
     s2 = await makeUser('STUDENT', `S2Q${RUN}`, classA2);
     const assign = (classId: string, subjectId: string, teacherId: string, semesterId: string | null = null) => ({
-      schoolYearId: yearId,
       classId: BigInt(classId),
       subjectId: BigInt(subjectId),
       teacherId: BigInt(teacherId),

@@ -199,13 +199,13 @@ async function seedAll(tx: Tx, passwordHash: string) {
               birthDate: day(`${2026 - c.grade + 10 - 16}-${String(1 + Math.floor(rand() * 12)).padStart(2, '0')}-${String(1 + Math.floor(rand() * 28)).padStart(2, '0')}`),
             },
           },
-          enrollments: { create: { classId: c.id, schoolYearId: year.id } },
+          enrollments: { create: { classId: c.id } },
         },
       });
       list.push({ id: user.id, ability: 5 + rand() * 4 });
     }
     // Học sinh mẫu HSMAU của seed gốc vẫn ở lớp cũ, được tính vào khi nhập điểm.
-    const old = await tx.classEnrollment.findMany({ where: { classId: c.id, schoolYearId: year.id, studentId: { notIn: list.map((s) => s.id) } } });
+    const old = await tx.classEnrollment.findMany({ where: { classId: c.id, class: { schoolYearId: year.id }, studentId: { notIn: list.map((s) => s.id) } } });
     for (const e of old) list.push({ id: e.studentId, ability: 6.5 });
     studentsByClass.set(c.id, list);
   }
@@ -230,12 +230,11 @@ async function seedAll(tx: Tx, passwordHash: string) {
     for (const s of subjects) {
       const periods = quotaBySubject.get(s.id);
       if (!periods) continue;
-      const existing = await tx.teachingAssignment.findFirst({ where: { schoolYearId: year.id, classId: c.id, subjectId: s.id } });
+      const existing = await tx.teachingAssignment.findFirst({ where: { class: { schoolYearId: year.id }, classId: c.id, subjectId: s.id } });
       const a =
         existing ??
         (await tx.teachingAssignment.create({
           data: {
-            schoolYearId: year.id,
             classId: c.id,
             subjectId: s.id,
             teacherId: teachersBySubject.get(s.id)![ci % 3]!.id,

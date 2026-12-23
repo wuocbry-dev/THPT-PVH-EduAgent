@@ -79,7 +79,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: extra.classId!, schoolYearId: yearA.id } } }),
+          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: extra.classId! } } }),
       },
     });
     userIds.push(user.id);
@@ -172,7 +172,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
 
   const yearBId = async () => (await prisma.schoolYear.findUnique({ where: { name: YEAR_B } }))?.id ?? null;
   const enrollmentIn = async (p: Person, yearId: bigint) =>
-    prisma.classEnrollment.findUnique({ where: { studentId_schoolYearId: { studentId: p.id, schoolYearId: yearId } }, include: { class: true } });
+    prisma.classEnrollment.findFirst({ where: { studentId: p.id, class: { schoolYearId: yearId } }, include: { class: true } });
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -249,9 +249,9 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     await prisma.classPeriodQuota.create({ data: { classId: cls['10Z1']!, subjectId: math, periodsPerWeek: 5 } });
     await prisma.teachingAssignment.createMany({
       data: [
-        { schoolYearId: yearA.id, classId: cls['10Z1']!, subjectId: math, teacherId: tH.id, periodsPerWeek: 5 },
-        { schoolYearId: yearA.id, classId: cls['11Z1']!, subjectId: math, teacherId: tLocked.id, periodsPerWeek: 4 },
-        { schoolYearId: yearA.id, classId: cls['12Z1']!, subjectId: math, teacherId: tH.id, periodsPerWeek: 4 },
+        { classId: cls['10Z1']!, subjectId: math, teacherId: tH.id, periodsPerWeek: 5 },
+        { classId: cls['11Z1']!, subjectId: math, teacherId: tLocked.id, periodsPerWeek: 4 },
+        { classId: cls['12Z1']!, subjectId: math, teacherId: tH.id, periodsPerWeek: 4 },
       ],
     });
     draftAssessment = await assessment('NHAP', cls['10Z1']!, 'DRAFT', []);
@@ -277,10 +277,10 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     await prisma.assessment.deleteMany({ where: { id: { in: aIds } } });
     await prisma.editReopen.deleteMany({ where: { classId: { in: classIds } } });
     await prisma.yearRollover.deleteMany({ where: { OR: [{ fromYearId: { in: years } }, { toYearId: { in: years } }] } });
-    await prisma.teachingAssignment.deleteMany({ where: { schoolYearId: { in: years } } });
+    await prisma.teachingAssignment.deleteMany({ where: { class: { schoolYearId: { in: years } } } });
     await prisma.classPeriodQuota.deleteMany({ where: { classId: { in: classIds } } });
     await prisma.subjectPeriodQuota.deleteMany({ where: { schoolYearId: { in: years } } });
-    await prisma.classEnrollment.deleteMany({ where: { schoolYearId: { in: years } } });
+    await prisma.classEnrollment.deleteMany({ where: { class: { schoolYearId: { in: years } } } });
     await prisma.schoolClass.deleteMany({ where: { id: { in: classIds } } });
     await prisma.schoolYear.updateMany({ where: { id: { in: years } }, data: { isCurrent: false } });
     await prisma.schoolYear.update({ where: { id: seedYearId }, data: { isCurrent: true } });
@@ -385,7 +385,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
 
     const b11 = await prisma.schoolClass.findFirstOrThrow({ where: { schoolYearId: b, name: '11Z1' } });
     expect(b11.homeroomTeacherId).toBe(tH.id);
-    expect(await prisma.teachingAssignment.findMany({ where: { schoolYearId: b }, select: { classId: true, teacherId: true, periodsPerWeek: true } })).toEqual([
+    expect(await prisma.teachingAssignment.findMany({ where: { class: { schoolYearId: b } }, select: { classId: true, teacherId: true, periodsPerWeek: true } })).toEqual([
       { classId: b11.id, teacherId: tH.id, periodsPerWeek: 4 },
     ]);
     expect(await prisma.classPeriodQuota.findMany({ where: { class: { schoolYearId: b } }, select: { classId: true, periodsPerWeek: true } })).toEqual([{ classId: b11.id, periodsPerWeek: 5 }]);
@@ -542,7 +542,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     });
     const blocked = await principal.post(`/rollover/${id}/undo`).expect(409);
     expect(blocked.body.message).toMatch(/1 đợt thi/);
-    const assignment = await prisma.teachingAssignment.findFirstOrThrow({ where: { schoolYearId: b } });
+    const assignment = await prisma.teachingAssignment.findFirstOrThrow({ where: { class: { schoolYearId: b } } });
     await prisma.assessment.delete({ where: { id: a.id } });
     await prisma.teachingAssignment.update({ where: { id: assignment.id }, data: { periodsPerWeek: 2 } });
     const manual = await principal.post(`/rollover/${id}/undo`).expect(409);

@@ -137,8 +137,8 @@ describe('Đang dạy lớp theo học kỳ, lớp thiếu chủ nhiệm hoạt 
     classW = (await prisma.schoolClass.create({ data: { name: `11V${RUN}`, gradeId: grade.id, schoolYearId: yearId, homeroomTeacherId: tD.id } })).id;
     subjectName = `Môn hiệu lực ${RUN}`;
     subject = (await prisma.subject.create({ data: { code: `H${RUN}`, name: subjectName } })).id;
-    await prisma.classEnrollment.create({ data: { studentId: student.id, classId: classX, schoolYearId: yearId } });
-    assignmentId = (await prisma.teachingAssignment.create({ data: { schoolYearId: yearId, classId: classX, subjectId: subject, teacherId: tA.id, periodsPerWeek: 2 } })).id;
+    await prisma.classEnrollment.create({ data: { studentId: student.id, classId: classX } });
+    assignmentId = (await prisma.teachingAssignment.create({ data: { classId: classX, subjectId: subject, teacherId: tA.id, periodsPerWeek: 2 } })).id;
   });
 
   afterAll(async () => {

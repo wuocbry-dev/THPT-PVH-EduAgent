@@ -130,7 +130,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
     subj.TD = (await admin.post('/academic/subjects').send({ code: tag('TD'), name: `Thể dục ${RUN}`, prefersDouble: true }).expect(201)).body;
     for (const k of ['t1', 't2', 't3', 't4', 't5', 't6'] as const) t[k] = await makeUser(tag(`E40${k}`), 'TEACHER');
     student = await makeUser(tag('E40S'), 'STUDENT');
-    await prisma.classEnrollment.create({ data: { studentId: BigInt(student.id), classId: BigInt(cls.A.id), schoolYearId: BigInt(yearId) } });
+    await prisma.classEnrollment.create({ data: { studentId: BigInt(student.id), classId: BigInt(cls.A.id) } });
     deptId = (await prisma.department.create({ data: { name: tag('Tổ Toán ') } })).id;
     for (const k of ['t1', 't6'] as const) await prisma.teacherProfile.update({ where: { userId: BigInt(t[k].id) }, data: { departmentId: deptId } });
 
@@ -306,9 +306,9 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
       expect(later.days.find((x) => x.date === addDays(D, 7))!.slots.some((s) => s.substitution)).toBe(false);
 
       // Dạy thay không đổi phân công nên không cấp quyền điểm.
-      const assignments = await prisma.teachingAssignment.findMany({ where: { schoolYearId: BigInt(yearId) } });
+      const assignments = await prisma.teachingAssignment.findMany({ where: { class: { schoolYearId: BigInt(yearId) } } });
       expect(assignments.some((a) => a.teacherId === BigInt(t.t2.id) && a.classId === BigInt(cls.A.id) && a.subjectId === BigInt(subj.S1.id))).toBe(false);
-      const scopes = assignments.map((a) => ({ teacherId: a.teacherId.toString(), classId: a.classId.toString(), subjectId: a.subjectId.toString(), schoolYearId: a.schoolYearId.toString(), semesterId: a.semesterId?.toString() ?? null }));
+      const scopes = assignments.map((a) => ({ teacherId: a.teacherId.toString(), classId: a.classId.toString(), subjectId: a.subjectId.toString(), schoolYearId: yearId, semesterId: a.semesterId?.toString() ?? null }));
       expect(assignmentCovers(scopes, { teacherId: t.t2.id, classId: cls.A.id, subjectId: subj.S1.id, schoolYearId: yearId, semesterId: sem })).toBe(false);
 
       // Tool get_timetable của giáo viên trả cả tiết dạy thay.

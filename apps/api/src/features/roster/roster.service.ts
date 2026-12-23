@@ -179,7 +179,7 @@ export class RosterService {
       include: {
         studentProfile: true,
         teacherProfile: true,
-        enrollments: { where: { schoolYear: { isCurrent: true } }, include: { class: true } },
+        enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: true } },
       },
     });
     if (!user) {
@@ -324,7 +324,7 @@ export class RosterService {
         data: rows.map((r, i) => ({ userId: userIds[i]!, studentCode: r.code, birthDate: r.birthDate, gender: r.gender })),
       });
       await tx.classEnrollment.createMany({
-        data: rows.map((r, i) => ({ studentId: userIds[i]!, classId: r.classId!, schoolYearId: yearId })),
+        data: rows.map((r, i) => ({ studentId: userIds[i]!, classId: r.classId! })),
       });
       return;
     }
@@ -419,8 +419,8 @@ export class RosterService {
             select: {
               fullName: true,
               enrollments: {
-                where: { OR: [{ status: 'GRADUATED' }, { schoolYear: { isCurrent: true } }] },
-                select: { status: true, schoolYear: { select: { name: true, isCurrent: true } }, class: { select: { name: true } } },
+                where: { OR: [{ status: 'GRADUATED' }, { class: { schoolYear: { isCurrent: true } } }] },
+                select: { status: true, class: { select: { name: true, schoolYear: { select: { name: true, isCurrent: true } } } } },
               },
             },
           },
@@ -441,13 +441,13 @@ export class RosterService {
       ),
       departments: new Map(departments.map((d) => [normalizeHeader(d.name), { id: d.id, name: d.name }])),
       existingStudentCodes: new Set(students.map((s) => s.studentCode)),
-      graduatedStudentCodes: new Map(students.flatMap((s) => { const g = graduated(s); return g ? [[s.studentCode, g.schoolYear.name] as const] : []; })),
+      graduatedStudentCodes: new Map(students.flatMap((s) => { const g = graduated(s); return g ? [[s.studentCode, g.class.schoolYear.name] as const] : []; })),
       existingTeacherCodes: new Set(teachers.map((t) => t.teacherCode)),
       existingEmails: new Set(users.flatMap((u) => (u.email ? [u.email] : []))),
       existingStudents: new Map(
         students.map((s) => [
           s.studentCode,
-          { fullName: s.user.fullName, className: s.user.enrollments.find((e) => e.schoolYear.isCurrent)?.class.name ?? null },
+          { fullName: s.user.fullName, className: s.user.enrollments.find((e) => e.class.schoolYear.isCurrent)?.class.name ?? null },
         ]),
       ),
       fixedClass: options.fixedClass,

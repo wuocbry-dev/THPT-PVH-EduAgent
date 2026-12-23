@@ -91,11 +91,11 @@ describe('Đổi giáo viên giữa năm (bước 36, e2e)', () => {
     tB = await makeUser('TEACHER', `GVB${RUN}`);
     tC = await makeUser('TEACHER', `GVC${RUN}`);
     student = await makeUser('STUDENT', `HSR${RUN}`);
-    await prisma.classEnrollment.create({ data: { studentId: student.id, classId: classX, schoolYearId: year.id } });
+    await prisma.classEnrollment.create({ data: { studentId: student.id, classId: classX } });
 
-    assignmentId = (await prisma.teachingAssignment.create({ data: { schoolYearId: year.id, classId: classX, subjectId: subject, teacherId: tA.id, periodsPerWeek: 2 } })).id;
+    assignmentId = (await prisma.teachingAssignment.create({ data: { classId: classX, subjectId: subject, teacherId: tA.id, periodsPerWeek: 2 } })).id;
     // Phân công lớp Y của giáo viên B: tiết trùng giờ ở HK II (thứ Ba tiết 1).
-    const other = await prisma.teachingAssignment.create({ data: { schoolYearId: year.id, classId: classY, subjectId: subject, teacherId: tB.id, periodsPerWeek: 2 } });
+    const other = await prisma.teachingAssignment.create({ data: { classId: classY, subjectId: subject, teacherId: tB.id, periodsPerWeek: 2 } });
     ttHk1 = (await prisma.timetable.create({ data: { semesterId: sem1.id, name: `TKB HK1 ${RUN}`, createdBy: principalId } })).id;
     ttHk2 = (await prisma.timetable.create({ data: { semesterId: sem2.id, name: `TKB HK2 ${RUN}`, createdBy: principalId } })).id;
     await prisma.timetableSlot.createMany({

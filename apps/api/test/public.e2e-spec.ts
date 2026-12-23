@@ -458,7 +458,7 @@ describe('Website công khai & liên hệ (F01–F07, e2e)', () => {
       for (const v of Object.values(before)) expect(typeof v).toBe('number');
 
       const enrollment = await prisma.classEnrollment.findFirstOrThrow({
-        where: { status: 'STUDYING', schoolYear: { isCurrent: true }, student: { status: { not: 'LOCKED' } } },
+        where: { status: 'STUDYING', class: { schoolYear: { isCurrent: true } }, student: { status: { not: 'LOCKED' } } },
       });
       await prisma.classEnrollment.update({ where: { id: enrollment.id }, data: { status: 'DROPPED', leftAt: new Date() } });
       try {

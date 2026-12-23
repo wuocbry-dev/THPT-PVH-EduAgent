@@ -101,7 +101,7 @@ describe('Agent làm nhiều bước (bước 39, e2e)', () => {
       data: { name: `Z${RUN}`, gradeId: grade.id, schoolYearId: year.id, homeroomTeacherId: ids.teacher },
     });
     classId = cls.id.toString();
-    await prisma.classEnrollment.create({ data: { studentId: ids.student, classId: cls.id, schoolYearId: year.id } });
+    await prisma.classEnrollment.create({ data: { studentId: ids.student, classId: cls.id } });
   });
 
   afterEach(async () => {

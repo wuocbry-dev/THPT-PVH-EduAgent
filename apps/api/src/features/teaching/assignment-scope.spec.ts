@@ -9,6 +9,8 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
   return Object.entries(where).every(([key, cond]) => {
     if (key === 'AND') return (cond as Record<string, unknown>[]).every((w) => matches(row, w));
     if (key === 'OR') return (cond as Record<string, unknown>[]).some((w) => matches(row, w));
+    // Năm học của phân công là năm học của lớp.
+    if (key === 'class') return (cond as { schoolYearId: bigint }).schoolYearId === row.schoolYearId;
     const value = row[key as keyof Row];
     if (cond !== null && typeof cond === 'object') {
       const c = cond as { in?: unknown[]; not?: unknown };

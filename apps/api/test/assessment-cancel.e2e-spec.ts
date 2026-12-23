@@ -101,8 +101,8 @@ describe('Huỷ đợt thi nhầm (bước 36, e2e)', () => {
     subjectId = (await prisma.subject.create({ data: { code: `H${RUN}`, name: `Môn huỷ đợt ${RUN}` } })).id;
     teacherId = await makeUser('TEACHER', `GVH${RUN}`);
     studentId = await makeUser('STUDENT', `HSH${RUN}`);
-    await prisma.classEnrollment.create({ data: { studentId, classId, schoolYearId: yearId } });
-    await prisma.teachingAssignment.create({ data: { schoolYearId: yearId, classId, subjectId, teacherId, periodsPerWeek: 2 } });
+    await prisma.classEnrollment.create({ data: { studentId, classId } });
+    await prisma.teachingAssignment.create({ data: { classId, subjectId, teacherId, periodsPerWeek: 2 } });
     teacher = await loginAs(`e36c.gvh${RUN}@pvh.edu.vn`);
     keep = await publishedAssessment('DUNG', 10);
     wrong = await publishedAssessment('NHAM', 2);

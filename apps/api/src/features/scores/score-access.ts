@@ -47,12 +47,12 @@ type Db = Pick<PrismaService, 'teachingAssignment' | 'schoolClass' | 'classEnrol
 
 // Phân công của giáo viên trong một năm học (dạng dùng cho assignmentCovers và bộ lọc danh sách đợt).
 export async function scoreScopes(prisma: Pick<PrismaService, 'teachingAssignment'>, actor: Pick<AuthUser, 'id'>, schoolYearId: bigint): Promise<AssignmentScope[]> {
-  const rows = await prisma.teachingAssignment.findMany({ where: { teacherId: BigInt(actor.id), schoolYearId } });
+  const rows = await prisma.teachingAssignment.findMany({ where: { teacherId: BigInt(actor.id), class: { schoolYearId } } });
   return rows.map((r) => ({
     teacherId: r.teacherId.toString(),
     classId: r.classId.toString(),
     subjectId: r.subjectId.toString(),
-    schoolYearId: r.schoolYearId.toString(),
+    schoolYearId: schoolYearId.toString(),
     semesterId: r.semesterId?.toString() ?? null,
   }));
 }
@@ -102,7 +102,7 @@ export async function scoreAccess(prisma: Db, actor: AuthUser, target: ScoreTarg
   if (canEnter && !covers) {
     if (target.kind === 'student') {
       const enrollment = target.schoolYearId
-        ? await prisma.classEnrollment.findUnique({ where: { studentId_schoolYearId: { studentId: target.studentId, schoolYearId: target.schoolYearId } } })
+        ? await prisma.classEnrollment.findFirst({ where: { studentId: target.studentId, class: { schoolYearId: target.schoolYearId } } })
         : null;
       homeroom = !!enrollment && (await isHomeroomOf(prisma, actor, enrollment.classId));
     } else {

@@ -78,7 +78,7 @@ export class SystemService {
     const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true } });
     const [classes, students, teachers, classesWithoutHomeroom] = await Promise.all([
       year ? this.prisma.schoolClass.count({ where: { schoolYearId: year.id } }) : 0,
-      year ? this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ schoolYearId: year.id, student: { status: { not: 'LOCKED' } } }) }) : 0,
+      year ? this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ class: { schoolYearId: year.id }, student: { status: { not: 'LOCKED' } } }) }) : 0,
       this.prisma.teacherProfile.count({ where: activeTeacherProfileWhere() }),
       // Bước 52: lớp không ai nhập được rèn luyện (chưa gán chủ nhiệm, hoặc chủ nhiệm bị khoá/không còn là giáo viên).
       year ? this.prisma.schoolClass.count({ where: missingHomeroomWhere({ schoolYearId: year.id }) }) : 0,

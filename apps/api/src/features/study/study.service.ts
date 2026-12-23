@@ -111,7 +111,7 @@ export class StudyService {
   private async hasLeft(user: AuthUser): Promise<boolean> {
     const last = await this.prisma.classEnrollment.findFirst({
       where: { studentId: BigInt(user.id) },
-      orderBy: { schoolYear: { startDate: 'desc' } },
+      orderBy: { class: { schoolYear: { startDate: 'desc' } } },
       select: { status: true },
     });
     return !!last && last.status !== 'STUDYING';

@@ -79,7 +79,7 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
           ? { teacherProfile: { create: { teacherCode: code } } }
           : {
               studentProfile: { create: { studentCode: code } },
-              enrollments: { create: { classId: BigInt(classId!), schoolYearId: yearId } },
+              enrollments: { create: { classId: BigInt(classId!) } },
             }),
       },
     });
@@ -128,7 +128,7 @@ describe('Xem điểm, thống kê, khoá sổ, điều chỉnh điểm (bước
     await prisma.schoolClass.update({ where: { id: BigInt(clsP.id) }, data: { homeroomTeacherId: BigInt(t2.id) } });
     // 1 tiết/tuần → cần tối thiểu 2 điểm thường xuyên.
     await prisma.teachingAssignment.create({
-      data: { schoolYearId: yearId, classId: BigInt(clsP.id), subjectId: BigInt(subjectA), teacherId: BigInt(t1.id), periodsPerWeek: 1 },
+      data: { classId: BigInt(clsP.id), subjectId: BigInt(subjectA), teacherId: BigInt(t1.id), periodsPerWeek: 1 },
     });
 
     teacher = await loginAs(t1.email);

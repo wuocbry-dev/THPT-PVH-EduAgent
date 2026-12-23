@@ -15,7 +15,7 @@ type Db = Pick<PrismaService, 'classEnrollment' | 'classTransfer'>;
 
 // Bản ghi trong lớp của học sinh ở năm học, chỉ khi em còn đang học.
 export function activeEnrollment<T extends Prisma.ClassEnrollmentInclude>(prisma: Pick<PrismaService, 'classEnrollment'>, studentId: bigint, schoolYearId: bigint, include?: T) {
-  return prisma.classEnrollment.findFirst({ where: activeEnrollmentWhere({ studentId, schoolYearId }), include });
+  return prisma.classEnrollment.findFirst({ where: activeEnrollmentWhere({ studentId, class: { schoolYearId } }), include });
 }
 
 export interface StudentPlacement {
@@ -36,11 +36,11 @@ export async function placementsAt(
 ): Promise<Map<string, StudentPlacement>> {
   const [enrollments, later] = await Promise.all([
     prisma.classEnrollment.findMany({
-      where: { schoolYearId, studentId: filter.studentIds ? { in: filter.studentIds } : undefined },
+      where: { class: { schoolYearId }, studentId: filter.studentIds ? { in: filter.studentIds } : undefined },
       select: { studentId: true, classId: true, status: true, leftAt: true },
     }),
     prisma.classTransfer.findMany({
-      where: { schoolYearId, effectiveDate: { gt: at }, studentId: filter.studentIds ? { in: filter.studentIds } : undefined },
+      where: { fromClass: { schoolYearId }, effectiveDate: { gt: at }, studentId: filter.studentIds ? { in: filter.studentIds } : undefined },
       orderBy: [{ effectiveDate: 'asc' }, { id: 'asc' }],
       select: { studentId: true, fromClassId: true },
     }),

@@ -320,7 +320,7 @@ export class QuizzesService {
   // Học sinh đang học (năm học hiện hành) trong đối tượng của bài: toàn trường, các khối, các lớp.
   private async audienceStudents(quiz: QuizRow) {
     const where: Prisma.ClassEnrollmentWhereInput = activeEnrollmentWhere({
-      schoolYear: { isCurrent: true },
+      class: { schoolYear: { isCurrent: true } },
       student: { status: 'ACTIVE' },
       ...(quiz.audience === 'GRADE' ? { class: { grade: { level: { in: quiz.gradeLevels } } } } : {}),
       ...(quiz.audience === 'CLASS' ? { classId: { in: quiz.classes.map((c) => c.classId) } } : {}),

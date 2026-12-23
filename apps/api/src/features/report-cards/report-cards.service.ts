@@ -180,7 +180,7 @@ export class ReportCardsService {
       placementsAt(this.prisma, period.schoolYearId, period.toDate),
       this.prisma.reportCard.findMany({ where: { periodId: period.id }, include: { ack: true }, orderBy: { version: 'desc' } }),
       this.prisma.teachingAssignment.findMany({
-        where: { schoolYearId: period.schoolYearId, OR: [{ semesterId: null }, { semesterId: period.semesterId }] },
+        where: { class: { schoolYearId: period.schoolYearId }, OR: [{ semesterId: null }, { semesterId: period.semesterId }] },
         include: { subject: { select: { gradingType: true } } },
       }),
       this.calendar.formula(),

@@ -80,7 +80,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(cls.id), schoolYearId: yearId } } }),
+          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(cls.id) } } }),
       },
     });
     userIds.push(user.id);
@@ -162,7 +162,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
       scoreSubjects.push({ id: s.id, name: s.name });
     }
     const assign = (subjectId: bigint, teacherId: string) =>
-      prisma.teachingAssignment.create({ data: { schoolYearId: yearId, classId: BigInt(cls.id), subjectId, teacherId: BigInt(teacherId), periodsPerWeek: 1 } });
+      prisma.teachingAssignment.create({ data: { classId: BigInt(cls.id), subjectId, teacherId: BigInt(teacherId), periodsPerWeek: 1 } });
     for (const s of scoreSubjects) await assign(s.id, tH.id);
     await assign(BigInt(commentSubject), tC.id);
 

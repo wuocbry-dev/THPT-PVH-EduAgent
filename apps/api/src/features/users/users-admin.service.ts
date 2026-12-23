@@ -50,7 +50,7 @@ const WITH_ROLES = {
   studentProfile: { select: { studentCode: true } },
   teacherProfile: { select: { teacherCode: true } },
   // Lớp của năm học hiện hành: học sinh đang học lớp nào, giáo viên đang chủ nhiệm lớp nào.
-  enrollments: { where: { schoolYear: { isCurrent: true } }, include: { class: { select: { name: true } } } },
+  enrollments: { where: { class: { schoolYear: { isCurrent: true } } }, include: { class: { select: { name: true } } } },
   homeroomClasses: { where: { schoolYear: { isCurrent: true } }, select: { name: true } },
 } satisfies Prisma.UserInclude;
 

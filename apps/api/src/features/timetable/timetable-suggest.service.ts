@@ -244,7 +244,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
     const [frame, assignments, fixed, rooms, locked] = await Promise.all([
       this.timetable.getFrame(),
       this.prisma.teachingAssignment.findMany({
-        where: { schoolYearId: row.semester.schoolYearId, OR: [{ semesterId: null }, { semesterId: row.semesterId }] },
+        where: { class: { schoolYearId: row.semester.schoolYearId }, OR: [{ semesterId: null }, { semesterId: row.semesterId }] },
         include: { class: { include: { grade: true } }, subject: { include: { roomKind: true } }, teacher: { select: { id: true, fullName: true } } },
       }),
       this.prisma.fixedPeriod.findMany(),

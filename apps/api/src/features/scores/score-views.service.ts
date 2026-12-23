@@ -693,8 +693,8 @@ export class ScoreViewsService {
     };
     if (!year) return { ...base, className: null, schoolYearId: null, schoolYearName: null, semesters: [], year: [] };
 
-    const enrollment = await this.prisma.classEnrollment.findUnique({
-      where: { studentId_schoolYearId: { studentId, schoolYearId: year.id } },
+    const enrollment = await this.prisma.classEnrollment.findFirst({
+      where: { studentId, class: { schoolYearId: year.id } },
       include: { class: true },
     });
     const classId = enrollment?.classId ?? null;

@@ -20,9 +20,9 @@ export async function viewableYears(prisma: Db, actor: AuthUser): Promise<Viewab
       ? {}
       : {
           OR: [
-            { teachingAssignments: { some: { teacherId: uid } } },
+            { classes: { some: { teachingAssignments: { some: { teacherId: uid } } } } },
             { classes: { some: { homeroomTeacherId: uid } } },
-            { enrollments: { some: { studentId: uid } } },
+            { classes: { some: { enrollments: { some: { studentId: uid } } } } },
             { isCurrent: true },
           ],
         },
@@ -47,7 +47,7 @@ export async function resolveViewYear(prisma: Db, actor: AuthUser, schoolYearId?
   }
   if (actor.roles.includes('STUDENT')) {
     const uid = BigInt(actor.id);
-    const enrolled = await prisma.schoolYear.findFirst({ where: { enrollments: { some: { studentId: uid } } }, orderBy: { startDate: 'desc' } });
+    const enrolled = await prisma.schoolYear.findFirst({ where: { classes: { some: { enrollments: { some: { studentId: uid } } } } }, orderBy: { startDate: 'desc' } });
     const current = years.find((y) => y.isCurrent);
     const hasCurrent = current && enrolled && enrolled.id.toString() === current.id;
     if (!hasCurrent && enrolled) return { years, year: years.find((y) => y.id === enrolled.id.toString()) ?? null };

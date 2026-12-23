@@ -275,7 +275,7 @@ async function seedAcademic(users: Map<Role, bigint>) {
   const class10A1 = classIds.get('10A1')!;
   if (!(await prisma.teachingAssignment.findFirst({ where: { classId: class10A1, subjectId: math.id } }))) {
     await prisma.teachingAssignment.create({
-      data: { schoolYearId: year.id, classId: class10A1, subjectId: math.id, teacherId, periodsPerWeek: 3 },
+      data: { classId: class10A1, subjectId: math.id, teacherId, periodsPerWeek: 3 },
     });
   }
 
@@ -300,7 +300,7 @@ async function seedAcademic(users: Map<Role, bigint>) {
         passwordHash,
         roles: { create: { roleId: studentRole.id } },
         studentProfile: { create: { studentCode: st.code, gender: st.gender } },
-        enrollments: { create: { classId: classIds.get(st.className)!, schoolYearId: year.id } },
+        enrollments: { create: { classId: classIds.get(st.className)! } },
       },
     });
   }

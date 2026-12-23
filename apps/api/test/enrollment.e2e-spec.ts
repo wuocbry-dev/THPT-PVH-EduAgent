@@ -84,7 +84,7 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
           ? { teacherProfile: { create: { teacherCode: code } } }
           : {
               studentProfile: { create: { studentCode: code } },
-              enrollments: { create: { classId: BigInt(classId!), schoolYearId: yearId } },
+              enrollments: { create: { classId: BigInt(classId!) } },
             }),
       },
     });
@@ -137,7 +137,7 @@ describe('Học sinh trong lớp, chuyển lớp, buổi học (bước 33, e2e)
       [clsQ, tQ],
     ] as const) {
       await prisma.teachingAssignment.create({
-        data: { schoolYearId: yearId, classId: BigInt(cls.id), subjectId: BigInt(subjectA), teacherId: BigInt(t.id), periodsPerWeek: 2 },
+        data: { classId: BigInt(cls.id), subjectId: BigInt(subjectA), teacherId: BigInt(t.id), periodsPerWeek: 2 },
       });
     }
     teacherP = await loginAs(tP.email);

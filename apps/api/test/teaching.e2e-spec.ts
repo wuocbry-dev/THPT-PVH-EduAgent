@@ -167,7 +167,7 @@ describe('Phân công giảng dạy (bước 16, e2e)', () => {
       // Ràng buộc nằm ở CSDL, không chỉ ở service.
       await expect(
         prisma.teachingAssignment.create({
-          data: { schoolYearId: BigInt(currentYearId), classId: BigInt(cls1.id), subjectId: BigInt(subjectA.id), teacherId: BigInt(t2.id), periodsPerWeek: 2 },
+          data: { classId: BigInt(cls1.id), subjectId: BigInt(subjectA.id), teacherId: BigInt(t2.id), periodsPerWeek: 2 },
         }),
       ).rejects.toThrow();
       expect(await prisma.teachingAssignment.count({ where: { classId: BigInt(cls1.id), subjectId: BigInt(subjectA.id) } })).toBe(1);
@@ -389,20 +389,20 @@ describe('Phân công giảng dạy (bước 16, e2e)', () => {
       const first = (await principal.post('/teaching/assignments/copy').send(body).expect(200)).body as CopyAssignmentsResultDto;
       expect(first.copied).toBeGreaterThanOrEqual(2);
       expect(first.skipped.filter((s) => s.reason === 'Lớp không có trong năm học đích').map((s) => s.className)).toContain(cls2.name);
-      const copied = await prisma.teachingAssignment.findMany({ where: { schoolYearId: yearB.id } });
+      const copied = await prisma.teachingAssignment.findMany({ where: { class: { schoolYearId: yearB.id } } });
       expect(copied.map((r) => r.periodsPerWeek).sort((a, b) => a - b)).toEqual(expect.arrayContaining([2, 3]));
 
       const again = (await principal.post('/teaching/assignments/copy').send(body).expect(200)).body as CopyAssignmentsResultDto;
       expect(again.copied).toBe(0);
       expect(again.skipped.filter((s) => s.reason === 'Đã có phân công').length).toBeGreaterThanOrEqual(2);
-      expect(await prisma.teachingAssignment.count({ where: { schoolYearId: yearB.id } })).toBe(copied.length);
+      expect(await prisma.teachingAssignment.count({ where: { class: { schoolYearId: yearB.id } } })).toBe(copied.length);
 
       // Nguồn trùng đích bị từ chối; năm không tồn tại → 404.
       await principal.post('/teaching/assignments/copy').send({ from: body.from, to: body.from }).expect(400);
       await principal.post('/teaching/assignments/copy').send({ from: body.from, to: { schoolYearId: '999999999' } }).expect(404);
 
       for (const x of [a, b, c]) await principal.delete(`/teaching/assignments/${x.id}`).expect(204);
-      await prisma.teachingAssignment.deleteMany({ where: { schoolYearId: yearB.id } });
+      await prisma.teachingAssignment.deleteMany({ where: { class: { schoolYearId: yearB.id } } });
     });
   });
 });

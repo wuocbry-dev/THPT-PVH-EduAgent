@@ -624,7 +624,7 @@ export class TimetableService {
   applicableAssignments(db: Db, version: { semesterId: bigint; semester: { schoolYearId: bigint } }) {
     return db.teachingAssignment.findMany({
       where: {
-        schoolYearId: version.semester.schoolYearId,
+        class: { schoolYearId: version.semester.schoolYearId },
         OR: [{ semesterId: null }, { semesterId: version.semesterId }],
       },
       include: { class: true, subject: true },
@@ -659,7 +659,7 @@ export class TimetableService {
       }),
       db.timetableSlot.count({ where: { timetableId: version.id, assignmentId: assignment.id, ...notIgnored } }),
       db.schoolClass.findMany({
-        where: { homeroomTeacherId: assignment.teacherId, schoolYearId: assignment.schoolYearId },
+        where: { homeroomTeacherId: assignment.teacherId, schoolYearId: assignment.class.schoolYearId },
         include: { grade: true },
       }),
       db.teacherUnavailability.findMany({ where: { teacherId: assignment.teacherId } }),
@@ -673,7 +673,7 @@ export class TimetableService {
     return {
       frame,
       assignmentInSemester:
-        assignment.schoolYearId === version.semester.schoolYearId &&
+        assignment.class.schoolYearId === version.semester.schoolYearId &&
         (assignment.semesterId === null || assignment.semesterId === version.semesterId),
       className: assignment.class.name,
       gradeLevel: assignment.class.grade.level,

@@ -69,7 +69,7 @@ describe('Thư viện số (bước 21, e2e)', () => {
         fullName: `${role} ${key}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },
-        ...(classId ? { enrollments: { create: { classId, schoolYearId: yearId } } } : {}),
+        ...(classId ? { enrollments: { create: { classId } } } : {}),
       },
     });
     userIds.push(user.id);

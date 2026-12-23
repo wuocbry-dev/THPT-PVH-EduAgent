@@ -51,7 +51,7 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
         fullName: `${role} ${key}`,
         passwordHash: await hashPassword(PASSWORD),
         roles: { create: { roleId: r.id } },
-        ...(classId ? { enrollments: { create: { classId, schoolYearId: yearId } } } : {}),
+        ...(classId ? { enrollments: { create: { classId } } } : {}),
       },
     });
     userIds.push(user.id);
@@ -105,8 +105,8 @@ describe('Trắc nghiệm ôn tập (bước 22, e2e)', () => {
     const s11 = await makeUser('STUDENT', 'hs11', classes[1]);
     await prisma.teachingAssignment.createMany({
       data: [
-        { schoolYearId: yearId, classId: classes[0], subjectId: subjects[0], teacherId: u1.id, periodsPerWeek: 2 },
-        { schoolYearId: yearId, classId: classes[1], subjectId: subjects[1], teacherId: u2.id, periodsPerWeek: 2 },
+        { classId: classes[0], subjectId: subjects[0], teacherId: u1.id, periodsPerWeek: 2 },
+        { classId: classes[1], subjectId: subjects[1], teacherId: u2.id, periodsPerWeek: 2 },
       ],
     });
     admin = await loginAs('admin@pvh.edu.vn');

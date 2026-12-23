@@ -67,7 +67,7 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
           ? { teacherProfile: { create: { teacherCode: code } } }
           : {
               studentProfile: { create: { studentCode: code } },
-              enrollments: { create: { classId: BigInt(classId!), schoolYearId: yearId } },
+              enrollments: { create: { classId: BigInt(classId!) } },
             }),
       },
     });
@@ -114,9 +114,8 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
 
     await prisma.teachingAssignment.createMany({
       data: [
-        { schoolYearId: yearId, classId: BigInt(clsP.id), subjectId: BigInt(subjectA), teacherId: BigInt(t1.id), periodsPerWeek: 2 },
+        { classId: BigInt(clsP.id), subjectId: BigInt(subjectA), teacherId: BigInt(t1.id), periodsPerWeek: 2 },
         {
-          schoolYearId: yearId,
           semesterId: BigInt(sem1.id),
           classId: BigInt(clsQ.id),
           subjectId: BigInt(subjectA),
@@ -425,6 +424,11 @@ describe('Đợt thi và nhập điểm (bước 18, e2e)', () => {
       expect(row.classes.find((c) => c.classId === clsP.id)).toMatchObject({ students: 3, entered: 2, status: 'DRAFT', teacherName: `GV ${t1.code}` });
       expect(row.classes.find((c) => c.classId === clsQ.id)).toMatchObject({ students: 2, entered: 1, status: 'PUBLISHED', teacherName: `GV ${t2.code}` });
       expect(progress.totals.published).toBeGreaterThanOrEqual(1);
+      // Lọc theo khối áp dụng cả cho danh sách lớp thiếu cột thường xuyên.
+      const mine = (p: ScoreProgressDto) => p.regularGaps.filter((g) => [clsP.id, clsQ.id].includes(g.classId));
+      expect(mine(progress).length).toBeGreaterThan(0);
+      const grade10 = (await principal.get('/scores/progress').query({ semesterId: sem1.id, gradeLevel: 10 }).expect(200)).body as ScoreProgressDto;
+      expect(mine(grade10)).toEqual([]);
       await admin.get('/scores/progress').expect(403);
       await teacher1.get('/scores/progress').expect(403);
     });

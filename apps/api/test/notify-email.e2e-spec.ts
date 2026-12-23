@@ -74,7 +74,7 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: classId!, schoolYearId: yearId } } }),
+          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: classId! } } }),
         ...extra,
       },
     });
@@ -115,7 +115,7 @@ describe('Thông báo qua email (bước 43, e2e)', () => {
     sa2 = await makeUser('STUDENT', tag('E43C'), clsA);
     sb = await makeUser('STUDENT', tag('E43B'), clsB);
     await prisma.user.update({ where: { id: BigInt(sb.id) }, data: { notifyEmail: sb.notify, notifyEmailVerifiedAt: new Date() } });
-    await prisma.teachingAssignment.create({ data: { schoolYearId: yearId, classId: clsA, subjectId, teacherId: BigInt(teacher.id), periodsPerWeek: 2 } });
+    await prisma.teachingAssignment.create({ data: { classId: clsA, subjectId, teacherId: BigInt(teacher.id), periodsPerWeek: 2 } });
 
     principal = await loginAs(PRINCIPAL);
     principalId = (await principal.get('/auth/me').expect(200)).body.id;

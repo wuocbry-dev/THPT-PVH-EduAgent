@@ -67,7 +67,7 @@ describe('Thông báo theo đối tượng, sự kiện theo lớp, lớp chủ 
         roles: { create: { roleId: r.id } },
         ...(role === 'TEACHER'
           ? { teacherProfile: { create: { teacherCode: code } } }
-          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(classId!), schoolYearId: yearId } } }),
+          : { studentProfile: { create: { studentCode: code } }, enrollments: { create: { classId: BigInt(classId!) } } }),
       },
     });
     userIds.push(user.id);
@@ -104,7 +104,7 @@ describe('Thông báo theo đối tượng, sự kiện theo lớp, lớp chủ 
     sQ2 = await makeUser('STUDENT', tag('TQ2H'), clsQ.id);
     sR = await makeUser('STUDENT', tag('TR1H'), clsR.id);
     await prisma.teachingAssignment.create({
-      data: { schoolYearId: yearId, classId: BigInt(clsP.id), subjectId: BigInt(subjectId), teacherId: BigInt(t1.id), periodsPerWeek: 2 },
+      data: { classId: BigInt(clsP.id), subjectId: BigInt(subjectId), teacherId: BigInt(t1.id), periodsPerWeek: 2 },
     });
     await prisma.schoolClass.update({ where: { id: BigInt(clsQ.id) }, data: { homeroomTeacherId: BigInt(t2.id) } });
 

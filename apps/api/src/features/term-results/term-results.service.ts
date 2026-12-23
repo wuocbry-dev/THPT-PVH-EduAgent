@@ -880,7 +880,7 @@ export class TermResultsService implements OnModuleInit {
   private async marks(cls: ClassInfo, studentIds: bigint[]): Promise<Map<string, RosterMarkDto>> {
     if (studentIds.length === 0) return new Map();
     const rows = await this.prisma.classEnrollment.findMany({
-      where: { schoolYearId: cls.schoolYearId, studentId: { in: studentIds } },
+      where: { class: { schoolYearId: cls.schoolYearId }, studentId: { in: studentIds } },
       include: { class: { select: { name: true } } },
     });
     const result = new Map<string, RosterMarkDto>();

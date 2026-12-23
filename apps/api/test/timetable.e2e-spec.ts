@@ -120,7 +120,7 @@ describe('Thời khoá biểu (bước 17, e2e)', () => {
     t2 = await makeUser(tag('E17B'), 'TEACHER');
     t3 = await makeUser(tag('E17C'), 'TEACHER');
     studentA = await makeUser(tag('E17S'), 'STUDENT');
-    await prisma.classEnrollment.create({ data: { studentId: BigInt(studentA.id), classId: BigInt(clsA.id), schoolYearId: BigInt(yearId) } });
+    await prisma.classEnrollment.create({ data: { studentId: BigInt(studentA.id), classId: BigInt(clsA.id) } });
 
     const assign = async (cls: string, subject: string, teacher: string, periodsPerWeek: number) =>
       ((await principal.post('/teaching/assignments').send({ classId: cls, subjectId: subject, teacherId: teacher, periodsPerWeek }).expect(201)).body as { id: string }).id;

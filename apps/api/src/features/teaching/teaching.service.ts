@@ -147,7 +147,7 @@ export class TeachingService {
     const year = await this.yearOrThrow(query.schoolYearId);
     const rows = await this.prisma.teachingAssignment.findMany({
       where: {
-        schoolYearId: year.id,
+        class: { schoolYearId: year.id },
         classId: query.classId ? parseId(query.classId) : undefined,
         teacherId: query.teacherId ? parseId(query.teacherId) : undefined,
         semesterId: query.semesterId ? parseId(query.semesterId) : undefined,
@@ -173,7 +173,6 @@ export class TeachingService {
         await this.assertNoConflict(tx, cls.id, subject.id, semesterId, null);
         return tx.teachingAssignment.create({
           data: {
-            schoolYearId: cls.schoolYearId,
             semesterId,
             classId: cls.id,
             subjectId: subject.id,
@@ -200,7 +199,7 @@ export class TeachingService {
   async updateAssignment(actor: AuthUser, id: string, input: UpdateAssignmentInput, ip?: string): Promise<TeachingAssignmentDto> {
     assertPermission(actor, 'teaching:assign');
     const current = await this.assignmentOrThrow(id);
-    await assertYearOpen(this.prisma, current.schoolYearId);
+    await assertYearOpen(this.prisma, current.class.schoolYearId);
     const teacher = input.teacherId ? await this.teacherOrThrow(input.teacherId) : null;
     if (teacher) this.assertCrossDepartment(teacher, current.subject, input.confirmCrossDepartment);
 
@@ -271,11 +270,11 @@ export class TeachingService {
   async reassign(actor: AuthUser, id: string, input: ReassignInput, ip?: string): Promise<ReassignTeacherResultDto> {
     assertPermission(actor, 'teaching:assign');
     const current = await this.assignmentOrThrow(id);
-    await assertYearOpen(this.prisma, current.schoolYearId);
+    await assertYearOpen(this.prisma, current.class.schoolYearId);
     const teacher = await this.teacherOrThrow(input.teacherId);
     if (teacher.id === current.teacherId) throw new BadRequestException('Giáo viên mới trùng giáo viên hiện tại');
     this.assertCrossDepartment(teacher, current.subject, input.confirmCrossDepartment);
-    const semesters = await this.prisma.semester.findMany({ where: { schoolYearId: current.schoolYearId }, orderBy: { number: 'asc' } });
+    const semesters = await this.prisma.semester.findMany({ where: { schoolYearId: current.class.schoolYearId }, orderBy: { number: 'asc' } });
     const from = semesters.find((s) => s.id.toString() === input.fromSemesterId);
     if (!from) throw new BadRequestException('Học kỳ không thuộc năm học của lớp');
     if (current.semester && current.semester.number !== from.number) {
@@ -377,7 +376,7 @@ export class TeachingService {
       timetableSlotsMoved: slots.length,
     });
     const assignments = await this.prisma.teachingAssignment.findMany({
-      where: { classId: current.classId, subjectId: current.subjectId, schoolYearId: current.schoolYearId },
+      where: { classId: current.classId, subjectId: current.subjectId, class: { schoolYearId: current.class.schoolYearId } },
       include: ASSIGNMENT_INCLUDE,
       orderBy: [{ semesterId: 'asc' }],
     });
@@ -392,7 +391,7 @@ export class TeachingService {
   async deleteAssignment(actor: AuthUser, id: string, ip?: string): Promise<void> {
     assertPermission(actor, 'teaching:assign');
     const current = await this.assignmentOrThrow(id);
-    await assertYearOpen(this.prisma, current.schoolYearId);
+    await assertYearOpen(this.prisma, current.class.schoolYearId);
     // Tiết đã xếp trong bản nháp thì gỡ theo; nằm trong bản đã công bố/lưu trữ thì giữ lịch sử nên không xoá được.
     const kept = await this.prisma.timetableSlot.count({ where: { assignmentId: current.id, timetable: { status: { not: 'DRAFT' } } } });
     if (kept > 0) {
@@ -421,7 +420,7 @@ export class TeachingService {
     if (fromYear.id === toYear.id && fromSem === toSem) throw new BadRequestException('Nguồn và đích trùng nhau');
 
     const source = await this.prisma.teachingAssignment.findMany({
-      where: { schoolYearId: fromYear.id, semesterId: fromSem },
+      where: { class: { schoolYearId: fromYear.id }, semesterId: fromSem },
       include: ASSIGNMENT_INCLUDE,
     });
     const targetClasses = new Map(
@@ -444,7 +443,6 @@ export class TeachingService {
           await this.assertNoConflict(tx, cls.id, row.subjectId, toSem, null);
           await tx.teachingAssignment.create({
             data: {
-              schoolYearId: toYear.id,
               semesterId: toSem,
               classId: cls.id,
               subjectId: row.subjectId,
@@ -485,11 +483,11 @@ export class TeachingService {
       this.prisma.classPeriodQuota.findMany({ where: { class: { schoolYearId: year.id } } }),
       // Phân công áp dụng: cả năm, cộng phân công của học kỳ đang xem (nếu chọn).
       this.prisma.teachingAssignment.findMany({
-        where: { schoolYearId: year.id, OR: [{ semesterId: null }, ...(semesterId ? [{ semesterId }] : [])] },
+        where: { class: { schoolYearId: year.id }, OR: [{ semesterId: null }, ...(semesterId ? [{ semesterId }] : [])] },
       }),
       // Giáo viên đã khoá (nghỉ việc) chỉ lấy khi còn phân công trong năm, để cảnh báo chuyển phân công.
       this.prisma.teacherProfile.findMany({
-        where: { OR: [activeTeacherProfileWhere(), { user: { teachingAssignments: { some: { schoolYearId: year.id } } } }] },
+        where: { OR: [activeTeacherProfileWhere(), { user: { teachingAssignments: { some: { class: { schoolYearId: year.id } } } } }] },
         include: { user: { select: { fullName: true, status: true } }, department: true },
       }),
     ]);
@@ -579,7 +577,7 @@ export class TeachingService {
       return { schoolYearName: year?.name ?? null, weeklyQuota: profile?.weeklyQuota ?? defaultQuota, totalPeriods: 0, items: [] };
     }
     const rows = await this.prisma.teachingAssignment.findMany({
-      where: { schoolYearId: year.id, teacherId: userId },
+      where: { class: { schoolYearId: year.id }, teacherId: userId },
       include: { class: { include: { _count: { select: { enrollments: { where: activeEnrollmentWhere() } } } } }, subject: true, semester: true },
       orderBy: [{ class: { name: 'asc' } }, { subject: { name: 'asc' } }],
     });
@@ -732,7 +730,7 @@ function toAssignmentDto(a: AssignmentRow): TeachingAssignmentDto {
   const subjectDept = a.subject.department?.name;
   return {
     id: a.id.toString(),
-    schoolYearId: a.schoolYearId.toString(),
+    schoolYearId: a.class.schoolYearId.toString(),
     semesterId: a.semesterId?.toString() ?? null,
     semesterName: (a.semester ? semesterName(a.semester) : null),
     classId: a.classId.toString(),
@@ -750,6 +748,6 @@ function toAssignmentDto(a: AssignmentRow): TeachingAssignmentDto {
 }
 
 // Trường chung khi tách phân công (cùng năm, lớp, môn, số tiết).
-function base(a: { schoolYearId: bigint; classId: bigint; subjectId: bigint; periodsPerWeek: number }) {
-  return { schoolYearId: a.schoolYearId, classId: a.classId, subjectId: a.subjectId, periodsPerWeek: a.periodsPerWeek };
+function base(a: { classId: bigint; subjectId: bigint; periodsPerWeek: number }) {
+  return { classId: a.classId, subjectId: a.subjectId, periodsPerWeek: a.periodsPerWeek };
 }

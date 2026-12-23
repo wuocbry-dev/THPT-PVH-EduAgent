@@ -30,7 +30,7 @@ export function activeAssignmentWhere(
 ): Prisma.TeachingAssignmentWhereInput {
   if (!ctx) return { id: { in: [] } };
   return {
-    AND: [where, { schoolYearId: ctx.schoolYearId, OR: [{ semesterId: null }, { semesterId: ctx.semesterId }] }],
+    AND: [where, { class: { schoolYearId: ctx.schoolYearId }, OR: [{ semesterId: null }, { semesterId: ctx.semesterId }] }],
   };
 }
 
@@ -47,7 +47,7 @@ export async function handoverProblem(
 ): Promise<string | null> {
   if (!ctx) return null;
   const past = await prisma.teachingAssignment.findMany({
-    where: { teacherId, classId, schoolYearId: ctx.schoolYearId, ...(subjectId ? { subjectId } : {}) },
+    where: { teacherId, classId, class: { schoolYearId: ctx.schoolYearId }, ...(subjectId ? { subjectId } : {}) },
     select: { subjectId: true },
   });
   if (past.length === 0) return null;

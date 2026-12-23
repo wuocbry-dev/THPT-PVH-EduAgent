@@ -270,7 +270,7 @@ export class PublicSiteService {
     const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
     const [students, classes, libraryItems, upcomingEvents] = await Promise.all([
       year
-        ? this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ schoolYearId: year.id, student: { status: { not: 'LOCKED' } } }) })
+        ? this.prisma.classEnrollment.count({ where: activeEnrollmentWhere({ class: { schoolYearId: year.id }, student: { status: { not: 'LOCKED' } } }) })
         : 0,
       year ? this.prisma.schoolClass.count({ where: { schoolYearId: year.id } }) : 0,
       this.prisma.libraryItem.count({ where: publishedWhere(GUEST) }),
@@ -306,7 +306,7 @@ export class PublicSiteService {
       }),
       this.prisma.classEnrollment.groupBy({
         by: ['classId'],
-        where: activeEnrollmentWhere({ schoolYearId: year.id, student: { status: { not: 'LOCKED' } } }),
+        where: activeEnrollmentWhere({ class: { schoolYearId: year.id }, student: { status: { not: 'LOCKED' } } }),
         _count: { _all: true },
       }),
       this.prisma.subjectPeriodQuota.findMany({

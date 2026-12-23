@@ -186,7 +186,7 @@ export class ScoresService {
 
     const pairs = can(actor, 'score:enter')
       ? await this.prisma.teachingAssignment.findMany({
-          where: { teacherId: BigInt(actor.id), schoolYearId: year.id },
+          where: { teacherId: BigInt(actor.id), class: { schoolYearId: year.id } },
           include: { class: { include: { grade: true } }, subject: true },
         })
       : [];
@@ -297,7 +297,7 @@ export class ScoresService {
     // Giáo viên dạy lớp–môn (phân công theo học kỳ ưu tiên hơn phân công cả năm).
     const assignments = await this.prisma.teachingAssignment.findMany({
       where: {
-        schoolYearId: semester.schoolYearId,
+        class: { schoolYearId: semester.schoolYearId },
         OR: [{ semesterId: null }, { semesterId: semester.id }],
         classId: { in: [...new Set(filtered.flatMap((a) => a.classes.map((c) => c.classId)))] },
       },
@@ -332,10 +332,9 @@ export class ScoresService {
   ): Promise<RegularGapRowDto[]> {
     const assignments = await this.prisma.teachingAssignment.findMany({
       where: {
-        schoolYearId: semester.schoolYearId,
+        class: { schoolYearId: semester.schoolYearId, grade: query.gradeLevel === undefined ? undefined : { level: query.gradeLevel } },
         OR: [{ semesterId: null }, { semesterId: semester.id }],
         subjectId: query.subjectId ? parseId(query.subjectId) : undefined,
-        class: query.gradeLevel === undefined ? undefined : { grade: { level: query.gradeLevel } },
       },
       include: { class: { select: { name: true } }, subject: { select: { name: true, gradingType: true } } },
     });
@@ -805,7 +804,7 @@ export class ScoresService {
     const former = formerIds.length
       ? await this.prisma.user.findMany({
           where: { id: { in: formerIds } },
-          select: { ...STUDENT_SELECT, enrollments: { where: { schoolYearId }, include: { class: { select: { name: true } } } } },
+          select: { ...STUDENT_SELECT, enrollments: { where: { class: { schoolYearId } }, include: { class: { select: { name: true } } } } },
         })
       : [];
     const rows: SheetStudent[] = members.map((m) => {

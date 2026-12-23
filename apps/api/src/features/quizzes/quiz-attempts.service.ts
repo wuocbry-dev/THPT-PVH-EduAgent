@@ -180,7 +180,7 @@ export class QuizAttemptsService {
     const year = await this.prisma.schoolYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
     if (!year) return null;
     const enrollment = await this.prisma.classEnrollment.findFirst({
-      where: activeEnrollmentWhere({ studentId: BigInt(user.id), schoolYearId: year.id }),
+      where: activeEnrollmentWhere({ studentId: BigInt(user.id), class: { schoolYearId: year.id } }),
       include: { class: { include: { grade: true } } },
     });
     return enrollment ? { classId: enrollment.classId, gradeLevel: enrollment.class.grade.level } : null;

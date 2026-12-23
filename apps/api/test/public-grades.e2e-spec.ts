@@ -87,7 +87,7 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
           passwordHash: 'x',
           status: opts.locked ? 'LOCKED' : 'ACTIVE',
           roles: { create: { roleId: studentRole.id } },
-          enrollments: { create: { classId, schoolYearId, status: opts.status ?? 'STUDYING', leftAt: opts.status && opts.status !== 'STUDYING' ? new Date() : null } },
+          enrollments: { create: { classId, status: opts.status ?? 'STUDYING', leftAt: opts.status && opts.status !== 'STUDYING' ? new Date() : null } },
         },
       });
       userIds.push(user.id);
