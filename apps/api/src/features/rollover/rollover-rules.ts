@@ -10,6 +10,7 @@ import {
   type RolloverPreviewClassDto,
   type RolloverSummaryDto,
 } from '@pvh/shared';
+import { contentItems, idsOf, sameItems, type RolloverItem, type YearContent } from './rollover-items.js';
 
 // Hàm thuần của trình hướng dẫn chuyển năm học (bước 35): dựng lớp năm mới, gợi ý lớp đích, gợi ý phân công và ghi đè
 // định mức, kiểm tra kế hoạch BGH gửi lên, điều kiện hoàn tác. Service chỉ đọc dữ liệu rồi gọi các hàm này.
@@ -211,6 +212,8 @@ export interface PlanCheck {
   warnings: string[];
   summary: RolloverSummaryDto;
   classes: RolloverPreviewClassDto[];
+  // Học sinh theo nhóm (để ghi lại lần chuyển); số lượng trong `summary` đếm từ đây.
+  groups: { promoted: string[]; repeated: string[]; pending: string[]; graduated: string[]; left: string[]; reassigned: string[] };
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -326,17 +329,13 @@ export function checkPlan(plan: RolloverPlanInput, facts: PlanFacts, gradeQuotaC
   for (const base of wholeYear) if (bySemester.has(base)) errors.push(`Lớp ${classByKey.get(base.split('|')[0]!)?.name ?? ''} có phân công cả năm và theo học kỳ cùng một môn`);
 
   // Tóm tắt và danh sách từng lớp
-  const summary: RolloverSummaryDto = {
-    promote: 0,
-    repeat: 0,
-    pending: 0,
-    graduate: 0,
-    left: facts.students.filter((s) => s.status !== 'STUDYING').length,
-    reassigned: 0,
-    classes: plan.classes.length,
-    gradeQuotas: plan.copyGradeQuotas ? gradeQuotaCount : 0,
-    overrides: plan.overrides.length,
-    assignments: plan.assignments.length,
+  const groups: PlanCheck['groups'] = {
+    promoted: [],
+    repeated: [],
+    pending: [],
+    graduated: [],
+    left: facts.students.filter((s) => s.status !== 'STUDYING').map((s) => s.studentId),
+    reassigned: [],
   };
   const previewByKey = new Map<string, RolloverPreviewClassDto>(
     plan.classes.map((c) => [c.key, { key: c.key, name: c.name, gradeLevel: c.gradeLevel, homeroomName: c.homeroomTeacherId ? (facts.teachers.get(c.homeroomTeacherId)?.name ?? null) : null, students: [] }]),
@@ -345,16 +344,16 @@ export function checkPlan(plan: RolloverPlanInput, facts: PlanFacts, gradeQuotaC
   for (const st of plan.students) {
     const f = factById.get(st.studentId);
     if (!f || f.status !== 'STUDYING') continue;
-    if (st.action === 'PENDING') summary.pending++;
-    else if (st.action === 'GRADUATE') summary.graduate++;
+    if (st.action === 'PENDING') groups.pending.push(f.studentId);
+    else if (st.action === 'GRADUATE') groups.graduated.push(f.studentId);
     else {
       const target = st.classKey ? classByKey.get(st.classKey) : undefined;
-      if (target && target.gradeLevel > f.gradeLevel) summary.promote++;
-      else summary.repeat++;
+      if (target && target.gradeLevel > f.gradeLevel) groups.promoted.push(f.studentId);
+      else groups.repeated.push(f.studentId);
     }
     const suggested = defaultAction(f.group);
     const suggestedKey = defaultTarget(f, classesForTarget);
-    if (st.action !== suggested || (st.action === 'CLASS' && st.classKey !== suggestedKey)) summary.reassigned++;
+    if (st.action !== suggested || (st.action === 'CLASS' && st.classKey !== suggestedKey)) groups.reassigned.push(f.studentId);
     if (st.action === 'CLASS' && st.classKey) {
       previewByKey.get(st.classKey)?.students.push({
         studentId: f.studentId,
@@ -365,7 +364,19 @@ export function checkPlan(plan: RolloverPlanInput, facts: PlanFacts, gradeQuotaC
       });
     }
   }
-  return { errors: [...new Set(errors)], warnings: [...new Set(warnings)], summary, classes: [...previewByKey.values()] };
+  const summary: RolloverSummaryDto = {
+    promote: groups.promoted.length,
+    repeat: groups.repeated.length,
+    pending: groups.pending.length,
+    graduate: groups.graduated.length,
+    left: groups.left.length,
+    reassigned: groups.reassigned.length,
+    classes: plan.classes.length,
+    gradeQuotas: plan.copyGradeQuotas ? gradeQuotaCount : 0,
+    overrides: plan.overrides.length,
+    assignments: plan.assignments.length,
+  };
+  return { errors: [...new Set(errors)], warnings: [...new Set(warnings)], summary, classes: [...previewByKey.values()], groups };
 }
 
 // Ngày ghi `left_at` cho em ra trường: ngày chuyển, nhưng không sớm hơn ngày sau cuối năm học cũ, để em vẫn tính là học
@@ -383,35 +394,17 @@ export function graduateLockDue(leftAt: string, days: number, today: string): bo
 
 // ───────────── Hoàn tác ─────────────
 
-export interface Snapshot {
-  classes: { id: string; name: string; homeroomTeacherId: string | null; subjectCombo: string | null; sessions: string }[];
-  enrollmentIds: string[];
-  gradeQuotas: { id: string; periodsPerWeek: number }[];
-  classQuotas: { id: string; periodsPerWeek: number }[];
-  assignments: { id: string; teacherId: string; periodsPerWeek: number; semesterId: string | null }[];
-}
-
 export interface UndoFacts {
   performedAt: Date;
   now: Date;
   undone: boolean;
   toYearIsCurrent: boolean;
   laterRollover: boolean;
-  snapshot: Snapshot;
-  current: Snapshot & { enrollmentsNotStudying: number };
+  items: RolloverItem[]; // bản ghi do lần chuyển tạo ra
+  current: YearContent & { enrollmentsNotStudying: number };
   // Số dòng dữ liệu mới của năm mới, theo tên hiển thị (đợt thi, thời khoá biểu…); > 0 là chặn.
   newData: Record<string, number>;
 }
-
-// So từng dòng theo nội dung, không phụ thuộc thứ tự khoá (ảnh chụp lưu ở JSONB, PostgreSQL tự sắp lại khoá).
-const stable = (r: object) => JSON.stringify(Object.entries(r).sort(([a], [b]) => a.localeCompare(b)));
-function sameRows<T extends { id: string }>(a: T[], b: T[]): boolean {
-  if (a.length !== b.length) return false;
-  const byId = new Map(a.map((r) => [r.id, stable(r)]));
-  return b.every((r) => byId.get(r.id) === stable(r));
-}
-
-const sortRows = <T extends { id: string }>(rows: T[]) => [...rows].sort((x, y) => x.id.localeCompare(y.id)).map((r) => ({ ...r }));
 
 // Lý do không hoàn tác được (rỗng = hoàn tác được): quá 24 giờ, năm mới không còn hiện hành, hoặc đã có dữ liệu mới
 // (lớp, học sinh, phân công, định mức bị sửa/thêm sau khi chuyển; đợt thi, thời khoá biểu, rèn luyện, điều chỉnh…).
@@ -421,18 +414,16 @@ export function undoBlockers(f: UndoFacts): string[] {
   if (f.now.getTime() - f.performedAt.getTime() > UNDO_WINDOW_MS) out.push('Đã quá 24 giờ kể từ khi chuyển năm học');
   if (!f.toYearIsCurrent) out.push('Năm học mới không còn là năm hiện hành');
   if (f.laterRollover) out.push('Đã có lần chuyển năm học sau lần này');
-  const pick = <T extends { id: string }>(rows: T[]) => sortRows(rows);
-  if (!sameRows(pick(f.snapshot.classes), pick(f.current.classes))) out.push('Lớp năm mới đã được thêm, xoá hoặc sửa');
-  const enrolled = new Set(f.snapshot.enrollmentIds);
+  const now = contentItems(f.current);
+  if (!sameItems(f.items, now, 'CLASS', 'CLASS_CHECKSUM')) out.push('Lớp năm mới đã được thêm, xoá hoặc sửa');
+  const enrolled = new Set(idsOf(f.items, 'PROMOTED', 'REPEATED', 'PLACED').map(String));
   if (f.current.enrollmentIds.length !== enrolled.size || f.current.enrollmentIds.some((id) => !enrolled.has(id))) {
     out.push('Đã có học sinh được thêm, bớt hoặc chuyển lớp ở năm mới');
   } else if (f.current.enrollmentsNotStudying > 0) {
     out.push('Đã có học sinh nghỉ học ở năm mới');
   }
-  if (!sameRows(pick(f.snapshot.assignments), pick(f.current.assignments))) out.push('Phân công giảng dạy năm mới đã được sửa tay');
-  if (!sameRows(pick(f.snapshot.gradeQuotas), pick(f.current.gradeQuotas)) || !sameRows(pick(f.snapshot.classQuotas), pick(f.current.classQuotas))) {
-    out.push('Định mức tiết năm mới đã được sửa');
-  }
+  if (!sameItems(f.items, now, 'ASSIGNMENT', 'ASSIGNMENT_CHECKSUM')) out.push('Phân công giảng dạy năm mới đã được sửa tay');
+  if (!sameItems(f.items, now, 'GRADE_QUOTA', 'CLASS_QUOTA')) out.push('Định mức tiết năm mới đã được sửa');
   for (const [label, count] of Object.entries(f.newData)) if (count > 0) out.push(`Năm mới đã có ${count} ${label}`);
   return out;
 }

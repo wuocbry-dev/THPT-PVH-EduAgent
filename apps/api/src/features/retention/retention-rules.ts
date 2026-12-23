@@ -85,7 +85,7 @@ export const PROTECTED_TABLES = [
   'class_transfers',
   'post_revisions',
   'announcement_revisions',
-  'year_rollovers',
+  'year_rollovers', 'rollover_items', 'rollover_skips',
   'backups',
   // Bước 53: phiếu liên lạc (đợt, dữ liệu GVCN nhập, bản chụp, xác nhận của cha mẹ) – không bao giờ dọn.
   'report_periods',

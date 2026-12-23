@@ -4,6 +4,7 @@ import {
   ROLLOVER_CHECK_NAMES,
   ROLLOVER_HARD_CHECKS,
   lowElectives,
+  nextClassName,
   rolloverGroup,
   shiftIsoDay,
   suggestYearName,
@@ -16,7 +17,6 @@ import {
   type RolloverPendingDto,
   type RolloverPreviewDto,
   type RolloverStatusDto,
-  type RolloverSummaryDto,
   type YearOutcome,
 } from '@pvh/shared';
 import { assertPermission, can } from '../../common/guards/permission.js';
@@ -44,22 +44,17 @@ import {
   type OldClass,
   type PlanFacts,
   type PlanStudentFact,
-  type Snapshot,
 } from './rollover-rules.js';
 import { ensureCombination } from '../academic/catalog.js';
 import { semesterName } from '../../common/utils/semester-name.js';
 import { CLASS_NAME_SELECT, CLASS_ORDER, className, classNameOf, classSection } from '../academic/class-name.js';
 import { adjustmentClasses } from '../scores/adjustment-class.js';
 import { loadTermSnapshots } from '../term-results/term-snapshots.js';
+import { contentItems, idsOf, items, summaryOf, type RolloverItem, type YearContent } from './rollover-items.js';
 
-// Những gì một lần chuyển năm học đã tạo (cột year_rollovers.created): để hoàn tác và kiểm tra "chưa có dữ liệu mới".
-interface RolloverCreated extends Snapshot {
-  semesterIds: string[];
-  classMap: Record<string, string>; // lớp năm cũ → lớp kế tiếp ở năm mới
-  graduated: { enrollmentId: string; studentId: string }[];
-  pendingStudentIds: string[];
-  lockedUsers: { id: string; previous: 'ACTIVE' | 'PENDING' }[];
-}
+// Một lần chuyển kèm các bản ghi nó tạo ra (rollover_items).
+const ROLLOVER_INCLUDE = { fromYear: true, toYear: true, items: { select: { itemType: true, itemId: true } } } satisfies Prisma.YearRolloverInclude;
+type RolloverRow = Prisma.YearRolloverGetPayload<{ include: typeof ROLLOVER_INCLUDE }>;
 
 interface FromYear {
   id: bigint;
@@ -78,7 +73,6 @@ interface Facts {
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const dateOf = (s: string) => new Date(`${s}T00:00:00.000Z`);
-const json = (v: unknown) => v as Prisma.InputJsonValue;
 const NOT_CURRENT = 'Chưa có năm học hiện hành';
 
 // Kết thúc năm học và chuyển sang năm mới (bước 35). Trình hướng dẫn chỉ BGH chạy được (academic:manage + score:read:all,
@@ -104,7 +98,7 @@ export class RolloverService {
       this.prisma.schoolYear.findFirst({ where: { isCurrent: true } }),
       this.prisma.yearRollover.findFirst({
         orderBy: { id: 'desc' },
-        include: { fromYear: true, actor: { select: { fullName: true } } },
+        include: { ...ROLLOVER_INCLUDE, actor: { select: { fullName: true } } },
       }),
     ]);
     let latestDto: RolloverStatusDto['latest'] = null;
@@ -113,11 +107,11 @@ export class RolloverService {
       latestDto = {
         id: latest.id.toString(),
         fromYearName: latest.fromYear.name,
-        toYearName: latest.toYearName,
+        toYearName: await this.toYearName(latest),
         performedAt: latest.performedAt.toISOString(),
         performedByName: latest.actor?.fullName ?? null,
         undoneAt: latest.undoneAt?.toISOString() ?? null,
-        summary: canRun ? (latest.summary as unknown as RolloverSummaryDto) : null,
+        summary: canRun ? summaryOf(latest.items) : null,
         undoUntil: new Date(latest.performedAt.getTime() + UNDO_WINDOW_MS).toISOString(),
         canUndo: canRun && blockers.length === 0,
         undoBlockers: canRun ? blockers : [],
@@ -236,7 +230,7 @@ export class RolloverService {
   async run(actor: AuthUser, plan: RolloverPlan, ip?: string): Promise<RolloverStatusDto> {
     this.assertCanRun(actor);
     const from = await this.currentYearOrThrow();
-    const { errors, summary } = await this.validate(from, plan);
+    const { errors, summary, groups, check } = await this.validate(from, plan);
     if (errors.length > 0) throw new BadRequestException(errors.slice(0, 5).join('; '));
 
     const today = vnToday();
@@ -312,28 +306,35 @@ export class RolloverService {
           await tx.schoolYear.update({ where: { id: from.id }, data: { isCurrent: false } });
           await tx.schoolYear.update({ where: { id: year.id }, data: { isCurrent: true } });
 
-          const snapshot = await this.snapshotOf(tx, year.id);
-          const classMap: Record<string, string> = {};
-          for (const c of plan.classes) {
-            if (c.fromClassId && c.key.startsWith('c')) classMap[c.fromClassId] = classId.get(c.key)!.toString();
-          }
-          const created: RolloverCreated = {
-            ...snapshot,
-            semesterIds: semesters.map((s) => s.id.toString()),
-            classMap,
-            graduated: graduatedRows.map((g) => ({ enrollmentId: g.id.toString(), studentId: g.studentId.toString() })),
-            pendingStudentIds: plan.students.filter((s) => s.action === 'PENDING').map((s) => s.studentId),
-            lockedUsers: [],
-          };
+          const enrolled = await tx.classEnrollment.findMany({ where: { class: { schoolYearId: year.id } }, select: { id: true, studentId: true } });
+          const enrollmentOf = new Map(enrolled.map((e) => [e.studentId.toString(), e.id]));
+          const enrollmentsOf = (ids: string[]) => ids.map((id) => enrollmentOf.get(id)!);
+          const countOf = new Map(check.items.map((i) => [i.key, i.count]));
           const rollover = await tx.yearRollover.create({
             data: {
               fromYearId: from.id,
               toYearId: year.id,
-              toYearName: year.name,
               performedBy: BigInt(actor.id),
-              skips: json(plan.skips),
-              summary: json(summary),
-              created: json(created),
+              // Chỉ ghi mục thật sự còn dở mà BGH chấp nhận bỏ qua.
+              skips: {
+                createMany: {
+                  data: plan.skips.filter((s) => countOf.has(s.key)).map((s) => ({ checkKey: s.key, affectedCount: countOf.get(s.key)!, reason: s.reason.trim() })),
+                  skipDuplicates: true,
+                },
+              },
+              items: {
+                createMany: {
+                  data: [
+                    ...contentItems(await this.contentOf(tx, year.id)),
+                    ...items('PROMOTED', enrollmentsOf(groups.promoted)),
+                    ...items('REPEATED', enrollmentsOf(groups.repeated)),
+                    ...items('GRADUATED', graduatedRows.map((g) => g.id)),
+                    ...items('PENDING', groups.pending),
+                    ...items('LEFT', groups.left),
+                    ...items('REASSIGNED', groups.reassigned),
+                  ],
+                },
+              },
             },
           });
 
@@ -397,12 +398,13 @@ export class RolloverService {
 
   async undo(actor: AuthUser, id: string, ip?: string): Promise<RolloverStatusDto> {
     this.assertCanRun(actor);
-    const rollover = await this.prisma.yearRollover.findUnique({ where: { id: parseId(id) }, include: { fromYear: true } });
+    const rollover = await this.prisma.yearRollover.findUnique({ where: { id: parseId(id) }, include: ROLLOVER_INCLUDE });
     if (!rollover) throw new NotFoundException('Không tìm thấy lần chuyển năm học');
     const blockers = await this.undoBlockersOf(rollover);
     if (blockers.length > 0) throw new ConflictException(`Không hoàn tác được: ${blockers.join('; ')}`);
-    const created = rollover.created as unknown as RolloverCreated;
     const toYearId = rollover.toYearId!;
+    const toYearName = rollover.toYear!.name;
+    const graduatedIds = idsOf(rollover.items, 'GRADUATED', 'PLACED_GRADUATED');
     const recipients = new Set<string>();
     await this.prisma.$transaction(
       async (tx) => {
@@ -418,8 +420,9 @@ export class RolloverService {
         for (const t of teachers) recipients.add(t.teacherId.toString());
         const homerooms = await tx.schoolClass.findMany({ where: { schoolYearId: toYearId, homeroomTeacherId: { not: null } }, select: { homeroomTeacherId: true } });
         for (const h of homerooms) recipients.add(h.homeroomTeacherId!.toString());
-        for (const g of created.graduated) recipients.add(g.studentId);
-        for (const p of created.pendingStudentIds) recipients.add(p);
+        const graduated = await tx.classEnrollment.findMany({ where: { id: { in: graduatedIds } }, select: { studentId: true } });
+        for (const g of graduated) recipients.add(g.studentId.toString());
+        for (const p of idsOf(rollover.items, 'PENDING')) recipients.add(p.toString());
 
         await tx.teachingAssignment.deleteMany({ where: { class: { schoolYearId: toYearId } } });
         await tx.classPeriodQuota.deleteMany({ where: { class: { schoolYearId: toYearId } } });
@@ -427,11 +430,11 @@ export class RolloverService {
         await tx.classEnrollment.deleteMany({ where: { class: { schoolYearId: toYearId } } });
         await tx.schoolClass.deleteMany({ where: { schoolYearId: toYearId } });
         await tx.classEnrollment.updateMany({
-          where: { id: { in: created.graduated.map((g) => BigInt(g.enrollmentId)) }, status: 'GRADUATED' },
+          where: { id: { in: graduatedIds }, status: 'GRADUATED' },
           data: { status: 'STUDYING', leftAt: null, note: null },
         });
         for (const prev of ['ACTIVE', 'PENDING'] as const) {
-          const ids = created.lockedUsers.filter((u) => u.previous === prev).map((u) => BigInt(u.id));
+          const ids = idsOf(rollover.items, `LOCKED_${prev}`);
           if (ids.length) await tx.user.updateMany({ where: { id: { in: ids }, status: 'LOCKED' }, data: { status: prev } });
         }
         await tx.schoolYear.update({ where: { id: toYearId }, data: { isCurrent: false } });
@@ -443,8 +446,8 @@ export class RolloverService {
     await this.notifications.notify(
       [...recipients].map((uid) => ({
         userId: uid,
-        title: `Đã hoàn tác chuyển sang năm học ${rollover.toYearName}`,
-        body: `Ban giám hiệu đã hoàn tác chuyển năm học; năm học ${rollover.fromYear.name} vẫn đang là năm hiện hành. Thông báo về lớp năm ${rollover.toYearName} trước đó không còn hiệu lực.`,
+        title: `Đã hoàn tác chuyển sang năm học ${toYearName}`,
+        body: `Ban giám hiệu đã hoàn tác chuyển năm học; năm học ${rollover.fromYear.name} vẫn đang là năm hiện hành. Thông báo về lớp năm ${toYearName} trước đó không còn hiệu lực.`,
       })),
       'web',
     );
@@ -456,11 +459,11 @@ export class RolloverService {
       targetId: rollover.fromYearId.toString(),
       params: {
         from: rollover.fromYear.name,
-        to: rollover.toYearName,
-        classes: created.classes.length,
-        enrollments: created.enrollmentIds.length,
-        graduated: created.graduated.length,
-        unlocked: created.lockedUsers.length,
+        to: toYearName,
+        classes: idsOf(rollover.items, 'CLASS').length,
+        enrollments: idsOf(rollover.items, 'PROMOTED', 'REPEATED', 'PLACED').length,
+        graduated: graduatedIds.length,
+        unlocked: idsOf(rollover.items, 'LOCKED_ACTIVE', 'LOCKED_PENDING').length,
       },
       ok: true,
       ip,
@@ -496,7 +499,7 @@ export class RolloverService {
     const notices: { userId: string; title: string; body: string }[] = [];
     const result = await this.prisma.$transaction(async (tx) => {
       const rollover = await tx.yearRollover.findUniqueOrThrow({ where: { id: rolloverId } });
-      const created = rollover.created as unknown as RolloverCreated;
+      const added: RolloverItem[] = [];
       let placed = 0;
       let graduated = 0;
       for (const item of input.items) {
@@ -505,19 +508,19 @@ export class RolloverService {
           const row = await tx.classEnrollment.create({
             data: { studentId: BigInt(item.studentId), classId: BigInt(cls.id), note: item.note?.trim() || null },
           });
-          created.enrollmentIds.push(row.id.toString());
+          added.push(...items('PLACED', [row.id]));
           notices.push({ userId: item.studentId, title: `Đã có lớp năm học ${view.toYearName}`, body: `Lớp của em năm học ${view.toYearName}: ${cls.name}.` });
           placed++;
         } else {
           const old = await tx.classEnrollment.findFirstOrThrow({ where: { studentId: BigInt(item.studentId), class: { schoolYearId: rollover.fromYearId }, status: 'STUDYING' } });
           await tx.classEnrollment.update({ where: { id: old.id }, data: { status: 'GRADUATED', leftAt, note: `Ra trường sau năm học ${view.fromYearName}` } });
-          created.graduated.push({ enrollmentId: old.id.toString(), studentId: item.studentId });
+          added.push(...items('PLACED_GRADUATED', [old.id]));
           notices.push({ userId: item.studentId, title: `Em đã hoàn thành năm học ${view.fromYearName}`, body: 'Chúc mừng em đã hoàn thành chương trình. Tài khoản của em vẫn xem được điểm một thời gian, sau đó tự khoá.' });
           graduated++;
         }
       }
-      // Bản chụp lúc chuyển gồm cả các em xếp sau, để hoàn tác (nếu còn trong 24 giờ) không coi đây là dữ liệu mới.
-      await tx.yearRollover.update({ where: { id: rollover.id }, data: { created: json(created) } });
+      // Ghi cả các em xếp sau, để hoàn tác (nếu còn trong 24 giờ) không coi đây là dữ liệu mới.
+      await tx.rolloverItem.createMany({ data: added.map((i) => ({ ...i, rolloverId: rollover.id })) });
       return { placed, graduated };
     });
     await this.notifications.notify(notices, 'web');
@@ -545,11 +548,7 @@ export class RolloverService {
         await tx.user.update({ where: { id: r.studentId }, data: { status: 'LOCKED' } });
         await tx.userToken.updateMany({ where: { purpose: 'REFRESH', userId: r.studentId, revokedAt: null }, data: { revokedAt: new Date() } });
         const rollover = await tx.yearRollover.findFirst({ where: { fromYearId: r.class.schoolYearId, undoneAt: null } });
-        if (rollover) {
-          const created = rollover.created as unknown as RolloverCreated;
-          created.lockedUsers.push({ id: r.studentId.toString(), previous });
-          await tx.yearRollover.update({ where: { id: rollover.id }, data: { created: json(created) } });
-        }
+        if (rollover) await tx.rolloverItem.createMany({ data: items(`LOCKED_${previous}`, [r.studentId]).map((i) => ({ ...i, rolloverId: rollover.id })), skipDuplicates: true });
       });
       locked++;
     }
@@ -561,6 +560,16 @@ export class RolloverService {
   }
 
   // ───────────── Nội bộ ─────────────
+
+  // Tên năm đến; hoàn tác đã xoá năm đó thì lấy theo nhật ký lúc chuyển (nhật ký đã dọn thì theo tên gợi ý).
+  private async toYearName(r: RolloverRow): Promise<string> {
+    if (r.toYear) return r.toYear.name;
+    const log = await this.prisma.auditLog.findFirst({
+      where: { action: 'academic.year_rollover', targetId: r.fromYearId, payload: { path: ['params', 'rollover'], equals: r.id.toString() } },
+      select: { payload: true },
+    });
+    return (log?.payload as { params?: { to?: string } } | undefined)?.params?.to ?? suggestYearName(r.fromYear.name);
+  }
 
   private canRun(actor: AuthUser): boolean {
     return can(actor, 'academic:manage') && can(actor, 'score:read:all');
@@ -728,11 +737,11 @@ export class RolloverService {
       if (i.hard) errors.push(`${i.label}: ${i.count}. Cần hoàn tất trước khi chuyển năm học`);
       else if (!skipped.get(i.key)?.trim()) errors.push(`${i.label}: ${i.count}. Hoàn tất hoặc ghi lý do bỏ qua`);
     }
-    return { ...result, errors: [...errors, ...result.errors] };
+    return { ...result, check, errors: [...errors, ...result.errors] };
   }
 
-  // Ảnh chụp dữ liệu năm mới để so sánh khi hoàn tác.
-  private async snapshotOf(db: Prisma.TransactionClient | PrismaService, yearId: bigint): Promise<Snapshot & { enrollmentsNotStudying: number }> {
+  // Nội dung năm mới, để ghi lại lúc chuyển và so sánh khi hoàn tác.
+  private async contentOf(db: Prisma.TransactionClient | PrismaService, yearId: bigint): Promise<YearContent & { enrollmentsNotStudying: number }> {
     const [classes, enrollments, gradeQuotas, classQuotas, assignments] = await Promise.all([
       db.schoolClass.findMany({ where: { schoolYearId: yearId }, select: { id: true, ...CLASS_NAME_SELECT, homeroomTeacherId: true, combination: { select: { name: true } }, sessions: true } }),
       db.classEnrollment.findMany({ where: { class: { schoolYearId: yearId } }, select: { id: true, status: true } }),
@@ -750,18 +759,17 @@ export class RolloverService {
     };
   }
 
-  private async undoBlockersOf(r: { id: bigint; fromYearId: bigint; toYearId: bigint | null; performedAt: Date; undoneAt: Date | null; created: Prisma.JsonValue }): Promise<string[]> {
+  private async undoBlockersOf(r: RolloverRow): Promise<string[]> {
     if (r.undoneAt) return ['Lần chuyển năm học này đã được hoàn tác'];
     if (!r.toYearId) return ['Năm học mới không còn'];
     const toYearId = r.toYearId;
-    const created = r.created as unknown as RolloverCreated;
     const sem = { semester: { schoolYearId: toYearId } };
     const cls = { class: { schoolYearId: toYearId } };
     const [toYear, later, current, assessments, timetables, conduct, terms, deadlines, locks, transfers, reopens, adjustments, announcements, events, quizzes, library, reportPeriods, reportCards] =
       await Promise.all([
         this.prisma.schoolYear.findUnique({ where: { id: toYearId }, select: { isCurrent: true } }),
         this.prisma.yearRollover.count({ where: { fromYearId: toYearId, undoneAt: null } }),
-        this.snapshotOf(this.prisma, toYearId),
+        this.contentOf(this.prisma, toYearId),
         this.prisma.assessment.count({ where: sem }),
         this.prisma.timetable.count({ where: sem }),
         this.prisma.conductRating.count({ where: sem }),
@@ -785,7 +793,7 @@ export class RolloverService {
       undone: false,
       toYearIsCurrent: !!toYear?.isCurrent,
       laterRollover: later > 0,
-      snapshot: created,
+      items: r.items,
       current,
       newData: {
         'đợt thi': assessments,
@@ -814,17 +822,28 @@ export class RolloverService {
     if (!rollover || !current) return { rolloverId: null, fromYearName: null, toYearName: current?.name ?? null, electiveBelow, students: [], classes: [] };
     const [facts, placed, classes] = await Promise.all([
       this.facts(rollover.fromYear),
-      this.prisma.classEnrollment.findMany({ where: { class: { schoolYearId: current.id } }, select: { studentId: true } }),
+      this.prisma.classEnrollment.findMany({ where: { class: { schoolYearId: current.id } }, select: { studentId: true, classId: true } }),
       this.prisma.schoolClass.findMany({ where: { schoolYearId: current.id }, include: { grade: true }, orderBy: CLASS_ORDER }),
     ]);
     const placedIds = new Set(placed.map((p) => p.studentId.toString()));
-    const classMap = (rollover.created as unknown as RolloverCreated).classMap ?? {};
+    const nextOf = new Map(facts.classes.map((c) => [c.id, nextClassName(c.name, c.gradeLevel).name]));
     const classList = classes.map((c) => ({ id: c.id.toString(), name: className(c), gradeLevel: c.grade.level }));
+    // Lớp kế tiếp của một lớp cũ: theo tên (10A1 → 11A1); đã đổi tên thì là lớp mới đang có nhiều bạn cùng lớp cũ lên nhất.
+    const levelOf = new Map(classList.map((c) => [c.id, c.gradeLevel]));
+    const newClassOf = new Map(placed.map((p) => [p.studentId.toString(), p.classId.toString()]));
+    const votes = new Map<string, Map<string, number>>();
+    for (const s of facts.students) {
+      const to = newClassOf.get(s.studentId);
+      if (!to || (levelOf.get(to) ?? 0) <= s.gradeLevel) continue;
+      const count = votes.get(s.fromClassId) ?? new Map<string, number>();
+      votes.set(s.fromClassId, count.set(to, (count.get(to) ?? 0) + 1));
+    }
+    const byMajority = new Map([...votes].map(([id, count]) => [id, [...count].sort((a, b) => b[1] - a[1])[0]![0]]));
     const students = facts.students
       .filter((s) => s.status === 'STUDYING' && !placedIds.has(s.studentId))
       .map((s) => {
         let suggestedClassId: string | null = null;
-        if (s.group === 'PROMOTE') suggestedClassId = classMap[s.fromClassId] ?? null;
+        if (s.group === 'PROMOTE') suggestedClassId = classList.find((c) => c.name.toLowerCase() === nextOf.get(s.fromClassId)?.toLowerCase())?.id ?? byMajority.get(s.fromClassId) ?? null;
         if (s.group === 'REPEAT') {
           const same = classList.filter((c) => c.gradeLevel === s.gradeLevel);
           suggestedClassId = (same.find((c) => c.name.toLowerCase() === s.fromClassName.toLowerCase()) ?? same[0])?.id ?? null;

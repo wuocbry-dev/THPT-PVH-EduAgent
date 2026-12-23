@@ -177,6 +177,7 @@ model User {
   cancelledAssessments Assessment[]    @relation("AssessmentCanceller")
   postRevisions        PostRevision[]  @relation("PostRevisionEditor")
   rollovers            YearRollover[]  @relation("RolloverActor")
+  rolloversUndone      YearRollover[]  @relation("RolloverUndoer")
   agentFeedback        AgentFeedback[] @relation("AgentFeedbackUser")
 
   @@map("users")
@@ -2585,23 +2586,48 @@ model YearRollover {
   id          BigInt    @id @default(autoincrement())
   fromYearId  BigInt    @map("from_year_id")
   toYearId    BigInt?   @map("to_year_id")
-  toYearName  String    @map("to_year_name") @db.VarChar(20)
   performedBy BigInt?   @map("performed_by")
   performedAt DateTime  @default(now()) @map("performed_at") @db.Timestamptz
   undoneAt    DateTime? @map("undone_at") @db.Timestamptz
   undoneBy    BigInt?   @map("undone_by")
-  // Các mục kiểm tra BGH bỏ qua, kèm lý do: [{ key, count, reason }].
-  skips       Json
-  // Số lượng theo nhóm (lên lớp, ở lại, chờ, ra trường, xếp lại khác lớp kế tiếp…).
-  summary     Json
-  created     Json
 
-  fromYear SchoolYear  @relation("RolloverFrom", fields: [fromYearId], references: [id])
-  toYear   SchoolYear? @relation("RolloverTo", fields: [toYearId], references: [id], onDelete: SetNull)
-  actor    User?       @relation("RolloverActor", fields: [performedBy], references: [id], onDelete: SetNull)
+  fromYear SchoolYear     @relation("RolloverFrom", fields: [fromYearId], references: [id])
+  toYear   SchoolYear?    @relation("RolloverTo", fields: [toYearId], references: [id], onDelete: SetNull)
+  actor    User?          @relation("RolloverActor", fields: [performedBy], references: [id], onDelete: SetNull)
+  undoer   User?          @relation("RolloverUndoer", fields: [undoneBy], references: [id], onDelete: SetNull)
+  items    RolloverItem[]
+  skips    RolloverSkip[]
 
   @@index([fromYearId])
+  @@index([toYearId])
+  @@index([performedBy])
+  @@index([undoneBy])
   @@map("year_rollovers")
+}
+
+// Bản ghi do một lần chuyển năm tạo ra (loại ở rollover-items.ts), để hoàn tác và kiểm "chưa có dữ liệu mới".
+model RolloverItem {
+  rolloverId BigInt @map("rollover_id")
+  itemType   String @map("item_type") @db.VarChar(30)
+  itemId     BigInt @map("item_id")
+
+  rollover YearRollover @relation(fields: [rolloverId], references: [id], onDelete: Cascade)
+
+  @@id([rolloverId, itemType, itemId])
+  @@map("rollover_items")
+}
+
+// Mục kiểm tra BGH chấp nhận bỏ qua khi chuyển năm, kèm lý do.
+model RolloverSkip {
+  rolloverId    BigInt @map("rollover_id")
+  checkKey      String @map("check_key") @db.VarChar(40)
+  affectedCount Int    @map("affected_count")
+  reason        String @db.VarChar(300)
+
+  rollover YearRollover @relation(fields: [rolloverId], references: [id], onDelete: Cascade)
+
+  @@id([rolloverId, checkKey])
+  @@map("rollover_skips")
 }
 
 // Bước 43 – hàng đợi email thông báo. Không lưu toàn văn: chỉ tiêu đề đã cắt, trích ≤ 200 ký tự, đường dẫn trang trên cổng.

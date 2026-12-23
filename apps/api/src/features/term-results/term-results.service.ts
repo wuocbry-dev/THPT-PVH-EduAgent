@@ -28,7 +28,6 @@ import {
   type RankingRules,
   type ResultLevel,
   type RosterMarkDto,
-  type ScoreFormula,
   type ScoreView,
   type StudentTitle,
   type HomeroomProblem,
