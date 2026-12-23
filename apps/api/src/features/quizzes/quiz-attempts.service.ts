@@ -18,20 +18,30 @@ import type { AnswerInput, AvailableQuery, SubmitInput } from './dto/quizzes.dto
 import { acceptsAnswers, attemptDeadline, canTake, grade, openQuizWhere, quizWindow, shuffled, type QuizStudent } from './quiz-rules.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { CLASS_NAME_SELECT, className } from '../academic/class-name.js';
+import { GRADE_LEVEL, gradeLevelsOf } from '../academic/grade.js';
+import { attemptResults } from './quiz-results.js';
 
 const SUMMARY_INCLUDE = {
   subject: { select: { name: true } },
+  grade: GRADE_LEVEL,
+  grades: { select: { grade: GRADE_LEVEL } },
   libraryItem: { select: { title: true } },
   creator: { select: { fullName: true } },
   classes: { select: { classId: true, class: { select: { ...CLASS_NAME_SELECT } } } },
   _count: { select: { questions: true } },
 } satisfies Prisma.QuizInclude;
 
-type AttemptRow = Prisma.QuizAttemptGetPayload<{ include: { quiz: true; answers: true } }>;
+// Lần làm kèm câu và đáp án theo đúng thứ tự đã xáo trộn lúc bắt đầu.
+const ATTEMPT_INCLUDE = {
+  quiz: true,
+  questions: { orderBy: { position: 'asc' }, include: { question: true } },
+  options: { orderBy: { position: 'asc' }, include: { option: true } },
+} satisfies Prisma.QuizAttemptInclude;
+type AttemptRow = Prisma.QuizAttemptGetPayload<{ include: typeof ATTEMPT_INCLUDE }>;
 
 // Trắc nghiệm ôn tập – phía học sinh (bước 22). Chấm ở server; đề gửi xuống không bao giờ có đáp án đúng. Hạn nộp tính ở
 // server lúc bắt đầu; quá hạn (cộng thời gian bù mạng) thì bài tự nộp với các câu đã lưu, không nhận câu trả lời mới.
-// Chỉ ghi quiz_attempts/quiz_answers: KHÔNG đụng bảng scores (điểm học tập chính thức).
+// Chỉ ghi các bảng quiz_attempt*: KHÔNG đụng bảng scores (điểm học tập chính thức).
 @Injectable()
 export class QuizAttemptsService {
   constructor(
@@ -50,6 +60,7 @@ export class QuizAttemptsService {
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
+    const results = await attemptResults(this.prisma, rows.flatMap((q) => q.attempts.filter((a) => a.submittedAt).map((a) => a.id)));
     return rows.map((q) => {
       const open = q.attempts.find((a) => !a.submittedAt);
       return {
@@ -58,9 +69,9 @@ export class QuizAttemptsService {
         description: q.description,
         subjectId: q.subjectId.toString(),
         subjectName: q.subject.name,
-        gradeLevel: q.gradeLevel,
+        gradeLevel: q.grade.level,
         audience: q.audience as QuizAvailableDto['audience'],
-        audienceLabel: libraryAudienceLabel(q.audience, q.gradeLevels, q.classes.map((c) => className(c.class))),
+        audienceLabel: libraryAudienceLabel(q.audience, gradeLevelsOf(q), q.classes.map((c) => className(c.class))),
         durationMinutes: q.durationMinutes,
         maxAttempts: q.maxAttempts,
         questionCount: q._count.questions,
@@ -76,7 +87,7 @@ export class QuizAttemptsService {
           id: a.id.toString(),
           startedAt: a.startedAt.toISOString(),
           submittedAt: a.submittedAt?.toISOString() ?? null,
-          score: a.score === null ? null : Number(a.score),
+          score: results.get(a.id)?.score ?? null,
         })),
         inProgressId: open?.id.toString() ?? null,
         attemptsLeft: q.maxAttempts === null ? null : Math.max(0, q.maxAttempts - q.attempts.length),
@@ -90,12 +101,13 @@ export class QuizAttemptsService {
     const uid = BigInt(user.id);
     const quiz = await this.prisma.quiz.findUnique({
       where: { id: parseId(quizId) },
-      include: { classes: { select: { classId: true } }, questions: { include: { options: { orderBy: { position: 'asc' } } }, orderBy: { position: 'asc' } } },
+      include: { grades: { select: { grade: GRADE_LEVEL } }, classes: { select: { classId: true } }, questions: { include: { options: { orderBy: { position: 'asc' } } }, orderBy: { position: 'asc' } } },
     });
     if (!quiz || quiz.status !== 'PUBLISHED') throw new NotFoundException('Không tìm thấy bài ôn tập');
-    if (!canTake(student, { ...quiz, classIds: quiz.classes.map((c) => c.classId) })) throw new ForbiddenException('Bài ôn tập này không dành cho lớp của em');
+    if (!canTake(student, { ...quiz, gradeLevels: gradeLevelsOf(quiz), classIds: quiz.classes.map((c) => c.classId) })) throw new ForbiddenException('Bài ôn tập này không dành cho lớp của em');
     // Bước 37: trước giờ mở bài không hiện (như không có); sau giờ đóng không bắt đầu lần mới.
-    const window = quizWindow(quiz);
+    const now = new Date();
+    const window = quizWindow(quiz, now);
     if (window === 'UPCOMING') throw new NotFoundException('Không tìm thấy bài ôn tập');
 
     await this.finalizeExpired({ quizId: quiz.id, studentId: uid });
@@ -114,10 +126,7 @@ export class QuizAttemptsService {
     if (quiz.questions.length === 0) throw new ConflictException('Bài ôn tập chưa có câu hỏi');
 
     const questions = quiz.shuffleQuestions ? shuffled(quiz.questions) : quiz.questions;
-    const optionOrder = Object.fromEntries(
-      questions.map((q) => [q.id.toString(), (quiz.shuffleOptions ? shuffled(q.options) : q.options).map((o) => o.id.toString())]),
-    );
-    const now = new Date();
+    const options = questions.flatMap((q) => (quiz.shuffleOptions ? shuffled(q.options) : q.options).map((o, i) => ({ optionId: o.id, position: i + 1 })));
     try {
       const attempt = await this.prisma.quizAttempt.create({
         data: {
@@ -126,9 +135,8 @@ export class QuizAttemptsService {
           startedAt: now,
           // Hạn chốt lúc bắt đầu (thời lượng và giờ đóng); sửa giờ đóng về sau không cắt ngang lần này.
           deadline: attemptDeadline(now, quiz.durationMinutes, quiz.closesAt),
-          questionOrder: questions.map((q) => q.id),
-          optionOrder,
-          totalCount: questions.length,
+          questions: { createMany: { data: questions.map((q, i) => ({ questionId: q.id, position: i + 1 })) } },
+          options: { createMany: { data: options } },
         },
       });
       return this.view(user, attempt.id.toString());
@@ -188,7 +196,7 @@ export class QuizAttemptsService {
   }
 
   private async own(user: AuthUser, attemptId: string): Promise<AttemptRow> {
-    const attempt = await this.prisma.quizAttempt.findUnique({ where: { id: parseId(attemptId) }, include: { quiz: true, answers: true } });
+    const attempt = await this.prisma.quizAttempt.findUnique({ where: { id: parseId(attemptId) }, include: ATTEMPT_INCLUDE });
     if (!attempt || attempt.studentId.toString() !== user.id) throw new NotFoundException('Không tìm thấy lần làm bài');
     return attempt;
   }
@@ -213,63 +221,35 @@ export class QuizAttemptsService {
   // Lưu câu trả lời: câu phải thuộc lần làm này, đáp án phải thuộc câu đó.
   private async store(attempt: AttemptRow, answers: AnswerInput[]): Promise<void> {
     if (answers.length === 0) return;
-    const order = attempt.optionOrder as Record<string, string[]>;
     for (const a of answers) {
-      const allowed = order[a.questionId];
-      if (!allowed) throw new NotFoundException('Câu hỏi không thuộc bài này');
+      const allowed = attempt.options.filter((o) => o.option.questionId.toString() === a.questionId).map((o) => o.optionId.toString());
+      if (!attempt.questions.some((q) => q.questionId.toString() === a.questionId)) throw new NotFoundException('Câu hỏi không thuộc bài này');
       if (a.optionIds.some((o) => !allowed.includes(o))) throw new ConflictException('Đáp án không thuộc câu hỏi này');
     }
-    await this.prisma.$transaction(
-      answers.map((a) => {
-        const optionIds = [...new Set(a.optionIds)].map((o) => BigInt(o));
-        const key = { attemptId: attempt.id, questionId: BigInt(a.questionId) };
-        return this.prisma.quizAnswer.upsert({ where: { attemptId_questionId: key }, update: { optionIds }, create: { ...key, optionIds } });
-      }),
-    );
-  }
-
-  // Chấm và khoá lần làm (cập nhật có điều kiện: hai yêu cầu nộp cùng lúc chỉ chấm một lần).
-  private async finalize(attemptId: bigint, auto: boolean): Promise<AttemptRow> {
     await this.prisma.$transaction(async (tx) => {
-      const attempt = await tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: { answers: true } });
-      if (attempt.submittedAt) return;
-      const correct = await tx.quizOption.findMany({
-        where: { questionId: { in: attempt.questionOrder }, isCorrect: true },
-        select: { id: true, questionId: true },
-      });
-      const graded = grade(
-        attempt.questionOrder.map((qid) => ({
-          questionId: qid,
-          selected: attempt.answers.find((a) => a.questionId === qid)?.optionIds ?? [],
-          correct: correct.filter((c) => c.questionId === qid).map((c) => c.id),
-        })),
-      );
-      const { count } = await tx.quizAttempt.updateMany({
-        where: { id: attemptId, submittedAt: null },
-        data: {
-          submittedAt: new Date(),
-          autoSubmitted: auto,
-          correctCount: graded.correctCount,
-          score: quizScore(graded.correctCount, attempt.totalCount),
-        },
-      });
-      if (count !== 1) return;
-      for (const a of attempt.answers) {
-        await tx.quizAnswer.update({
-          where: { attemptId_questionId: { attemptId, questionId: a.questionId } },
-          data: { isCorrect: graded.perQuestion.get(a.questionId.toString()) ?? false },
-        });
+      // Kết quả tính từ các đáp án đã chọn nên khoá lần làm trước khi ghi: bài vừa nộp xong thì không đổi được nữa.
+      const open = await tx.$queryRaw<{ id: bigint }[]>`SELECT id FROM quiz_attempts WHERE id = ${attempt.id} AND submitted_at IS NULL FOR UPDATE`;
+      if (open.length === 0) throw new ConflictException('Bài đã nộp, không sửa được nữa');
+      const now = new Date();
+      for (const a of answers) {
+        const of = { attemptId: attempt.id, option: { questionId: BigInt(a.questionId) } };
+        const chosen = a.optionIds.map((o) => BigInt(o));
+        await tx.quizAttemptOption.updateMany({ where: { ...of, optionId: { notIn: chosen }, selectedAt: { not: null } }, data: { selectedAt: null } });
+        await tx.quizAttemptOption.updateMany({ where: { ...of, optionId: { in: chosen }, selectedAt: null }, data: { selectedAt: now } });
       }
     });
-    return this.prisma.quizAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: { quiz: true, answers: true } });
   }
 
-  private async toDto(attempt: AttemptRow): Promise<QuizAttemptDto> {
-    const questions = await this.prisma.quizQuestion.findMany({ where: { id: { in: attempt.questionOrder } }, include: { options: true } });
-    const order = attempt.optionOrder as Record<string, string[]>;
-    const ordered = attempt.questionOrder.map((qid) => questions.find((q) => q.id === qid)!).filter(Boolean);
-    const selectedOf = (qid: bigint) => (attempt.answers.find((a) => a.questionId === qid)?.optionIds ?? []).map(String);
-    const optionsOf = (q: (typeof questions)[number]) => (order[q.id.toString()] ?? []).map((oid) => q.options.find((o) => o.id.toString() === oid)!).filter(Boolean);
+  // Khoá lần làm (cập nhật có điều kiện: hai yêu cầu nộp cùng lúc chỉ nộp một lần). Đúng/sai và điểm tính lúc đọc từ các
+  // đáp án đã chọn; câu hỏi của bài đã có lượt làm bị khoá nên kết quả không đổi về sau.
+  private async finalize(attemptId: bigint, auto: boolean): Promise<AttemptRow> {
+    await this.prisma.quizAttempt.updateMany({ where: { id: attemptId, submittedAt: null }, data: { submittedAt: new Date(), autoSubmitted: auto } });
+    return this.prisma.quizAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: ATTEMPT_INCLUDE });
+  }
+
+  private toDto(attempt: AttemptRow): QuizAttemptDto {
+    const ordered = attempt.questions.map((q) => ({ ...q.question, options: attempt.options.filter((o) => o.option.questionId === q.questionId) }));
+    const selectedOf = (q: (typeof ordered)[number]) => q.options.filter((o) => o.selectedAt).map((o) => o.optionId.toString());
     const base = {
       id: attempt.id.toString(),
       quizId: attempt.quizId.toString(),
@@ -287,26 +267,33 @@ export class QuizAttemptsService {
         questions: ordered.map((q) => ({
           id: q.id.toString(),
           content: q.content,
-          multiple: q.options.filter((o) => o.isCorrect).length > 1,
-          options: optionsOf(q).map((o) => ({ id: o.id.toString(), content: o.content })),
-          selected: selectedOf(q.id),
+          multiple: q.options.filter((o) => o.option.isCorrect).length > 1,
+          options: q.options.map((o) => ({ id: o.optionId.toString(), content: o.option.content })),
+          selected: selectedOf(q),
         })),
       };
     }
     const show = attempt.quiz.showAnswers;
+    const graded = grade(
+      ordered.map((q) => ({
+        questionId: q.id,
+        selected: q.options.filter((o) => o.selectedAt).map((o) => o.optionId),
+        correct: q.options.filter((o) => o.option.isCorrect).map((o) => o.optionId),
+      })),
+    );
     return {
       ...base,
-      score: Number(attempt.score),
-      correctCount: attempt.correctCount ?? 0,
-      totalCount: attempt.totalCount,
+      score: quizScore(graded.correctCount, ordered.length),
+      correctCount: graded.correctCount,
+      totalCount: ordered.length,
       showAnswers: show,
       results: ordered.map((q) => ({
         id: q.id.toString(),
         content: q.content,
-        multiple: q.options.filter((o) => o.isCorrect).length > 1,
-        options: optionsOf(q).map((o) => ({ id: o.id.toString(), content: o.content, ...(show ? { correct: o.isCorrect } : {}) })),
-        selected: selectedOf(q.id),
-        isCorrect: attempt.answers.find((a) => a.questionId === q.id)?.isCorrect ?? false,
+        multiple: q.options.filter((o) => o.option.isCorrect).length > 1,
+        options: q.options.map((o) => ({ id: o.optionId.toString(), content: o.option.content, ...(show ? { correct: o.option.isCorrect } : {}) })),
+        selected: selectedOf(q),
+        isCorrect: graded.perQuestion.get(q.id.toString()) ?? false,
         ...(show ? { explanation: q.explanation } : {}),
       })),
     };

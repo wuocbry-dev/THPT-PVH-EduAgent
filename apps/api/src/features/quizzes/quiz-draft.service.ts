@@ -64,7 +64,7 @@ export class QuizDraftService {
       `Soạn ${input.count} câu hỏi trắc nghiệm theo đúng yêu cầu, chỉ trả về mảng JSON.`,
       {
         tools: 'none',
-        systemPrompt: quizDraftPrompt({ ...input, sourceTitle, text, subjectName: quiz.subject.name, gradeLevel: quiz.gradeLevel }),
+        systemPrompt: quizDraftPrompt({ ...input, sourceTitle, text, subjectName: quiz.subject.name, gradeLevel: quiz.grade.level }),
       },
     );
     const parsed = parseDraftQuestions(res.reply ?? '', input.type, input.count);

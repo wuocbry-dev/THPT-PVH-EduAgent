@@ -6,6 +6,9 @@ export const GRADE_LEVEL = { select: { level: true } } satisfies Prisma.GradeDef
 // Số khối của một dòng có quan hệ grade (null khi không gắn khối).
 export const levelOf = (row: { grade: { level: number } | null }): number | null => row.grade?.level ?? null;
 
+// Các khối của một dòng có bảng con danh sách khối (đối tượng GRADE), từ thấp tới cao.
+export const gradeLevelsOf = (row: { grades: { grade: { level: number } }[] }): number[] => row.grades.map((g) => g.grade.level).sort((a, b) => a - b);
+
 type GradeDb = Pick<Prisma.TransactionClient, 'grade'>;
 
 export async function gradeIdOf(db: GradeDb, level: number): Promise<bigint>;

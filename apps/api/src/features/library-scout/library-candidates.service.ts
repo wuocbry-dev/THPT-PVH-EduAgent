@@ -24,8 +24,7 @@ import { MediaService } from '../media/media.service.js';
 import { NotificationsService, vnDayMark } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import type { ApproveInput, CandidatesQuery, PreviewInput, RejectInput } from './dto/library-scout.dto.js';
-import { GRADE_LEVEL, levelOf } from '../academic/grade.js';
-import { gradeLevelsOf } from '../library/library-mappers.js';
+import { GRADE_LEVEL, gradeLevelsOf, levelOf } from '../academic/grade.js';
 import { PrivateFilesService } from '../private-files/private-files.service.js';
 
 const INCLUDE = {

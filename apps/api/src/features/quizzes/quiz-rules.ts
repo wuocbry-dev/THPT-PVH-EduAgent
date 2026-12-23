@@ -18,7 +18,7 @@ export function openQuizWhere(student: QuizStudent | null, now = new Date()): Pr
   const or: Prisma.QuizWhereInput[] = [{ audience: 'ALL' }];
   if (student) {
     or.push(
-      { audience: 'GRADE', gradeLevels: { has: student.gradeLevel } },
+      { audience: 'GRADE', grades: { some: { grade: { level: student.gradeLevel } } } },
       { audience: 'CLASS', classes: { some: { classId: student.classId } } },
     );
   }

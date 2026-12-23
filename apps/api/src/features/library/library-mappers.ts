@@ -4,7 +4,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { CLASS_NAME_SELECT, className } from '../academic/class-name.js';
-import { GRADE_LEVEL, levelOf } from '../academic/grade.js';
+import { GRADE_LEVEL, gradeLevelsOf, levelOf } from '../academic/grade.js';
 import { mediaUrl } from '../media/media-file.js';
 
 export const ITEM_INCLUDE = {
@@ -26,9 +26,6 @@ export const ITEM_INCLUDE = {
 export type ItemRow = Prisma.LibraryItemGetPayload<{ include: typeof ITEM_INCLUDE }>;
 
 const classNames = (row: ItemRow) => row.classes.map((c) => className(c.class)).sort((a, b) => a.localeCompare(b, 'vi'));
-
-// Các khối được xem (đối tượng GRADE), từ thấp tới cao.
-export const gradeLevelsOf = (row: { grades: { grade: { level: number } }[] }): number[] => row.grades.map((g) => g.grade.level).sort((a, b) => a - b);
 
 // Đổi bản ghi sang dữ liệu trả ra. Lượt đọc không lưu ở tài liệu mà cộng từ library_views, địa chỉ ảnh bìa suy ra từ media.
 @Injectable()

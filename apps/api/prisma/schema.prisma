@@ -968,6 +968,8 @@ model Grade {
   libraryCandidates      LibraryCandidate[]
   libraryCandidateGrades LibraryCandidateGrade[]
   libraryScoutRuns       LibraryScoutRun[]
+  quizzes                Quiz[]
+  quizGrades             QuizGrade[]
 
   @@map("grades")
 }
@@ -2289,10 +2291,9 @@ model Quiz {
   title            String          @db.VarChar(200)
   description      String?
   subjectId        BigInt          @map("subject_id")
-  gradeLevel       Int             @map("grade_level")
+  gradeId          BigInt          @map("grade_id")
   // Đối tượng làm bài, cùng mô hình với thư viện số (ALL/GRADE/CLASS; quiz không dùng TEACHERS_ONLY).
   audience         LibraryAudience @default(GRADE)
-  gradeLevels      Int[]           @default([]) @map("grade_levels")
   durationMinutes  Int?            @map("duration_minutes") @db.SmallInt
   maxAttempts      Int?            @map("max_attempts") @db.SmallInt
   shuffleQuestions Boolean         @default(false) @map("shuffle_questions")
@@ -2311,13 +2312,16 @@ model Quiz {
   updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz
 
   subject     Subject        @relation(fields: [subjectId], references: [id])
+  grade       Grade          @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   libraryItem LibraryItem?   @relation(fields: [libraryItemId], references: [id], onDelete: SetNull)
   creator     User           @relation("QuizCreator", fields: [createdBy], references: [id])
+  grades      QuizGrade[]
   classes     QuizClass[]
   questions   QuizQuestion[]
   attempts    QuizAttempt[]
 
-  @@index([status, gradeLevel])
+  @@index([subjectId])
+  @@index([gradeId])
   @@index([createdBy])
   @@index([libraryItemId])
   @@map("quizzes")
@@ -2342,9 +2346,9 @@ model QuizQuestion {
   content     String // HTML đã làm sạch (sanitizeContent, chỉ ảnh từ kho media của hệ thống)
   explanation String?
 
-  quiz    Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  options QuizOption[]
-  answers QuizAnswer[]
+  quiz     Quiz                  @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  options  QuizOption[]
+  attempts QuizAttemptQuestion[]
 
   @@unique([quizId, position])
   @@map("quiz_questions")
@@ -2357,7 +2361,8 @@ model QuizOption {
   content    String  @db.VarChar(1000)
   isCorrect  Boolean @default(false) @map("is_correct")
 
-  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  question QuizQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  attempts QuizAttemptOption[]
 
   @@unique([questionId, position])
   @@map("quiz_options")
@@ -2372,34 +2377,58 @@ model QuizAttempt {
   deadline      DateTime? @db.Timestamptz
   submittedAt   DateTime? @map("submitted_at") @db.Timestamptz
   autoSubmitted Boolean   @default(false) @map("auto_submitted")
-  questionOrder BigInt[]  @map("question_order")
-  optionOrder   Json      @map("option_order") // { [questionId]: optionId[] }
-  score         Decimal?  @db.Decimal(4, 2) // thang 10, chỉ để ôn tập
-  correctCount  Int?      @map("correct_count")
-  totalCount    Int       @map("total_count")
 
-  quiz    Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  student User         @relation("QuizAttemptStudent", fields: [studentId], references: [id], onDelete: Cascade)
-  answers QuizAnswer[]
+  quiz      Quiz                  @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student   User                  @relation("QuizAttemptStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  questions QuizAttemptQuestion[]
+  options   QuizAttemptOption[]
 
-  @@index([quizId, studentId])
-  @@index([studentId, startedAt])
+  @@index([quizId])
+  @@index([studentId])
+  @@index([studentId, startedAt], map: "quiz_attempts_student_started_idx")
   @@map("quiz_attempts")
 }
 
-model QuizAnswer {
-  attemptId  BigInt   @map("attempt_id")
-  questionId BigInt   @map("question_id")
-  optionIds  BigInt[] @map("option_ids")
-  isCorrect  Boolean? @map("is_correct") // chấm lúc nộp
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+// Câu của lần làm, theo thứ tự đã xáo trộn lúc bắt đầu.
+model QuizAttemptQuestion {
+  attemptId  BigInt @map("attempt_id")
+  questionId BigInt @map("question_id")
+  position   Int    @db.SmallInt
 
   attempt  QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@id([attemptId, questionId])
+  @@unique([attemptId, position])
   @@index([questionId])
-  @@map("quiz_answers")
+  @@map("quiz_attempt_questions")
+}
+
+// Đáp án của từng câu trong lần làm (thứ tự hiện, đã chọn lúc nào). Kết quả chấm tính lúc đọc, không lưu.
+model QuizAttemptOption {
+  attemptId  BigInt    @map("attempt_id")
+  optionId   BigInt    @map("option_id")
+  position   Int       @db.SmallInt
+  selectedAt DateTime? @map("selected_at") @db.Timestamptz
+
+  attempt QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  option  QuizOption  @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@id([attemptId, optionId])
+  @@index([optionId])
+  @@map("quiz_attempt_options")
+}
+
+model QuizGrade {
+  quizId  BigInt @map("quiz_id")
+  gradeId BigInt @map("grade_id")
+
+  quiz  Quiz  @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  grade Grade @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+
+  @@id([quizId, gradeId])
+  @@index([gradeId])
+  @@map("quiz_grades")
 }
 
 // ───────────── Bước 26 – trung tâm giám sát ─────────────

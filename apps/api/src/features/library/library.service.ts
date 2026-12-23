@@ -29,7 +29,8 @@ import { addDays, vnToday } from '../timetable/timetable-dates.js';
 import type { ListQuery, ReportInput } from './dto/library.dto.js';
 import { LibraryHideService } from './library-hide.service.js';
 import { canRead, libraryViewer, publishedWhere, type LibraryViewer } from './library-audience.js';
-import { gradeLevelsOf, ITEM_INCLUDE, LibraryMapper, type ItemRow } from './library-mappers.js';
+import { gradeLevelsOf } from '../academic/grade.js';
+import { ITEM_INCLUDE, LibraryMapper, type ItemRow } from './library-mappers.js';
 import { matchingItemIds } from './library-search.js';
 
 const HOME_LIMIT = 8;

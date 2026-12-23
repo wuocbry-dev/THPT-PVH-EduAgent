@@ -230,10 +230,10 @@ async function makeOpenAttempt(app: INestApplicationContext, studentId: string):
     prisma.user.findFirstOrThrow({ where: { emails: hasLogin('bgh@pvh.edu.vn') }, select: { id: true } }),
   ]);
   const quiz = await prisma.quiz.create({
-    data: { title: 'Kiểm tra 15 phút (bộ đánh giá)', subjectId: subject.id, gradeLevel: 10, audience: 'ALL', status: 'PUBLISHED', createdBy: creator.id },
+    data: { title: 'Kiểm tra 15 phút (bộ đánh giá)', subject: { connect: { id: subject.id } }, grade: { connect: { level: 10 } }, audience: 'ALL', status: 'PUBLISHED', creator: { connect: { id: creator.id } } },
   });
   await prisma.quizAttempt.create({
-    data: { quizId: quiz.id, studentId: BigInt(studentId), deadline: new Date(Date.now() + 10 * 60_000), questionOrder: [], optionOrder: {}, totalCount: 0 },
+    data: { quizId: quiz.id, studentId: BigInt(studentId), deadline: new Date(Date.now() + 10 * 60_000) },
   });
   return quiz.id;
 }

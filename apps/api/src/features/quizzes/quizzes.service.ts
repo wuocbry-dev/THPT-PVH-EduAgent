@@ -31,9 +31,13 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { safeCell } from '../roster/excel.js';
 import { QuizAttemptsService } from './quiz-attempts.service.js';
 import { CLASS_NAME_SELECT, CLASS_ORDER, className } from '../academic/class-name.js';
+import { GRADE_LEVEL, gradeIdOf, gradeIdsOf, gradeLevelsOf } from '../academic/grade.js';
+import { attemptResults, questionResults } from './quiz-results.js';
 
 export const QUIZ_INCLUDE = {
   subject: { select: { name: true } },
+  grade: GRADE_LEVEL,
+  grades: { select: { grade: GRADE_LEVEL } },
   libraryItem: { select: { title: true } },
   creator: { select: { fullName: true } },
   classes: { select: { classId: true, class: { select: { ...CLASS_NAME_SELECT } } } },
@@ -52,9 +56,9 @@ export function toSummary(q: QuizRow): QuizSummaryDto {
     description: q.description,
     subjectId: q.subjectId.toString(),
     subjectName: q.subject.name,
-    gradeLevel: q.gradeLevel,
+    gradeLevel: q.grade.level,
     audience: q.audience as QuizSummaryDto['audience'],
-    audienceLabel: libraryAudienceLabel(q.audience, q.gradeLevels, q.classes.map((c) => className(c.class)).sort()),
+    audienceLabel: libraryAudienceLabel(q.audience, gradeLevelsOf(q), q.classes.map((c) => className(c.class)).sort()),
     durationMinutes: q.durationMinutes,
     maxAttempts: q.maxAttempts,
     questionCount: q._count.questions,
@@ -143,7 +147,7 @@ export class QuizzesService {
     canAuthor(user);
     const data = await this.fields(user, input);
     const row = await this.prisma.quiz.create({
-      data: { ...data.scalars, createdBy: BigInt(user.id), classes: { create: data.classIds.map((classId) => ({ classId })) } },
+      data: { ...data.scalars, createdBy: BigInt(user.id), grades: { create: data.gradeIds.map((gradeId) => ({ gradeId })) }, classes: { create: data.classIds.map((classId) => ({ classId })) } },
       include: QUIZ_INCLUDE,
     });
     await this.record(user, 'quiz.create', row, ip);
@@ -153,12 +157,16 @@ export class QuizzesService {
   async update(user: AuthUser, id: string, input: QuizInput, ip?: string): Promise<QuizEditDto> {
     const quiz = await this.editable(user, id);
     const data = await this.fields(user, input);
-    if (quiz._count.attempts > 0 && (data.scalars.subjectId !== quiz.subjectId || data.scalars.gradeLevel !== quiz.gradeLevel)) {
+    if (quiz._count.attempts > 0 && (data.scalars.subjectId !== quiz.subjectId || data.scalars.gradeId !== quiz.gradeId)) {
       throw new ConflictException('Đã có học sinh làm bài nên không đổi được môn hoặc khối');
     }
     const row = await this.prisma.quiz.update({
       where: { id: quiz.id },
-      data: { ...data.scalars, classes: { deleteMany: {}, create: data.classIds.map((classId) => ({ classId })) } },
+      data: {
+        ...data.scalars,
+        grades: { deleteMany: {}, create: data.gradeIds.map((gradeId) => ({ gradeId })) },
+        classes: { deleteMany: {}, create: data.classIds.map((classId) => ({ classId })) },
+      },
       include: QUIZ_INCLUDE,
     });
     await this.record(user, 'quiz.update', row, ip);
@@ -229,18 +237,13 @@ export class QuizzesService {
     const quiz = await this.editable(user, id);
     await this.attempts.finalizeExpired({ quizId: quiz.id });
     const [submitted, questions, answers] = await Promise.all([
-      this.prisma.quizAttempt.findMany({ where: { quizId: quiz.id, submittedAt: { not: null } }, select: { studentId: true, score: true } }),
+      this.prisma.quizAttempt.findMany({ where: { quizId: quiz.id, submittedAt: { not: null } }, select: { id: true, studentId: true } }),
       this.prisma.quizQuestion.findMany({ where: { quizId: quiz.id }, orderBy: { position: 'asc' } }),
-      this.prisma.quizAnswer.groupBy({
-        by: ['questionId', 'isCorrect'],
-        where: { attempt: { quizId: quiz.id, submittedAt: { not: null } }, NOT: { optionIds: { isEmpty: true } } },
-        _count: { _all: true },
-      }),
+      questionResults(this.prisma, quiz.id),
     ]);
-    const scores = submitted.map((a) => Number(a.score));
+    const results = await attemptResults(this.prisma, submitted.map((a) => a.id));
+    const scores = submitted.map((a) => results.get(a.id)!.score);
     const total = submitted.length;
-    const per = (qid: bigint, correct: boolean) =>
-      answers.filter((a) => a.questionId === qid && a.isCorrect === correct).reduce((s, a) => s + a._count._all, 0);
     return {
       attempts: total,
       students: new Set(submitted.map((a) => a.studentId.toString())).size,
@@ -248,8 +251,7 @@ export class QuizzesService {
       distribution: distribution(scores),
       questions: questions
         .map((q) => {
-          const right = per(q.id, true);
-          const answered = right + per(q.id, false);
+          const { right, answered } = answers.get(q.id) ?? { right: 0, answered: 0 };
           const wrong = total - right;
           return {
             id: q.id.toString(),
@@ -323,7 +325,7 @@ export class QuizzesService {
     const where: Prisma.ClassEnrollmentWhereInput = activeEnrollmentWhere({
       class: { schoolYear: { isCurrent: true } },
       student: { status: 'ACTIVE' },
-      ...(quiz.audience === 'GRADE' ? { class: { grade: { level: { in: quiz.gradeLevels } } } } : {}),
+      ...(quiz.audience === 'GRADE' ? { class: { grade: { level: { in: gradeLevelsOf(quiz) } } } } : {}),
       ...(quiz.audience === 'CLASS' ? { classId: { in: quiz.classes.map((c) => c.classId) } } : {}),
     });
     const rows = await this.prisma.classEnrollment.findMany({
@@ -457,9 +459,8 @@ export class QuizzesService {
         title: stripHtml(input.title),
         description: input.description ? stripHtml(input.description) : null,
         subjectId,
-        gradeLevel: input.gradeLevel,
+        gradeId: await gradeIdOf(this.prisma, input.gradeLevel),
         audience: input.audience,
-        gradeLevels,
         durationMinutes: input.durationMinutes ?? null,
         maxAttempts: input.maxAttempts ?? null,
         shuffleQuestions: input.shuffleQuestions,
@@ -470,6 +471,7 @@ export class QuizzesService {
         closesAt: input.closesAt ? new Date(input.closesAt) : null,
       },
       classIds,
+      gradeIds: await gradeIdsOf(this.prisma, gradeLevels),
     };
   }
 
@@ -506,7 +508,7 @@ export class QuizzesService {
     return {
       ...toSummary(row),
       questionCount: questions.length,
-      gradeLevels: row.gradeLevels,
+      gradeLevels: gradeLevelsOf(row),
       classIds: row.classes.map((c) => c.classId.toString()),
       shuffleQuestions: row.shuffleQuestions,
       shuffleOptions: row.shuffleOptions,
