@@ -29,8 +29,8 @@ export class UserSessionsService {
   async list(actor: AuthUser, userId: string): Promise<UserSessionDto[]> {
     assertPermission(actor, 'user:manage');
     const id = await this.userOrThrow(userId);
-    const rows = await this.prisma.refreshToken.findMany({
-      where: { userId: id, revokedAt: null, expiresAt: { gt: new Date() } },
+    const rows = await this.prisma.userToken.findMany({
+      where: { purpose: 'REFRESH', userId: id, revokedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
@@ -46,8 +46,8 @@ export class UserSessionsService {
   async revoke(actor: AuthUser, userId: string, sessionId: string, ip?: string): Promise<void> {
     assertPermission(actor, 'user:manage');
     const id = await this.userOrThrow(userId);
-    const { count } = await this.prisma.refreshToken.updateMany({
-      where: { id: parseId(sessionId), userId: id, revokedAt: null },
+    const { count } = await this.prisma.userToken.updateMany({
+      where: { purpose: 'REFRESH', id: parseId(sessionId), userId: id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
     if (count === 0) throw new NotFoundException('Không tìm thấy phiên đang hoạt động');
@@ -111,8 +111,8 @@ export class UserSessionsService {
   }
 
   private async revokeAll(userId: bigint): Promise<number> {
-    const { count } = await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
+    const { count } = await this.prisma.userToken.updateMany({
+      where: { purpose: 'REFRESH', userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
     return count;

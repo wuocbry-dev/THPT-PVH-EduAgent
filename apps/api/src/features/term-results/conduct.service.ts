@@ -16,12 +16,13 @@ import { ScoreViewsService } from '../scores/score-views.service.js';
 import { byVietnameseName, ScoresService } from '../scores/scores.service.js';
 import type { ReopenConductInput, SaveConductInput } from './dto/term-results.dto.js';
 import { TermResultsService } from './term-results.service.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 const NOT_HOMEROOM = 'Chỉ giáo viên chủ nhiệm của lớp mới đánh giá rèn luyện';
 
 interface ConductAccess {
   cls: { id: bigint; name: string; schoolYearId: bigint; homeroomTeacherId: bigint | null } & Required<Pick<HomeroomFacts, 'homeroomTeacher'>>;
-  semester: { id: bigint; name: string; endDate: Date; schoolYear: { name: string } };
+  semester: { id: bigint; number: number; endDate: Date; schoolYear: { name: string } };
   view: ScoreView;
   homeroom: boolean;
   deadline: Date | null;
@@ -60,8 +61,8 @@ export class ConductService {
     if (!access.canEdit) {
       throw new ConflictException(
         access.semesterLocked
-          ? `${access.semester.name} đã khoá sổ; cần Ban giám hiệu mở lại để sửa rèn luyện`
-          : `Đã quá hạn đánh giá rèn luyện ${access.semester.name}; cần Ban giám hiệu mở lại để sửa`,
+          ? `${semesterName(access.semester)} đã khoá sổ; cần Ban giám hiệu mở lại để sửa rèn luyện`
+          : `Đã quá hạn đánh giá rèn luyện ${semesterName(access.semester)}; cần Ban giám hiệu mở lại để sửa`,
       );
     }
     await this.scores.limitWrites(actor);
@@ -151,7 +152,7 @@ export class ConductService {
       action: 'conduct.save',
       targetType: 'class',
       targetId: access.cls.id.toString(),
-      params: { class: access.cls.name, semester: access.semester.name, ...result, refreshed },
+      params: { class: access.cls.name, semester: semesterName(access.semester), ...result, refreshed },
       ok: true,
       ip,
     });
@@ -164,8 +165,8 @@ export class ConductService {
     const access = await this.access(actor, classId, input.semesterId);
     if (access.yearClosed) throw new ConflictException(closedYearMessage(access.yearClosed));
     const until = new Date(Date.now() + input.days * 24 * 60 * 60 * 1000);
-    await this.prisma.conductReopen.create({
-      data: { classId: access.cls.id, semesterId: access.semester.id, reason: input.reason, until, openedBy: BigInt(actor.id) },
+    await this.prisma.editReopen.create({
+      data: { kind: 'CONDUCT', classId: access.cls.id, semesterId: access.semester.id, reason: input.reason, until, openedBy: BigInt(actor.id) },
     });
     if (access.cls.homeroomTeacherId) {
       await this.notifications.notify(
@@ -173,7 +174,7 @@ export class ConductService {
           {
             userId: access.cls.homeroomTeacherId,
             title: `Ban giám hiệu mở lại đánh giá rèn luyện lớp ${access.cls.name}`,
-            body: `${access.semester.name}: thầy/cô sửa được rèn luyện trong ${input.days} ngày. Lý do: ${input.reason}`,
+            body: `${semesterName(access.semester)}: thầy/cô sửa được rèn luyện trong ${input.days} ngày. Lý do: ${input.reason}`,
           },
         ],
         'web',
@@ -185,7 +186,7 @@ export class ConductService {
       action: 'conduct.reopen',
       targetType: 'class',
       targetId: access.cls.id.toString(),
-      params: { class: access.cls.name, semester: access.semester.name, days: input.days, reason: input.reason },
+      params: { class: access.cls.name, semester: semesterName(access.semester), days: input.days, reason: input.reason },
       ok: true,
       ip,
     });
@@ -220,8 +221,8 @@ export class ConductService {
     const gate = (await this.calendar.gates([semester.id])).get(semester.id.toString());
     const deadline = gate?.deadlines.get('CUOI_KY') ?? null;
     const semesterLocked = !!gate?.locked;
-    const reopenRow = await this.prisma.conductReopen.findFirst({
-      where: { classId: cls.id, semesterId: semester.id, until: { gt: new Date() } },
+    const reopenRow = await this.prisma.editReopen.findFirst({
+      where: { kind: 'CONDUCT', classId: cls.id, semesterId: semester.id, until: { gt: new Date() } },
       orderBy: { until: 'desc' },
     });
     const reopen = reopenRow ? { until: reopenRow.until, reason: reopenRow.reason } : null;
@@ -283,7 +284,7 @@ export class ConductService {
       className: access.cls.name,
       schoolYearName: access.semester.schoolYear.name,
       semesterId: access.semester.id.toString(),
-      semesterName: access.semester.name,
+      semesterName: semesterName(access.semester),
       view: access.view,
       deadline: access.deadline?.toISOString() ?? null,
       semesterLocked: access.semesterLocked,

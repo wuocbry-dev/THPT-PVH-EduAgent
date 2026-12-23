@@ -59,7 +59,7 @@ describe('Quên mật khẩu gửi thật (bước 32, e2e)', () => {
 
   afterAll(async () => {
     await prisma.auditLog.deleteMany({ where: { userId: { in: tempUsers } } });
-    await prisma.refreshToken.deleteMany({ where: { userId: { in: tempUsers } } });
+    await prisma.userToken.deleteMany({ where: { userId: { in: tempUsers } } });
     await prisma.user.deleteMany({ where: { id: { in: tempUsers } } });
     await app.close();
   });

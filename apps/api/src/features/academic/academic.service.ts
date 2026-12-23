@@ -54,6 +54,8 @@ import { activeEnrollmentWhere, enrolledThroughYearWhere } from './enrollment.js
 import { assertYearOpen, closedYearName } from './school-year-guard.js';
 import { HOMEROOM_TEACHER_SELECT, homeroomProblem, homeroomProblemText, isHomeroomOf } from './homeroom.js';
 import { activeTeacherProfileWhere, activeTeacherWhere } from './teacher.js';
+import { ensureCombination, ensureRoomKind, roomKindName, STANDARD_ROOM_KIND } from './catalog.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (v: string) => new Date(`${v}T00:00:00Z`);
@@ -61,8 +63,10 @@ const toDate = (v: string) => new Date(`${v}T00:00:00Z`);
 const vnToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const SESSION_NAMES = { MORNING: 'buổi sáng', AFTERNOON: 'buổi chiều' } as const;
 
+const SUBJECT_INCLUDE = { department: true, roomKind: true } satisfies Prisma.SubjectInclude;
 const CLASS_INCLUDE = {
   grade: true,
+  combination: true,
   schoolYear: true,
   homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT },
   // Sĩ số = học sinh đang học (bước 33).
@@ -170,7 +174,6 @@ export class AcademicService {
         data: {
           schoolYearId: year.id,
           number: input.number,
-          name: `Học kỳ ${input.number === 1 ? 'I' : 'II'}`,
           startDate: toDate(input.startDate),
           endDate: toDate(input.endDate),
         },
@@ -269,14 +272,14 @@ export class AcademicService {
 
   async listSubjects(actor: AuthUser): Promise<SubjectDto[]> {
     assertPermission(actor, 'academic:manage');
-    const rows = await this.prisma.subject.findMany({ include: { department: true }, orderBy: { name: 'asc' } });
+    const rows = await this.prisma.subject.findMany({ include: SUBJECT_INCLUDE, orderBy: { name: 'asc' } });
     return rows.map(toSubjectDto);
   }
 
   async createSubject(actor: AuthUser, input: SubjectInput, ip?: string): Promise<SubjectDto> {
     assertPermission(actor, 'academic:manage');
     const departmentId = await this.departmentIdOrNull(input.departmentId);
-    const roomKind = await this.roomKindOrNull(input.roomKind);
+    const roomKindId = await this.roomKindIdOrNull(input.roomKind);
     try {
       const row = await this.prisma.subject.create({
         data: {
@@ -285,10 +288,10 @@ export class AcademicService {
           departmentId,
           gradingType: input.gradingType,
           isElective: input.isElective,
-          roomKind,
+          roomKindId,
           prefersDouble: input.prefersDouble,
         },
-        include: { department: true },
+        include: SUBJECT_INCLUDE,
       });
       await this.record(actor, 'academic.subject.create', 'subject', row.id, ip, { code: row.code });
       return toSubjectDto(row);
@@ -306,22 +309,22 @@ export class AcademicService {
       throw new ConflictException(`Môn ${current.name} đã có đợt kiểm tra, không đổi được cách đánh giá`);
     }
     const departmentId = input.departmentId === undefined ? undefined : await this.departmentIdOrNull(input.departmentId);
-    const roomKind = input.roomKind === undefined ? undefined : await this.roomKindOrNull(input.roomKind);
+    const roomKindId = input.roomKind === undefined ? undefined : await this.roomKindIdOrNull(input.roomKind);
     const row = await this.prisma.subject.update({
       where: { id: current.id },
-      data: { name: input.name, departmentId, gradingType: input.gradingType, isElective: input.isElective, roomKind, prefersDouble: input.prefersDouble },
-      include: { department: true },
+      data: { name: input.name, departmentId, gradingType: input.gradingType, isElective: input.isElective, roomKindId, prefersDouble: input.prefersDouble },
+      include: SUBJECT_INCLUDE,
     });
     await this.record(actor, 'academic.subject.update', 'subject', row.id, ip, input);
     return toSubjectDto(row);
   }
 
   // Bước 40: loại phòng của môn phải là một loại phòng đang có (không gõ tự do để "Tin học" và "Tin hoc" không thành hai loại).
-  private async roomKindOrNull(kind: string | null | undefined): Promise<string | null> {
+  private async roomKindIdOrNull(kind: string | null | undefined): Promise<bigint | null> {
     if (!kind) return null;
-    const room = await this.prisma.room.findFirst({ where: { kind } });
+    const room = await this.prisma.room.findFirst({ where: { roomKind: { name: kind, code: { not: STANDARD_ROOM_KIND } } } });
     if (!room) throw new BadRequestException(`Chưa có phòng nào thuộc loại "${kind}"; hãy chọn trong danh sách loại phòng`);
-    return kind;
+    return room.roomKindId;
   }
 
   // Các bước sau (phân công giảng dạy, đợt thi, điểm) phải dùng khoá ngoại không xoá dây chuyền,
@@ -340,16 +343,16 @@ export class AcademicService {
 
   async listRooms(actor: AuthUser): Promise<RoomDto[]> {
     assertPermission(actor, 'academic:manage');
-    const rows = await this.prisma.room.findMany({ orderBy: { name: 'asc' } });
-    return rows.map((r) => ({ id: r.id.toString(), name: r.name, kind: r.kind }));
+    const rows = await this.prisma.room.findMany({ include: { roomKind: true }, orderBy: { name: 'asc' } });
+    return rows.map((r) => ({ id: r.id.toString(), name: r.name, kind: roomKindName(r.roomKind) }));
   }
 
   async createRoom(actor: AuthUser, input: RoomInput, ip?: string): Promise<RoomDto> {
     assertPermission(actor, 'academic:manage');
     try {
-      const row = await this.prisma.room.create({ data: { name: input.name, kind: input.kind ?? null } });
+      const row = await this.prisma.room.create({ data: { name: input.name, roomKindId: await ensureRoomKind(this.prisma, input.kind) }, include: { roomKind: true } });
       await this.record(actor, 'academic.room.create', 'room', row.id, ip, { name: row.name });
-      return { id: row.id.toString(), name: row.name, kind: row.kind };
+      return { id: row.id.toString(), name: row.name, kind: roomKindName(row.roomKind) };
     } catch (err) {
       throw this.conflictOr(err, 'Tên phòng đã tồn tại');
     }
@@ -360,9 +363,9 @@ export class AcademicService {
     const current = await this.prisma.room.findUnique({ where: { id: parseId(id) } });
     if (!current) throw new NotFoundException('Không tìm thấy phòng');
     try {
-      const row = await this.prisma.room.update({ where: { id: current.id }, data: { name: input.name, kind: input.kind } });
+      const row = await this.prisma.room.update({ where: { id: current.id }, data: { name: input.name, roomKindId: input.kind === undefined ? undefined : await ensureRoomKind(this.prisma, input.kind) }, include: { roomKind: true } });
       await this.record(actor, 'academic.room.update', 'room', row.id, ip, input);
-      return { id: row.id.toString(), name: row.name, kind: row.kind };
+      return { id: row.id.toString(), name: row.name, kind: roomKindName(row.roomKind) };
     } catch (err) {
       throw this.conflictOr(err, 'Tên phòng đã tồn tại');
     }
@@ -420,7 +423,7 @@ export class AcademicService {
           name: input.name,
           gradeId: grade.id,
           schoolYearId: year.id,
-          subjectCombo: input.subjectCombo ?? null,
+          combinationId: await ensureCombination(this.prisma, input.subjectCombo),
           homeroomTeacherId,
           sessions: input.sessions,
         },
@@ -448,7 +451,7 @@ export class AcademicService {
     try {
       const row = await this.prisma.schoolClass.update({
         where: { id: current.id },
-        data: { name: input.name, subjectCombo: input.subjectCombo, homeroomTeacherId, sessions: input.sessions },
+        data: { name: input.name, combinationId: input.subjectCombo === undefined ? undefined : await ensureCombination(this.prisma, input.subjectCombo), homeroomTeacherId, sessions: input.sessions },
         include: CLASS_INCLUDE,
       });
       await this.record(actor, 'academic.class.update', 'class', row.id, ip, input);
@@ -637,7 +640,7 @@ export class AcademicService {
       if (input.lockAccount) {
         await tx.user.update({ where: { id: student.userId }, data: { status: 'LOCKED' } });
         // Khoá xong thì đăng xuất mọi phiên (access token tự vô hiệu vì guard đọc lại CSDL).
-        await tx.refreshToken.updateMany({ where: { userId: student.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+        await tx.userToken.updateMany({ where: { purpose: 'REFRESH', userId: student.userId, revokedAt: null }, data: { revokedAt: new Date() } });
       }
     });
     // Audit chỉ ghi mã học sinh và lớp (không ghi lý do).
@@ -893,12 +896,12 @@ function toSchoolYearDto(y: { id: bigint; name: string; startDate: Date; endDate
   return { id: y.id.toString(), name: y.name, startDate: day(y.startDate), endDate: day(y.endDate), isCurrent: y.isCurrent };
 }
 
-function toSemesterDto(s: { id: bigint; schoolYearId: bigint; number: number; name: string; startDate: Date; endDate: Date }): SemesterDto {
+function toSemesterDto(s: { id: bigint; schoolYearId: bigint; number: number; startDate: Date; endDate: Date }): SemesterDto {
   return {
     id: s.id.toString(),
     schoolYearId: s.schoolYearId.toString(),
     number: s.number,
-    name: s.name,
+    name: semesterName(s),
     startDate: day(s.startDate),
     endDate: day(s.endDate),
   };
@@ -911,7 +914,7 @@ function toSubjectDto(s: {
   departmentId: bigint | null;
   gradingType: 'SCORE' | 'COMMENT';
   isElective: boolean;
-  roomKind: string | null;
+  roomKind: { code: string; name: string } | null;
   prefersDouble: boolean;
   department: { name: string } | null;
 }): SubjectDto {
@@ -923,7 +926,7 @@ function toSubjectDto(s: {
     departmentName: s.department?.name ?? null,
     gradingType: s.gradingType,
     isElective: s.isElective,
-    roomKind: s.roomKind,
+    roomKind: s.roomKind ? roomKindName(s.roomKind) : null,
     prefersDouble: s.prefersDouble,
   };
 }
@@ -936,7 +939,7 @@ function toClassDto(c: ClassRow): ClassDto {
     gradeLevel: c.grade.level,
     schoolYearId: c.schoolYearId.toString(),
     schoolYearName: c.schoolYear.name,
-    subjectCombo: c.subjectCombo,
+    subjectCombo: c.combination?.name ?? null,
     homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null,
     homeroomTeacherName: c.homeroomTeacher?.fullName ?? null,
     homeroomProblem: homeroomProblem(c),

@@ -198,7 +198,7 @@ export class RosterService {
 
     const issued = await this.prisma.$transaction(async (tx) => {
       const result = await this.activation.issue(tx, id, actor.id);
-      await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.userToken.updateMany({ where: { purpose: 'REFRESH', userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       return result;
     });
     await this.audit.record({

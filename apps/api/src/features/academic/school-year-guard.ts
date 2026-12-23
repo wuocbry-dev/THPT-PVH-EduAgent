@@ -14,10 +14,10 @@ export function isClosedYear(year: { isCurrent: boolean; endDate: Date }, curren
 
 // Ngoại lệ có chủ đích:
 // - summer: kết quả sau hè (kiểm tra lại, rèn luyện hè) của năm LIỀN TRƯỚC năm hiện hành (năm đi của lần chuyển đang có hiệu lực);
-// - adjustment: gửi/duyệt đề nghị điều chỉnh điểm của một lớp năm cũ khi BGH đang mở lại cho lớp đó (adjustment_reopens).
+// - adjustment: gửi/duyệt đề nghị điều chỉnh điểm của một lớp năm cũ khi BGH đang mở lại cho lớp đó (edit_reopens, loại ADJUSTMENT).
 export type YearException = { kind: 'summer' } | { kind: 'adjustment'; classId: bigint };
 
-type Db = Pick<PrismaService, 'schoolYear' | 'semester' | 'schoolClass' | 'yearRollover' | 'adjustmentReopen'>;
+type Db = Pick<PrismaService, 'schoolYear' | 'semester' | 'schoolClass' | 'yearRollover' | 'editReopen'>;
 
 export const closedYearMessage = (name: string) =>
   `Năm học ${name} đã kết thúc, chỉ xem được. Sửa dữ liệu năm cũ chỉ qua đề nghị điều chỉnh điểm khi Ban giám hiệu mở lại cho lớp.`;
@@ -33,8 +33,8 @@ export async function closedYearName(prisma: Db, schoolYearId: bigint): Promise<
 }
 
 // Hạn mở lại điều chỉnh điểm đang có hiệu lực của một lớp (null = không mở).
-export async function adjustmentReopenUntil(prisma: Pick<PrismaService, 'adjustmentReopen'>, classId: bigint, now = new Date()): Promise<Date | null> {
-  const open = await prisma.adjustmentReopen.findFirst({ where: { classId, until: { gt: now } }, orderBy: { until: 'desc' } });
+export async function adjustmentReopenUntil(prisma: Pick<PrismaService, 'editReopen'>, classId: bigint, now = new Date()): Promise<Date | null> {
+  const open = await prisma.editReopen.findFirst({ where: { kind: 'ADJUSTMENT', classId, until: { gt: now } }, orderBy: { until: 'desc' } });
   return open?.until ?? null;
 }
 

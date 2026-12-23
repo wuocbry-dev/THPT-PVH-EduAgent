@@ -163,7 +163,7 @@ describe('Thời khoá biểu thông minh (bước 40, e2e)', () => {
       await prisma.schoolClass.deleteMany({ where: { id: { in: classIds } } });
       await prisma.schoolYear.deleteMany({ where: { name: YEAR } });
       await prisma.subject.deleteMany({ where: { code: { endsWith: RUN } } });
-      await prisma.room.deleteMany({ where: { kind: ROOM_KIND } });
+      await prisma.room.deleteMany({ where: { roomKind: { name: ROOM_KIND } } });
       await prisma.auditLog.deleteMany({ where: { userId: { in: userIds } } });
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
       await prisma.department.delete({ where: { id: deptId } });

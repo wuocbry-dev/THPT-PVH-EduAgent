@@ -50,7 +50,7 @@ export const PURGE_SPECS: readonly PurgeSpec[] = [
   { kind: 'agent_actions', table: 'agent_actions', setting: 'retention.agent_actions_days', label: 'Yêu cầu xác nhận của Trợ lý AI' },
   { kind: 'email_deliveries', table: 'email_deliveries', setting: 'retention.email_deliveries_days', label: 'Nhật ký gửi email thông báo' },
   { kind: 'event_reminders', table: 'event_reminders', setting: null, fixedDays: EMAIL_TECH_KEEP_DAYS, label: 'Dấu đã nhắc của sự kiện đã qua' },
-  { kind: 'email_tokens', table: 'email_tokens', setting: null, fixedDays: EMAIL_TECH_KEEP_DAYS, label: 'Mã xác minh email đã dùng hoặc hết hạn' },
+  { kind: 'email_tokens', table: 'user_tokens', setting: null, fixedDays: EMAIL_TECH_KEEP_DAYS, label: 'Mã xác minh email đã dùng hoặc hết hạn' },
   {
     kind: 'library_candidates',
     table: 'library_candidates',

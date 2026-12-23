@@ -116,7 +116,12 @@ export class EmailAddressService implements OnModuleInit {
     await this.confirmPassword(user, password);
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: BigInt(user.id) }, select: { fullName: true, notifyEmail: true, notifyEmailVerifiedAt: true } });
     await this.prisma.user.update({ where: { id: BigInt(user.id) }, data: { notifyEmail: null, notifyEmailVerifiedAt: null, notifyLogin: false, emailPausedAt: null, emailFailCount: 0 } });
-    await this.prisma.emailToken.updateMany({ where: { userId: BigInt(user.id), purpose: 'VERIFY_NOTIFY', usedAt: null }, data: { usedAt: new Date() } });
+    if (u.notifyEmail) {
+      await this.prisma.userToken.updateMany({
+        where: { userId: BigInt(user.id), purpose: 'EMAIL_VERIFY', addressHash: addressHash(this.secret(), u.notifyEmail), usedAt: null },
+        data: { usedAt: new Date() },
+      });
+    }
     await this.record(user, 'email.notify_remove', ip);
     if (u.notifyEmail) await this.warnAddressChanged(user, u.fullName, u.notifyEmailVerifiedAt ? u.notifyEmail : null, null);
     return this.status(user);
@@ -236,10 +241,10 @@ export class EmailAddressService implements OnModuleInit {
       throw new HttpException(`Mỗi ngày chỉ gửi được ${VERIFY_LINKS_PER_DAY} link xác minh. Thử lại vào ngày mai.`, HttpStatus.TOO_MANY_REQUESTS);
     }
     const token = newOpaqueToken();
-    await this.prisma.emailToken.create({
+    await this.prisma.userToken.create({
       data: {
         userId,
-        purpose,
+        purpose: 'EMAIL_VERIFY',
         tokenHash: tokenHash(token),
         addressHash: addressHash(this.secret(), address),
         expiresAt: new Date(Date.now() + VERIFY_TOKEN_HOURS * 3600_000),
@@ -253,33 +258,35 @@ export class EmailAddressService implements OnModuleInit {
   async verify(token: string, ip?: string): Promise<{ ok: true }> {
     const { count } = await this.limits.increment('email-verify-ip', ip ?? 'unknown', 3600);
     if (count > 30) throw new HttpException('Thao tác quá nhiều lần, thử lại sau.', HttpStatus.TOO_MANY_REQUESTS);
-    const row = await this.prisma.emailToken.findUnique({
-      where: { tokenHash: tokenHash(token) },
+    const row = await this.prisma.userToken.findUnique({
+      where: { tokenHash: tokenHash(token), purpose: 'EMAIL_VERIFY' },
       include: { user: { select: { id: true, status: true, email: true, notifyEmail: true } } },
     });
-    const address = row ? (row.purpose === 'VERIFY_LOGIN' ? row.user.email : row.user.notifyEmail) : null;
+    // Link chứng minh quyền dùng ĐỊA CHỈ: khớp địa chỉ nào hiện có thì xác minh địa chỉ đó (cả hai nếu trùng nhau).
+    const proves = (address: string | null | undefined) => !!row?.addressHash && !!address && addressHash(this.secret(), address) === row.addressHash;
+    const login = proves(row?.user.email);
+    const notify = proves(row?.user.notifyEmail);
     if (
       !row ||
       row.usedAt ||
       row.expiresAt.getTime() <= Date.now() ||
       row.user.status !== 'ACTIVE' ||
-      !address ||
-      addressHash(this.secret(), address) !== row.addressHash
+      (!login && !notify)
     ) {
       throw new BadRequestException(INVALID_LINK);
     }
-    const { count: used } = await this.prisma.emailToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+    const { count: used } = await this.prisma.userToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
     if (used !== 1) throw new BadRequestException(INVALID_LINK);
     const now = new Date();
     await this.prisma.user.update({
       where: { id: row.userId },
-      data: row.purpose === 'VERIFY_LOGIN' ? { emailVerifiedAt: now, emailPausedAt: null, emailFailCount: 0 } : { notifyEmailVerifiedAt: now, emailPausedAt: null, emailFailCount: 0 },
+      data: { ...(login && { emailVerifiedAt: now }), ...(notify && { notifyEmailVerifiedAt: now }), emailPausedAt: null, emailFailCount: 0 },
     });
     await this.audit.record({
       userId: row.userId.toString(),
       channel: 'web',
       action: 'email.verified',
-      params: { purpose: row.purpose === 'VERIFY_LOGIN' ? 'login' : 'notify' },
+      params: { purpose: notify ? 'notify' : 'login' },
       ok: true,
       ip,
     });

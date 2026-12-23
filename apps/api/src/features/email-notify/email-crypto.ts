@@ -9,7 +9,7 @@ import { isEmailCategory, type EmailCategory } from '@pvh/shared';
 export const newOpaqueToken = (): string => randomBytes(32).toString('base64url');
 export const tokenHash = (token: string): string => createHash('sha256').update(token).digest('hex');
 
-// HMAC (không phải SHA thuần) để bảng email_tokens không dò ngược được địa chỉ bằng từ điển email.
+// HMAC (không phải SHA thuần) để bảng user_tokens không dò ngược được địa chỉ bằng từ điển email.
 export const addressHash = (secret: string, address: string): string =>
   createHmac('sha256', `email-address:${secret}`).update(address.trim().toLowerCase()).digest('hex');
 

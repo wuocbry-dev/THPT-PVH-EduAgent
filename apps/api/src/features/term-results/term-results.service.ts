@@ -64,6 +64,7 @@ import { ScoreViewsService } from '../scores/score-views.service.js';
 import { ScoresService } from '../scores/scores.service.js';
 import { byVietnameseName } from '../scores/scores.service.js';
 import type { FinalizeInput, PeriodQuery, PublishInput, SummaryQuery, SummerInput, YearQuery } from './dto/term-results.dto.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 // Quy tắc đã dùng để tính một bản chụp (lưu ở term_results.rules).
 interface UsedRules {
@@ -307,7 +308,7 @@ export class TermResultsService implements OnModuleInit {
       semesterId: period.semesterId?.toString() ?? null,
       periodName: period.name,
       locked: period.locked,
-      semesters: year2.map((s) => ({ id: s.id.toString(), name: s.name, locked: !!s.scoreLock })),
+      semesters: year2.map((s) => ({ id: s.id.toString(), name: semesterName(s), locked: !!s.scoreLock })),
       canFinalize: manager && !yearClosed && period.locked && school.finalized < school.students,
       canPublish: manager && !yearClosed && school.published < school.finalized,
       school,
@@ -856,7 +857,7 @@ export class TermResultsService implements OnModuleInit {
     if (semesterId) {
       const sem = year.semesters.find((s) => s.id.toString() === semesterId);
       if (!sem) throw new BadRequestException('Học kỳ không thuộc năm học');
-      return { semesterId: sem.id, name: sem.name, label: sem.name, schoolYearName: year.name, locked: !!sem.scoreLock };
+      return { semesterId: sem.id, name: semesterName(sem), label: semesterName(sem), schoolYearName: year.name, locked: !!sem.scoreLock };
     }
     return { semesterId: null, name: 'Cả năm', label: 'cả năm', schoolYearName: year.name, locked: year.semesters.length > 0 && year.semesters.every((s) => !!s.scoreLock) };
   }
@@ -915,11 +916,11 @@ export class TermResultsService implements OnModuleInit {
     return { ...rest, mark, subjects: columns.map((c) => byId.get(c.id) ?? null) };
   }
 
-  private periodItem(semesterId: bigint | null, semesters: { id: bigint; name: string }[], row: TermRow): MyTermResultsDto['periods'][number] {
+  private periodItem(semesterId: bigint | null, semesters: { id: bigint; number: number }[], row: TermRow): MyTermResultsDto['periods'][number] {
     const subjects = this.columns([row]);
     return {
       semesterId: semesterId?.toString() ?? null,
-      periodName: semesterId === null ? 'Cả năm' : (semesters.find((s) => s.id === semesterId)?.name ?? ''),
+      periodName: semesterId === null ? 'Cả năm' : periodSemesterName(semesters.find((s) => s.id === semesterId)),
       subjects,
       result: this.alignRow(row, subjects, null),
     };
@@ -967,3 +968,5 @@ function toInput(s: TermSubjectResultDto): SubjectResultInput {
     exempt: s.exempt,
   };
 }
+
+const periodSemesterName = (semester: { number: number } | undefined): string => (semester ? semesterName(semester) : '');

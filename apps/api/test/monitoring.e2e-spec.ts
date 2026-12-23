@@ -416,7 +416,7 @@ describe('Trung tâm giám sát (bước 26, e2e)', () => {
       expect(res.done).toBe(2);
       expect(res.skipped).toEqual([{ userId: adminId, reason: 'Không thao tác hàng loạt lên chính tài khoản của mình' }]);
       expect(await prisma.user.count({ where: { id: { in: [a.id, b.id] }, status: 'LOCKED' } })).toBe(2);
-      expect(await prisma.refreshToken.count({ where: { userId: { in: [a.id, b.id] }, revokedAt: null } })).toBe(0);
+      expect(await prisma.userToken.count({ where: { purpose: 'REFRESH', userId: { in: [a.id, b.id] }, revokedAt: null } })).toBe(0);
       await agentA.get('/auth/me').expect(401); // khoá thì access token hết tác dụng ngay
       expect(await prisma.auditLog.count({ where: { action: 'user.bulk_lock', createdAt: { gte: started } } })).toBeGreaterThanOrEqual(1);
       await app.get(RateLimitService).reset('bulk-password', adminId);

@@ -409,8 +409,8 @@ export class UsersAdminService {
   }
 
   private async revokeSessions(userId: bigint): Promise<void> {
-    await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
+    await this.prisma.userToken.updateMany({
+      where: { purpose: 'REFRESH', userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
   }

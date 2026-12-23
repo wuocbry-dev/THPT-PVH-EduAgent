@@ -280,7 +280,7 @@ describe('Phiếu liên lạc (bước 53, e2e)', () => {
     });
     oldYear = y.id;
     const sem = await prisma.semester.create({
-      data: { schoolYearId: y.id, number: 1, name: 'Học kỳ I', startDate: new Date('2001-09-05T00:00:00Z'), endDate: new Date('2002-01-15T00:00:00Z') },
+      data: { schoolYearId: y.id, number: 1, startDate: new Date('2001-09-05T00:00:00Z'), endDate: new Date('2002-01-15T00:00:00Z') },
     });
     const cls = await prisma.schoolClass.create({ data: { name: `10Z${RUN}`, gradeId: grade.id, schoolYearId: y.id, homeroomTeacherId: BigInt(tH.id) } });
     await prisma.classEnrollment.create({ data: { studentId: BigInt(s1.id), classId: cls.id, schoolYearId: y.id } });

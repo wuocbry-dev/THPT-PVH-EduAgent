@@ -71,7 +71,7 @@ describe('Soạn bài đầy đủ, web và AI như nhau (bước 30, e2e)', () 
       await prisma.media.deleteMany({ where: { uploadedBy: { in: ids } } });
       await prisma.notification.deleteMany({ where: { userId: { in: ids } } });
       await prisma.auditLog.deleteMany({ where: { userId: { in: ids } } });
-      await prisma.refreshToken.deleteMany({ where: { userId: { in: ids } } });
+      await prisma.userToken.deleteMany({ where: { userId: { in: ids } } });
       await prisma.user.deleteMany({ where: { id: { in: ids } } });
     } finally {
       await app.close();

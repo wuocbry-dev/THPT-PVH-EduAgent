@@ -14,6 +14,7 @@ import { ScoreChangeNotifier } from './score-change-notifier.service.js';
 import type { AdjustmentReopenInput, AdjustmentsQuery, CreateAdjustmentInput, ReviewAdjustmentInput } from './dto/score-views.dto.js';
 import { desiredFromInput, diffScore, type DesiredScore } from './score-rules.js';
 import { ScoresService } from './scores.service.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 const INCLUDE = {
   assessment: { include: { subject: true, semester: true } },
@@ -238,8 +239,8 @@ export class ScoreAdjustmentsService {
       throw new BadRequestException(`Lớp ${cls.name} thuộc năm học còn mở; giáo viên gửi đề nghị điều chỉnh như thường`);
     }
     const now = new Date();
-    const row = await this.prisma.adjustmentReopen.create({
-      data: { classId: cls.id, reason: input.reason.trim(), until: new Date(now.getTime() + input.days * 86_400_000), openedBy: BigInt(actor.id), openedAt: now },
+    const row = await this.prisma.editReopen.create({
+      data: { kind: 'ADJUSTMENT', classId: cls.id, reason: input.reason.trim(), until: new Date(now.getTime() + input.days * 86_400_000), openedBy: BigInt(actor.id), openedAt: now },
       include: { class: { include: { schoolYear: true } }, opener: { select: { fullName: true } } },
     });
     const teachers = await this.prisma.teachingAssignment.findMany({ where: { classId: cls.id }, select: { teacherId: true }, distinct: ['teacherId'] });
@@ -267,8 +268,8 @@ export class ScoreAdjustmentsService {
   // Các lần mở lại còn hiệu lực (BGH xem ở trang Duyệt điều chỉnh điểm).
   async reopens(actor: AuthUser): Promise<AdjustmentReopenDto[]> {
     assertPermission(actor, 'assessment:manage');
-    const rows = await this.prisma.adjustmentReopen.findMany({
-      where: { until: { gt: new Date() } },
+    const rows = await this.prisma.editReopen.findMany({
+      where: { kind: 'ADJUSTMENT', until: { gt: new Date() } },
       include: { class: { include: { schoolYear: true } }, opener: { select: { fullName: true } } },
       orderBy: { until: 'desc' },
     });
@@ -343,7 +344,7 @@ export class ScoreAdjustmentsService {
       assessmentCode: r.assessment.code,
       assessmentType: r.assessment.type,
       subjectName: r.assessment.subject.name,
-      semesterName: r.assessment.semester.name,
+      semesterName: semesterName(r.assessment.semester),
       classId: r.classId.toString(),
       className: r.class.name,
       studentId: r.studentId.toString(),

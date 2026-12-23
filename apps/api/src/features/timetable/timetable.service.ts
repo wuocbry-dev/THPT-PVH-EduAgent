@@ -36,6 +36,7 @@ import { frameSchema, parseFrame, type FrameInput } from './frame.js';
 import { isoDay, pickEffective, supersededIds, vnToday } from './timetable-dates.js';
 import { countGaps, evaluatePlacement, type PlacementContext, type PlacementResult } from './timetable-rules.js';
 import { semesterContaining } from '../academic/semester.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -729,7 +730,7 @@ export function toVersionDto(v: VersionRow): TimetableVersionDto {
   return {
     id: v.id.toString(),
     semesterId: v.semesterId.toString(),
-    semesterName: v.semester.name,
+    semesterName: semesterName(v.semester),
     schoolYearName: v.semester.schoolYear.name,
     name: v.name,
     status: v.status,

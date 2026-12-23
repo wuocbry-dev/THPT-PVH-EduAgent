@@ -12,6 +12,7 @@ import { hashPassword } from '../src/features/auth/password.js';
 import { buildAssessmentCode } from '../src/features/scores/score-rules.js';
 import { PrismaClient, type Prisma } from '../src/generated/prisma/client.js';
 import { createPgAdapter } from '../src/infrastructure/database/pg-adapter.js';
+import { ensureCombination } from '../src/features/academic/catalog.js';
 
 const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) });
 const PASSWORD = process.env.SEED_PASSWORD ?? 'Pvh@2026';
@@ -123,7 +124,7 @@ async function removeDemo(tx: Tx) {
   await tx.subjectPeriodQuota.deleteMany({ where: { schoolYearId: year.id, grade: { level: { in: [11, 12] } } } });
   const users = [...teachers, ...students];
   await tx.auditLog.deleteMany({ where: { userId: { in: users } } });
-  await tx.refreshToken.deleteMany({ where: { userId: { in: users } } });
+  await tx.userToken.deleteMany({ where: { userId: { in: users } } });
   await tx.user.deleteMany({ where: { id: { in: users } } });
 }
 
@@ -173,7 +174,7 @@ async function seedAll(tx: Tx, passwordHash: string) {
         ? await tx.schoolClass.update({ where: { id: existing.id }, data: { homeroomTeacherId: homeroom } })
         : existing
       : await tx.schoolClass.create({
-          data: { name: c.name, gradeId: grades.get(c.grade)!, schoolYearId: year.id, subjectCombo: c.combo, homeroomTeacherId: homeroom },
+          data: { name: c.name, gradeId: grades.get(c.grade)!, schoolYearId: year.id, combinationId: await ensureCombination(tx, c.combo), homeroomTeacherId: homeroom },
         });
     classes.push({ id: cls.id, name: c.name, grade: c.grade, homeroom: cls.homeroomTeacherId });
   }

@@ -8,6 +8,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
+import { ensureCombination } from '../src/features/academic/catalog.js';
 
 const RUN = String(Date.now()).slice(-7);
 const LEVEL = 12;
@@ -66,7 +67,7 @@ describe('Khối lớp công khai (bước 57, e2e)', () => {
     // Hai lớp khối 12 năm hiện hành (tên để kiểm sắp tự nhiên), có chủ nhiệm – tên chủ nhiệm không được lọt ra.
     for (const [suffix, combo] of [['A10', null], ['A2', '  ']] as const) {
       const cls = await prisma.schoolClass.create({
-        data: { name: `T${RUN}${suffix}`, gradeId: grade.id, schoolYearId: year.id, sessions: 'MORNING', subjectCombo: combo, homeroomTeacherId: homeroom.id },
+        data: { name: `T${RUN}${suffix}`, gradeId: grade.id, schoolYearId: year.id, sessions: 'MORNING', combinationId: await ensureCombination(prisma, combo), homeroomTeacherId: homeroom.id },
       });
       classIds.push(cls.id);
     }

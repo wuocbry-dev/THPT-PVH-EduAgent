@@ -221,9 +221,9 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
     it('chỉ lưu bản băm của mã kích hoạt; nhật ký nhập chỉ có số lượng, không có danh sách học sinh', async () => {
       const slip = (await importStudents([[code('H'), 'Hoàng Băm Mã', CLASS_A]])).confirmed.slips[0]!;
       const raw = slip.activationCode.replace('-', '');
-      const stored = await prisma.activationCode.findMany({ where: { userId: BigInt(slip.userId) } });
+      const stored = await prisma.userToken.findMany({ where: { purpose: 'ACTIVATION', userId: BigInt(slip.userId) } });
       expect(stored).toHaveLength(1);
-      expect(stored[0]!.codeHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(stored[0]!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
       expect(JSON.stringify(stored[0], (_, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toContain(raw);
 
       const logs = await prisma.auditLog.findMany({ where: { action: { in: ['roster.preview', 'roster.import'] } }, orderBy: { id: 'desc' }, take: 4 });
@@ -275,7 +275,7 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
     it('mật khẩu mới phải theo quy tắc hiện có (≥ 8 ký tự) và không tiêu hao mã khi bị từ chối', async () => {
       const res = await activate(code('K'), slip.activationCode, 'ngan').expect(400);
       expect(res.body.fieldErrors?.newPassword?.[0]).toMatch(/ít nhất 8 ký tự/);
-      expect(await prisma.activationCode.count({ where: { userId: BigInt(slip.userId), usedAt: null } })).toBe(1);
+      expect(await prisma.userToken.count({ where: { purpose: 'ACTIVATION', userId: BigInt(slip.userId), usedAt: null } })).toBe(1);
     });
 
     it('mã đúng → kích hoạt, đăng nhập luôn (cookie), dùng mật khẩu mới đăng nhập bằng mã học sinh; mã dùng lại bị từ chối', async () => {
@@ -299,7 +299,7 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
 
     it('mã hết hạn bị từ chối', async () => {
       const s = (await importStudents([[code('E'), 'Hết Hạn', CLASS_A]])).confirmed.slips[0]!;
-      await prisma.activationCode.updateMany({ where: { userId: BigInt(s.userId) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await prisma.userToken.updateMany({ where: { purpose: 'ACTIVATION', userId: BigInt(s.userId) }, data: { createdAt: new Date(Date.now() - 60_000), expiresAt: new Date(Date.now() - 1000) } });
       await activate(code('E'), s.activationCode).expect(400);
       expect((await prisma.user.findUniqueOrThrow({ where: { id: BigInt(s.userId) } })).status).toBe('PENDING');
     });
@@ -345,7 +345,7 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
 
     it('giáo viên chủ nhiệm cấp lại được cho lớp mình: mã cũ mất hiệu lực, phiên cũ bị thu hồi, ghi nhật ký', async () => {
       await activate(code('RA'), inClassA.activationCode, 'MatKhau@Cu123').expect(200); // học sinh đã kích hoạt và có phiên
-      const refreshBefore = await prisma.refreshToken.count({ where: { userId: BigInt(inClassA.userId), revokedAt: null } });
+      const refreshBefore = await prisma.userToken.count({ where: { purpose: 'REFRESH', userId: BigInt(inClassA.userId), revokedAt: null } });
       expect(refreshBefore).toBeGreaterThan(0);
 
       const teacher = await loginAs(TEACHER);
@@ -353,7 +353,7 @@ describe('Nhập danh sách & mã kích hoạt (bước 14, e2e)', () => {
       expect(fresh.activationCode).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
       expect(fresh.activationCode).not.toBe(inClassA.activationCode);
       expect(fresh).toMatchObject({ loginId: code('RA'), className: CLASS_A });
-      expect(await prisma.refreshToken.count({ where: { userId: BigInt(inClassA.userId), revokedAt: null } })).toBe(0);
+      expect(await prisma.userToken.count({ where: { purpose: 'REFRESH', userId: BigInt(inClassA.userId), revokedAt: null } })).toBe(0);
       expect(await prisma.auditLog.count({ where: { action: 'roster.reissue_code', targetId: BigInt(inClassA.userId) } })).toBe(1);
 
       // Mật khẩu cũ vẫn dùng được tới khi học sinh nhập mã mới; mã cũ (đã dùng) thì không.

@@ -12,6 +12,7 @@ import {
 import { hashPassword } from '../src/features/auth/password.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createPgAdapter } from '../src/infrastructure/database/pg-adapter.js';
+import { ensureCombination, ensureRoomKind } from '../src/features/academic/catalog.js';
 
 const prisma = new PrismaClient({
   adapter: createPgAdapter(process.env.DATABASE_URL),
@@ -188,8 +189,8 @@ async function seedAcademic(users: Map<Role, bigint>) {
     },
   });
   for (const sem of [
-    { number: 1, name: 'Học kỳ I', startDate: '2026-09-05', endDate: '2027-01-17' },
-    { number: 2, name: 'Học kỳ II', startDate: '2027-01-18', endDate: '2027-05-31' },
+    { number: 1, startDate: '2026-09-05', endDate: '2027-01-17' },
+    { number: 2, startDate: '2027-01-18', endDate: '2027-05-31' },
   ]) {
     await prisma.semester.upsert({
       where: { schoolYearId_number: { schoolYearId: year.id, number: sem.number } },
@@ -197,7 +198,6 @@ async function seedAcademic(users: Map<Role, bigint>) {
       create: {
         schoolYearId: year.id,
         number: sem.number,
-        name: sem.name,
         startDate: new Date(`${sem.startDate}T00:00:00Z`),
         endDate: new Date(`${sem.endDate}T00:00:00Z`),
       },
@@ -231,7 +231,7 @@ async function seedAcademic(users: Map<Role, bigint>) {
     await prisma.subject.updateMany({ where: { code: { in: [...SAMPLE_ELECTIVES] } }, data: { isElective: true } });
   }
   for (const r of SAMPLE_ROOMS) {
-    await prisma.room.upsert({ where: { name: r.name }, update: {}, create: r });
+    await prisma.room.upsert({ where: { name: r.name }, update: {}, create: { name: r.name, roomKindId: await ensureRoomKind(prisma, r.kind) } });
   }
 
   // Giáo viên mẫu: tài khoản gv.toan@ có hồ sơ giáo viên và chủ nhiệm 10A1.
@@ -252,7 +252,7 @@ async function seedAcademic(users: Map<Role, bigint>) {
         name: c.name,
         gradeId: grade10.id,
         schoolYearId: year.id,
-        subjectCombo: c.combo,
+        combinationId: await ensureCombination(prisma, c.combo),
         homeroomTeacherId: c.homeroom ? teacherId : null,
       },
     });
@@ -368,14 +368,15 @@ async function seedContent(users: Map<Role, bigint>) {
     });
   }
 
-  await prisma.admissionStat.upsert({
-    where: { schoolYear: '2026-2027' },
+  const year = await prisma.schoolYear.findUniqueOrThrow({ where: { name: '2026-2027' } });
+  await prisma.admissionQuota.upsert({
+    where: { schoolYearId: year.id },
     update: {},
     create: {
-      schoolYear: '2026-2027',
+      schoolYearId: year.id,
       quota: 810,
-      benchmarkNv1: '16.00',
       note: 'Điểm chuẩn công bố ngày 30/6/2026',
+      benchmarks: { create: [{ wishNo: 1, benchmark: '16.00' }] },
     },
   });
 

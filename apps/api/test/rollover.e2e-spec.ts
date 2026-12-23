@@ -27,6 +27,7 @@ import { hashPassword } from './../src/features/auth/password.js';
 import { RolloverService } from './../src/features/rollover/rollover.service.js';
 import { PrismaService } from './../src/infrastructure/database/prisma.service.js';
 import { resetLimits } from './reset-limits.js';
+import { ensureCombination } from '../src/features/academic/catalog.js';
 
 const PASSWORD = 'Pvh@2026';
 const ADMIN = 'admin@pvh.edu.vn';
@@ -197,8 +198,8 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
         endDate: new Date('2082-05-31T00:00:00Z'),
         semesters: {
           create: [
-            { number: 1, name: 'Học kỳ I', startDate: new Date('2081-09-05T00:00:00Z'), endDate: new Date('2082-01-15T00:00:00Z') },
-            { number: 2, name: 'Học kỳ II', startDate: new Date('2082-01-20T00:00:00Z'), endDate: new Date('2082-05-31T00:00:00Z') },
+            { number: 1, startDate: new Date('2081-09-05T00:00:00Z'), endDate: new Date('2082-01-15T00:00:00Z') },
+            { number: 2, startDate: new Date('2082-01-20T00:00:00Z'), endDate: new Date('2082-05-31T00:00:00Z') },
           ],
         },
       },
@@ -218,7 +219,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
       ['11Z1', 11, 'Khoa học tự nhiên', tLocked.id],
       ['12Z1', 12, 'Khoa học tự nhiên', null],
     ] as const) {
-      const c = await prisma.schoolClass.create({ data: { name, gradeId: grades.get(level)!, schoolYearId: yearA.id, subjectCombo: combo, homeroomTeacherId: homeroom } });
+      const c = await prisma.schoolClass.create({ data: { name, gradeId: grades.get(level)!, schoolYearId: yearA.id, combinationId: await ensureCombination(prisma, combo), homeroomTeacherId: homeroom } });
       cls[name] = c.id;
     }
     st.promote = await makeUser('STUDENT', `HSP${RUN}`, { classId: cls['10Z1'] });
@@ -274,7 +275,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
     await prisma.termResult.deleteMany({ where: { id: { in: termIds } } });
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
     await prisma.assessment.deleteMany({ where: { id: { in: aIds } } });
-    await prisma.adjustmentReopen.deleteMany({ where: { classId: { in: classIds } } });
+    await prisma.editReopen.deleteMany({ where: { classId: { in: classIds } } });
     await prisma.yearRollover.deleteMany({ where: { OR: [{ fromYearId: { in: years } }, { toYearId: { in: years } }] } });
     await prisma.teachingAssignment.deleteMany({ where: { schoolYearId: { in: years } } });
     await prisma.classPeriodQuota.deleteMany({ where: { classId: { in: classIds } } });
@@ -296,7 +297,7 @@ describe('Kết thúc năm học và chuyển năm (bước 35, e2e)', () => {
       },
     });
     await prisma.notification.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { createdAt: { gte: startedAt }, body: { contains: '10Z1' } }] } });
-    await prisma.refreshToken.deleteMany({ where: { userId: { in: userIds } } });
+    await prisma.userToken.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await app.close();
   });

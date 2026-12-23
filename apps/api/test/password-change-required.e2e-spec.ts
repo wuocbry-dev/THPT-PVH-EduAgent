@@ -46,7 +46,7 @@ describe('Buộc đổi mật khẩu sau khi quản trị đặt hộ (bước 3
   });
 
   afterAll(async () => {
-    await prisma.refreshToken.deleteMany({ where: { userId } });
+    await prisma.userToken.deleteMany({ where: { userId } });
     await prisma.auditLog.deleteMany({ where: { OR: [{ userId }, { action: 'user.reset_password', targetId: userId, createdAt: { gte: startedAt } }] } });
     await prisma.user.delete({ where: { id: userId } });
     await app.close();

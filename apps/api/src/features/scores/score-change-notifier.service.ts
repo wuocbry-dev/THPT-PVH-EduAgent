@@ -3,6 +3,7 @@ import { describeError } from '../../common/logging/log-format.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RedisService } from '../../infrastructure/queue/redis.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 // Học sinh–đợt yên đủ ngần này mới báo (lưới điểm tự lưu mỗi 2 giây: không báo theo từng lần lưu).
 export const SCORE_CHANGE_QUIET_MS = 10 * 60_000;
@@ -90,7 +91,7 @@ export class ScoreChangeNotifier {
   private async send(assessmentId: bigint, studentIds: bigint[], force: boolean, now: number): Promise<number> {
     const assessment = await this.prisma.assessment.findUnique({
       where: { id: assessmentId },
-      select: { code: true, subject: { select: { name: true } }, semester: { select: { name: true } } },
+      select: { code: true, subject: { select: { name: true } }, semester: { select: { number: true } } },
     });
     if (!assessment) return 0;
     const client = this.redis.client;
@@ -108,7 +109,7 @@ export class ScoreChangeNotifier {
       targets.map((userId) => ({
         userId,
         title: `Điểm môn ${assessment.subject.name} đã được cập nhật`,
-        body: `Điểm đợt ${assessment.code} (${assessment.semester.name}) môn ${assessment.subject.name} của em vừa được cập nhật. Xem ở mục Điểm của em.`,
+        body: `Điểm đợt ${assessment.code} (${semesterName(assessment.semester)}) môn ${assessment.subject.name} của em vừa được cập nhật. Xem ở mục Điểm của em.`,
       })),
       'web',
     );

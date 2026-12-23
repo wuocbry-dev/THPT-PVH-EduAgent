@@ -1,6 +1,7 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { currentSemester } from '../academic/semester.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 // "Giáo viên đang dạy lớp" (bước 52) ở MỘT chỗ: phân công còn hiệu lực = năm học hiện hành **và** (cả năm **hoặc** đúng học
 // kỳ hiện tại). Cùng ý nghĩa với `assignmentCovers` (score-rules.ts) khi học kỳ là học kỳ hiện tại; quyền điểm vẫn xét theo
@@ -19,7 +20,7 @@ type Db = Pick<PrismaService, 'schoolYear' | 'semester'>;
 // Năm + học kỳ hiện tại; không có năm hiện hành hoặc năm chưa có học kỳ → null. Đọc lại mỗi lần (không đệm).
 export async function assignmentContext(prisma: Db, today?: string): Promise<AssignmentContext | null> {
   const semester = await currentSemester(prisma, today);
-  return semester ? { schoolYearId: semester.schoolYearId, semesterId: semester.id, semesterName: semester.name } : null;
+  return semester ? { schoolYearId: semester.schoolYearId, semesterId: semester.id, semesterName: semesterName(semester) } : null;
 }
 
 // Điều kiện Prisma cho phân công còn hiệu lực. Không có bối cảnh → điều kiện KHÔNG khớp gì (không bao giờ nới thành mọi phân công).

@@ -194,7 +194,7 @@ describe('Đánh giá theo TT22: nhận xét, rèn luyện, tổng kết (bướ
     ]);
     await prisma.termResult.deleteMany({ where: { id: { in: termIds } } });
     await prisma.conductRating.deleteMany({ where: { classId } });
-    await prisma.conductReopen.deleteMany({ where: { classId } });
+    await prisma.editReopen.deleteMany({ where: { classId } });
     await prisma.score.deleteMany({ where: { assessmentId: { in: aIds } } });
     await prisma.assessment.deleteMany({ where: { id: { in: aIds } } });
     await prisma.auditLog.deleteMany({

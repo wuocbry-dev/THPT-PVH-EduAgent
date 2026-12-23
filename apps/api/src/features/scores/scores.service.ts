@@ -60,6 +60,7 @@ import {
 import { scoreAccess, scoreScopes } from './score-access.js';
 import { pairKey as periodKey, periodsPerWeekMap, regularCounts } from './score-periods.js';
 import { effectiveDeadline, isLocked, ScoreCalendarService } from './score-calendar.service.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 // Số lần ghi điểm (lưu lưới, nhập Excel, công bố, miễn) tối đa mỗi phút cho một tài khoản.
 export const SCORE_WRITES_PER_MIN = 60;
@@ -198,7 +199,7 @@ export class ScoresService {
       semesters: year.semesters.map((s) => ({
         id: s.id.toString(),
         number: s.number,
-        name: s.name,
+        name: semesterName(s),
         startDate: day(s.startDate),
         endDate: day(s.endDate),
       })),
@@ -416,7 +417,7 @@ export class ScoresService {
       codeInput = { type: input.type, schoolYearName: semester.schoolYear.name, semesterNumber: semester.number, subjectCode: subject.code, scope: { gradeLevel } };
     }
     if (input.testDate < day(semester.startDate) || input.testDate > day(semester.endDate)) {
-      throw new BadRequestException(`Ngày kiểm tra phải nằm trong ${semester.name} (${day(semester.startDate)} – ${day(semester.endDate)})`);
+      throw new BadRequestException(`Ngày kiểm tra phải nằm trong ${semesterName(semester)} (${day(semester.startDate)} – ${day(semester.endDate)})`);
     }
 
     const customCode = input.type === 'THUONG_XUYEN' ? undefined : input.code;
@@ -465,7 +466,7 @@ export class ScoresService {
       throw new ForbiddenException('Chỉ Ban giám hiệu đặt hạn nhập điểm');
     }
     if (input.testDate && (input.testDate < day(a.semester.startDate) || input.testDate > day(a.semester.endDate))) {
-      throw new BadRequestException(`Ngày kiểm tra phải nằm trong ${a.semester.name}`);
+      throw new BadRequestException(`Ngày kiểm tra phải nằm trong ${semesterName(a.semester)}`);
     }
     await this.prisma.assessment.update({
       where: { id: a.id },
@@ -684,7 +685,7 @@ export class ScoresService {
         ...[...new Set(notifyIds.map(String))].map((sid) => ({
           userId: sid,
           title: `Đợt kiểm tra ${a.code} đã được huỷ`,
-          body: `Đợt ${a.code} môn ${a.subject.name} (${a.semester.name}) đã được nhà trường huỷ và không còn tính vào điểm trung bình. Xem lại ở mục Điểm của em.`,
+          body: `Đợt ${a.code} môn ${a.subject.name} (${semesterName(a.semester)}) đã được nhà trường huỷ và không còn tính vào điểm trung bình. Xem lại ở mục Điểm của em.`,
         })),
         ...affected.map((sid) => ({
           userId: sid,
@@ -987,7 +988,7 @@ export class ScoresService {
       students.map((s) => ({
         userId: s.id,
         title: `Có điểm mới môn ${a.subject.name}`,
-        body: `Đợt ${a.code} (${a.semester.name}) đã được công bố cho lớp ${ctx.ac.class.name}. Xem ở mục Điểm của em.`,
+        body: `Đợt ${a.code} (${semesterName(a.semester)}) đã được công bố cho lớp ${ctx.ac.class.name}. Xem ở mục Điểm của em.`,
       })),
       'web',
     );
@@ -1102,7 +1103,7 @@ export class ScoresService {
       code: a.code,
       type: a.type,
       semesterId: a.semesterId.toString(),
-      semesterName: a.semester.name,
+      semesterName: semesterName(a.semester),
       schoolYearName: a.semester.schoolYear.name,
       subjectId: a.subjectId.toString(),
       subjectCode: a.subject.code,

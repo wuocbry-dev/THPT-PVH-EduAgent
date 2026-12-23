@@ -150,7 +150,7 @@ describe('Đang dạy lớp theo học kỳ, lớp thiếu chủ nhiệm hoạt 
       await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
       await prisma.emailDelivery.deleteMany({ where: { userId: { in: userIds } } });
       await prisma.auditLog.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { targetId: { in: userIds } }] } });
-      await prisma.refreshToken.deleteMany({ where: { userId: { in: userIds } } });
+      await prisma.userToken.deleteMany({ where: { userId: { in: userIds } } });
       await prisma.schoolClass.deleteMany({ where: { id: { in: [classX, classZ, classW] } } });
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
       await prisma.subject.deleteMany({ where: { id: subject } });

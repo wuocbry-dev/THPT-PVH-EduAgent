@@ -123,7 +123,7 @@ describe('Cổng theo vai trò (bước 15, e2e)', () => {
       // Đổi vai trò: mọi refresh token bị thu hồi.
       await admin.patch(`/users/${created.id}`).send({ roles: ['LIBRARIAN', 'EDITOR'] }).expect(200);
       await http().post('/auth/refresh').set('Cookie', newCookies).expect(401);
-      expect(await prisma.refreshToken.count({ where: { userId: BigInt(created.id), revokedAt: null } })).toBe(0);
+      expect(await prisma.userToken.count({ where: { purpose: 'REFRESH', userId: BigInt(created.id), revokedAt: null } })).toBe(0);
 
       // Đăng nhập lại: claim phản ánh vai trò mới.
       const again = await http().post('/auth/login').send({ identifier: TEMP_EMAIL, password: PASSWORD }).expect(200);

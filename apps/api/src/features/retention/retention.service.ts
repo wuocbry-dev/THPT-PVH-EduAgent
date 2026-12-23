@@ -107,9 +107,9 @@ export class RetentionService {
             SELECT "id" FROM "event_reminders" WHERE "start_at" < ${cutoff} LIMIT ${limit})`);
       case 'email_tokens':
         return this.prisma.$executeRaw(Prisma.sql`
-          DELETE FROM "email_tokens" WHERE "id" IN (
-            SELECT "id" FROM "email_tokens"
-            WHERE ("used_at" IS NOT NULL AND "used_at" < ${cutoff}) OR "expires_at" < ${cutoff} LIMIT ${limit})`);
+          DELETE FROM "user_tokens" WHERE "id" IN (
+            SELECT "id" FROM "user_tokens"
+            WHERE "purpose" = 'EMAIL_VERIFY' AND (("used_at" IS NOT NULL AND "used_at" < ${cutoff}) OR "expires_at" < ${cutoff}) LIMIT ${limit})`);
       case 'library_candidates':
         // Đề xuất chờ duyệt và đã duyệt (gắn với tài liệu) không bao giờ bị xoá ở đây.
         return this.prisma.$executeRaw(Prisma.sql`

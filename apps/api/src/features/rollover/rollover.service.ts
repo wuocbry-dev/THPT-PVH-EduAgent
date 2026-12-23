@@ -47,6 +47,8 @@ import {
   type PlanStudentFact,
   type Snapshot,
 } from './rollover-rules.js';
+import { ensureCombination } from '../academic/catalog.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 // Những gì một lần chuyển năm học đã tạo (cột year_rollovers.created): để hoàn tác và kiểm tra "chưa có dữ liệu mới".
 interface RolloverCreated extends Snapshot {
@@ -195,7 +197,7 @@ export class RolloverService {
         name: suggestYearName(year.name),
         startDate: shiftIsoDay(start, 1),
         endDate: shiftIsoDay(end, 1),
-        semesters: semesters.map((s) => ({ number: s.number, name: s.name, startDate: shiftIsoDay(day(s.startDate), 1), endDate: shiftIsoDay(day(s.endDate), 1) })),
+        semesters: semesters.map((s) => ({ number: s.number, name: semesterName(s), startDate: shiftIsoDay(day(s.startDate), 1), endDate: shiftIsoDay(day(s.endDate), 1) })),
       },
       classes,
       students,
@@ -249,7 +251,7 @@ export class RolloverService {
           const semesters = await Promise.all(
             [1, 2].map((n) =>
               tx.semester.create({
-                data: { schoolYearId: year.id, number: n, name: sem(n).name, startDate: dateOf(sem(n).startDate), endDate: dateOf(sem(n).endDate) },
+                data: { schoolYearId: year.id, number: n, startDate: dateOf(sem(n).startDate), endDate: dateOf(sem(n).endDate) },
               }),
             ),
           );
@@ -263,7 +265,7 @@ export class RolloverService {
                 name: c.name.trim(),
                 gradeId: grades.get(c.gradeLevel)!,
                 schoolYearId: year.id,
-                subjectCombo: c.subjectCombo?.trim() || null,
+                combinationId: await ensureCombination(tx, c.subjectCombo),
                 sessions: c.sessions,
                 homeroomTeacherId: c.homeroomTeacherId ? BigInt(c.homeroomTeacherId) : null,
               },
@@ -540,7 +542,7 @@ export class RolloverService {
       const previous = r.student.status === 'PENDING' ? 'PENDING' : 'ACTIVE';
       await this.prisma.$transaction(async (tx) => {
         await tx.user.update({ where: { id: r.studentId }, data: { status: 'LOCKED' } });
-        await tx.refreshToken.updateMany({ where: { userId: r.studentId, revokedAt: null }, data: { revokedAt: new Date() } });
+        await tx.userToken.updateMany({ where: { purpose: 'REFRESH', userId: r.studentId, revokedAt: null }, data: { revokedAt: new Date() } });
         const rollover = await tx.yearRollover.findFirst({ where: { fromYearId: r.schoolYearId, undoneAt: null } });
         if (rollover) {
           const created = rollover.created as unknown as RolloverCreated;
@@ -618,7 +620,7 @@ export class RolloverService {
     const incomplete = snaps.filter((s) => s.outcome === null || s.learning === null || s.conduct === null);
     const unpublished = snaps.filter((s) => !s.publishedAt);
     const items = [
-      item('SEMESTER_UNLOCKED', unlocked.length + (semesters.length === 0 ? 1 : 0), semesters.length === 0 ? ['Năm học chưa có học kỳ'] : unlocked.map((s) => s.name)),
+      item('SEMESTER_UNLOCKED', unlocked.length + (semesters.length === 0 ? 1 : 0), semesters.length === 0 ? ['Năm học chưa có học kỳ'] : unlocked.map(semesterName)),
       item('YEAR_NOT_FINALIZED', notFinal.length, byClass(notFinal.map((e) => e.class.name))),
       item('UNPUBLISHED_ASSESSMENTS', drafts.length, drafts.map((d) => `${d.assessment.code} – lớp ${d.class.name}`)),
       item('PENDING_ADJUSTMENTS', adjustments.length, adjustments.map((a) => `${a.assessment.code} – lớp ${a.class.name}`)),
@@ -640,7 +642,7 @@ export class RolloverService {
     const [classes, enrollments, snaps, electives, teachers, electiveBelow] = await Promise.all([
       this.prisma.schoolClass.findMany({
         where: { schoolYearId: year.id },
-        include: { grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } },
+        include: { combination: true, grade: true, homeroomTeacher: { select: HOMEROOM_TEACHER_SELECT } },
       }),
       this.prisma.classEnrollment.findMany({
         where: { schoolYearId: year.id },
@@ -682,7 +684,7 @@ export class RolloverService {
         id: c.id.toString(),
         name: c.name,
         gradeLevel: c.grade.level,
-        subjectCombo: c.subjectCombo,
+        subjectCombo: c.combination?.name ?? null,
         sessions: c.sessions,
         homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null,
         homeroomName: c.homeroomTeacher?.fullName ?? null,
@@ -736,14 +738,14 @@ export class RolloverService {
   // Ảnh chụp dữ liệu năm mới để so sánh khi hoàn tác.
   private async snapshotOf(db: Prisma.TransactionClient | PrismaService, yearId: bigint): Promise<Snapshot & { enrollmentsNotStudying: number }> {
     const [classes, enrollments, gradeQuotas, classQuotas, assignments] = await Promise.all([
-      db.schoolClass.findMany({ where: { schoolYearId: yearId }, select: { id: true, name: true, homeroomTeacherId: true, subjectCombo: true, sessions: true } }),
+      db.schoolClass.findMany({ where: { schoolYearId: yearId }, select: { id: true, name: true, homeroomTeacherId: true, combination: { select: { name: true } }, sessions: true } }),
       db.classEnrollment.findMany({ where: { schoolYearId: yearId }, select: { id: true, status: true } }),
       db.subjectPeriodQuota.findMany({ where: { schoolYearId: yearId }, select: { id: true, periodsPerWeek: true } }),
       db.classPeriodQuota.findMany({ where: { class: { schoolYearId: yearId } }, select: { id: true, periodsPerWeek: true } }),
       db.teachingAssignment.findMany({ where: { schoolYearId: yearId }, select: { id: true, teacherId: true, periodsPerWeek: true, semesterId: true } }),
     ]);
     return {
-      classes: classes.map((c) => ({ id: c.id.toString(), name: c.name, homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null, subjectCombo: c.subjectCombo, sessions: c.sessions })),
+      classes: classes.map((c) => ({ id: c.id.toString(), name: c.name, homeroomTeacherId: c.homeroomTeacherId?.toString() ?? null, subjectCombo: c.combination?.name ?? null, sessions: c.sessions })),
       enrollmentIds: enrollments.map((e) => e.id.toString()),
       enrollmentsNotStudying: enrollments.filter((e) => e.status !== 'STUDYING').length,
       gradeQuotas: gradeQuotas.map((q) => ({ id: q.id.toString(), periodsPerWeek: q.periodsPerWeek })),
@@ -759,7 +761,7 @@ export class RolloverService {
     const created = r.created as unknown as RolloverCreated;
     const sem = { semester: { schoolYearId: toYearId } };
     const cls = { class: { schoolYearId: toYearId } };
-    const [toYear, later, current, assessments, timetables, conduct, terms, deadlines, locks, transfers, conductReopens, adjustReopens, adjustments, announcements, events, quizzes, library, reportPeriods, reportCards] =
+    const [toYear, later, current, assessments, timetables, conduct, terms, deadlines, locks, transfers, reopens, adjustments, announcements, events, quizzes, library, reportPeriods, reportCards] =
       await Promise.all([
         this.prisma.schoolYear.findUnique({ where: { id: toYearId }, select: { isCurrent: true } }),
         this.prisma.yearRollover.count({ where: { fromYearId: toYearId, undoneAt: null } }),
@@ -771,8 +773,7 @@ export class RolloverService {
         this.prisma.scoreDeadline.count({ where: sem }),
         this.prisma.scoreLock.count({ where: sem }),
         this.prisma.classTransfer.count({ where: { schoolYearId: toYearId } }),
-        this.prisma.conductReopen.count({ where: cls }),
-        this.prisma.adjustmentReopen.count({ where: cls }),
+        this.prisma.editReopen.count({ where: cls }),
         this.prisma.scoreAdjustment.count({ where: cls }),
         this.prisma.announcement.count({ where: cls }),
         this.prisma.event.count({ where: cls }),
@@ -798,7 +799,7 @@ export class RolloverService {
         'hạn nhập điểm hoặc khoá sổ': deadlines + locks,
         'lần chuyển lớp': transfers,
         'đề nghị điều chỉnh điểm': adjustments,
-        'lần mở lại rèn luyện hoặc điều chỉnh điểm': conductReopens + adjustReopens,
+        'lần mở lại rèn luyện hoặc điều chỉnh điểm': reopens,
         'thông báo hoặc sự kiện gắn lớp năm mới': announcements + events,
         'trắc nghiệm hoặc tài liệu gắn lớp năm mới': quizzes + library,
         'đợt báo điểm': reportPeriods,

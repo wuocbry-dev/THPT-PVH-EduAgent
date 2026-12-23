@@ -49,6 +49,7 @@ import { scoreAccess } from './score-access.js';
 import { periodsPerWeekMap } from './score-periods.js';
 import { effectiveDeadline, isLocked, ScoreCalendarService } from './score-calendar.service.js';
 import { byVietnameseName, OUT_OF_SCOPE, ScoresService } from './scores.service.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 // Số lần xem bảng điểm/thống kê và xuất Excel tối đa mỗi phút cho một tài khoản.
 export const SCORE_READS_PER_MIN = 240;
@@ -264,7 +265,7 @@ export class ScoreViewsService {
       subjectName: subject.name,
       gradingType: subject.gradingType,
       semesterId: semester.id.toString(),
-      semesterName: semester.name,
+      semesterName: semesterName(semester),
       schoolYearName: semester.schoolYear.name,
       view: access.view,
       publishedOnly: access.publishedOnly,
@@ -369,7 +370,7 @@ export class ScoreViewsService {
       className: cls.name,
       schoolYearName: cls.schoolYear.name,
       semesterId: semester?.id.toString() ?? null,
-      periodName: semester ? semester.name : 'Cả năm',
+      periodName: semester ? semesterName(semester) : 'Cả năm',
       view,
       publishedOnly: true,
       subjects: subjects.map((s) => ({ id: s.id.toString(), code: s.code, name: s.name, gradingType: s.gradingType })),
@@ -580,7 +581,7 @@ export class ScoreViewsService {
 
     return {
       semesterId: semester.id.toString(),
-      semesterName: semester.name,
+      semesterName: semesterName(semester),
       schoolYearName: semester.schoolYear.name,
       byClassSubject: summarize('cs:'),
       bySubject: summarize('s:'),
@@ -715,7 +716,7 @@ export class ScoreViewsService {
     const semesterVerdicts = new Map<string, SubjectVerdictDto>();
     const semesters = year.semesters.map((sem, index) => ({
       semesterId: sem.id.toString(),
-      semesterName: sem.name,
+      semesterName: semesterName(sem),
       subjects: subjects.map((sub): StudentSubjectReportDto => {
         const entries = facts
           .filter((f) => f.semesterId === sem.id && f.subjectId === sub.id)

@@ -20,6 +20,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import type { DeadlineInput, LockInput } from './dto/score-views.dto.js';
 import { formulaSchema, parseFormula, type FormulaInput } from './score-formula.js';
 import { parseRankingRules, rankingRulesSchema, type RankingRulesInput } from '../term-results/ranking-rules.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 // Trạng thái khoá của các đợt trong một học kỳ: hạn chung theo loại đợt và khoá sổ thủ công.
 export interface SemesterGate {
@@ -124,7 +125,7 @@ export class ScoreCalendarService {
     });
     return semesters.map((s) => ({
       semesterId: s.id.toString(),
-      semesterName: `${s.name} – ${year.name}`,
+      semesterName: `${semesterName(s)} – ${year.name}`,
       locked: !!s.scoreLock,
       lockedAt: s.scoreLock?.lockedAt.toISOString() ?? null,
       lockedByName: s.scoreLock?.locker.fullName ?? null,
@@ -174,7 +175,7 @@ export class ScoreCalendarService {
       await this.prisma.scoreLock.deleteMany({ where: { semesterId: semester.id } });
     }
     await this.record(actor, input.locked ? 'score.lock' : 'score.unlock', 'semester', semester.id, ip, {
-      semester: semester.name,
+      semester: semesterName(semester),
       reason: input.reason?.trim() || null,
     });
     return this.locks(actor);

@@ -60,15 +60,16 @@ export class ActivationService {
     if (userIds.length === 0) return [];
     const now = new Date();
     const expiresAt = new Date(now.getTime() + ACTIVATION_CODE_TTL_DAYS * DAY_MS);
-    await tx.activationCode.updateMany({
-      where: { userId: { in: userIds }, usedAt: null, revokedAt: null },
+    await tx.userToken.updateMany({
+      where: { userId: { in: userIds }, purpose: 'ACTIVATION', usedAt: null, revokedAt: null },
       data: { revokedAt: now },
     });
     const issued = userIds.map((id) => ({ userId: id, code: generateActivationCode() }));
-    await tx.activationCode.createMany({
+    await tx.userToken.createMany({
       data: issued.map((i) => ({
         userId: i.userId,
-        codeHash: this.hash(i.userId, normalizeActivationCode(i.code)!),
+        purpose: 'ACTIVATION' as const,
+        tokenHash: this.hash(i.userId, normalizeActivationCode(i.code)!),
         expiresAt,
         createdBy: createdBy ? BigInt(createdBy) : null,
       })),
@@ -86,8 +87,8 @@ export class ActivationService {
 
   // Thu hồi mọi mã chưa dùng của tài khoản (bước 48: quản trị đặt lại mật khẩu → phiếu cũ còn hạn hết hiệu lực).
   async revokeUnused(tx: Prisma.TransactionClient, userId: bigint): Promise<number> {
-    const { count } = await tx.activationCode.updateMany({
-      where: { userId, usedAt: null, revokedAt: null },
+    const { count } = await tx.userToken.updateMany({
+      where: { userId, purpose: 'ACTIVATION', usedAt: null, revokedAt: null },
       data: { revokedAt: new Date() },
     });
     return count;
@@ -98,19 +99,19 @@ export class ActivationService {
   async redeem(userId: string, rawCode: string, passwordHash: string): Promise<boolean> {
     const code = normalizeActivationCode(rawCode);
     const expected = code ? this.hash(userId, code) : null;
-    const candidates = await this.prisma.activationCode.findMany({
-      where: { userId: BigInt(userId), usedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+    const candidates = await this.prisma.userToken.findMany({
+      where: { userId: BigInt(userId), purpose: 'ACTIVATION', usedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { id: 'desc' },
       take: 3,
     });
     const match = expected
-      ? candidates.find((c) => safeEqualHex(c.codeHash, expected))
+      ? candidates.find((c) => safeEqualHex(c.tokenHash, expected))
       : undefined;
     if (!match) return false;
 
     try {
       await this.prisma.$transaction(async (tx) => {
-        const used = await tx.activationCode.updateMany({
+        const used = await tx.userToken.updateMany({
           where: { id: match.id, usedAt: null, revokedAt: null },
           data: { usedAt: new Date() },
         });

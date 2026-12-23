@@ -27,6 +27,8 @@ import type { SuggestInput, SuggestionsQuery } from './dto/timetable-smart.dto.j
 import { runSolver, SolverCancelled, type SolverRun } from './solver/run-solver.js';
 import { hardViolations, type SolverInput, type SolverResult } from './solver/timetable-solver.js';
 import { TimetableService } from './timetable.service.js';
+import { STANDARD_ROOM_KIND } from '../academic/catalog.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 interface SuggestParams {
   weights: TimetableSuggestWeights;
@@ -36,7 +38,7 @@ interface SuggestParams {
 }
 
 const INCLUDE = {
-  semester: { select: { name: true, schoolYearId: true } },
+  semester: { select: { number: true, schoolYearId: true } },
   baseVersion: { select: { name: true } },
 } satisfies Prisma.TimetableSuggestionInclude;
 type Row = Prisma.TimetableSuggestionGetPayload<{ include: typeof INCLUDE }>;
@@ -101,7 +103,7 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       seed: input.seed ?? randomInt(1, 2_147_483_647),
       timeLimitSec: input.timeLimitSec,
     };
-    const name = input.name?.trim() || `Gợi ý xếp lịch ${semester.name}`;
+    const name = input.name?.trim() || `Gợi ý xếp lịch ${semesterName(semester)}`;
     return this.enqueue(actor, semester.id, baseId, name, params, ip);
   }
 
@@ -243,10 +245,10 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       this.timetable.getFrame(),
       this.prisma.teachingAssignment.findMany({
         where: { schoolYearId: row.semester.schoolYearId, OR: [{ semesterId: null }, { semesterId: row.semesterId }] },
-        include: { class: { include: { grade: true } }, subject: true, teacher: { select: { id: true, fullName: true } } },
+        include: { class: { include: { grade: true } }, subject: { include: { roomKind: true } }, teacher: { select: { id: true, fullName: true } } },
       }),
       this.prisma.fixedPeriod.findMany(),
-      this.prisma.room.findMany({ where: { kind: { not: null } } }),
+      this.prisma.room.findMany({ where: { roomKind: { code: { not: STANDARD_ROOM_KIND } } }, include: { roomKind: true } }),
       row.baseVersionId ? this.prisma.timetableSlot.findMany({ where: { timetableId: row.baseVersionId, locked: true } }) : Promise.resolve([]),
     ]);
     const classMap = new Map<string, SolverInput['classes'][number]>();
@@ -285,14 +287,14 @@ export class TimetableSuggestService implements OnApplicationBootstrap, OnModule
       periods: frame.periods.map((p) => ({ no: p.no, session: p.session })),
       classes: [...classMap.values()],
       teachers,
-      rooms: rooms.map((r) => ({ id: r.id.toString(), name: r.name, kind: r.kind! })),
+      rooms: rooms.map((r) => ({ id: r.id.toString(), name: r.name, kind: r.roomKind.name })),
       lessons: assignments.map((a) => ({
         assignmentId: a.id.toString(),
         classId: a.classId.toString(),
         teacherId: a.teacherId.toString(),
         subjectName: a.subject.name,
         periodsPerWeek: a.periodsPerWeek,
-        roomKind: a.subject.roomKind,
+        roomKind: a.subject.roomKind?.name ?? null,
         prefersDouble: a.subject.prefersDouble,
       })),
       locked: locked.map((s) => ({ assignmentId: s.assignmentId.toString(), day: s.day, period: s.period, roomId: s.roomId?.toString() ?? null })),
@@ -369,7 +371,7 @@ function toDto(r: Row): TimetableSuggestionDto {
   return {
     id: r.id.toString(),
     semesterId: r.semesterId.toString(),
-    semesterName: r.semester.name,
+    semesterName: semesterName(r.semester),
     name: r.name,
     baseVersionId: r.baseVersionId?.toString() ?? null,
     baseVersionName: r.baseVersion?.name ?? null,

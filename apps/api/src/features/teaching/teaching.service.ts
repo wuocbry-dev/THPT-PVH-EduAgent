@@ -43,6 +43,7 @@ import { vnToday } from '../timetable/timetable-dates.js';
 import { activeEnrollmentWhere } from '../academic/enrollment.js';
 import { activeTeacherProfileWhere, activeTeacherWhere } from '../academic/teacher.js';
 import { currentSemester } from '../academic/semester.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 const ASSIGNMENT_INCLUDE = {
   semester: true,
@@ -278,12 +279,12 @@ export class TeachingService {
     const from = semesters.find((s) => s.id.toString() === input.fromSemesterId);
     if (!from) throw new BadRequestException('Học kỳ không thuộc năm học của lớp');
     if (current.semester && current.semester.number !== from.number) {
-      throw new BadRequestException(`Phân công này chỉ của ${current.semester.name}; hãy đổi ở phân công của ${from.name}`);
+      throw new BadRequestException(`Phân công này chỉ của ${semesterName(current.semester)}; hãy đổi ở phân công của ${semesterName(from)}`);
     }
     const started = from.startDate.toISOString().slice(0, 10) <= vnToday();
     if (started && !input.confirmSameSemester) {
       throw new ConflictException(
-        `${from.name} đã bắt đầu: giáo viên mới sẽ có quyền với điểm học kỳ này kể cả điểm đã nhập. Cần xác nhận để đổi.`,
+        `${semesterName(from)} đã bắt đầu: giáo viên mới sẽ có quyền với điểm học kỳ này kể cả điểm đã nhập. Cần xác nhận để đổi.`,
       );
     }
     // Học kỳ giữ giáo viên cũ (trước học kỳ áp dụng) và học kỳ chuyển cho giáo viên mới.
@@ -353,7 +354,7 @@ export class TeachingService {
     const pendingAdjustments = await this.prisma.scoreAdjustment.count({
       where: { status: 'PENDING', requestedBy: current.teacherId, classId: current.classId, assessment: { subjectId: current.subjectId } },
     });
-    const scope = earlier.length ? `từ ${from.name}` : current.semester ? current.semester.name : 'cả năm';
+    const scope = earlier.length ? `từ ${semesterName(from)}` : current.semester ? semesterName(current.semester) : 'cả năm';
     const text = `Lớp ${current.class.name} môn ${current.subject.name} đổi giáo viên ${scope}: ${current.teacher.fullName} → ${teacher.fullName}.${
       slots.length ? ' Xem lại thời khoá biểu của bạn.' : ''
     }`;
@@ -597,7 +598,7 @@ export class TeachingService {
         studentCount: r.class._count.enrollments,
         subjectCode: r.subject.code,
         subjectName: r.subject.name,
-        semesterName: r.semester?.name ?? null,
+        semesterName: (r.semester ? semesterName(r.semester) : null),
         periodsPerWeek: r.periodsPerWeek,
       })),
     };
@@ -733,7 +734,7 @@ function toAssignmentDto(a: AssignmentRow): TeachingAssignmentDto {
     id: a.id.toString(),
     schoolYearId: a.schoolYearId.toString(),
     semesterId: a.semesterId?.toString() ?? null,
-    semesterName: a.semester?.name ?? null,
+    semesterName: (a.semester ? semesterName(a.semester) : null),
     classId: a.classId.toString(),
     className: a.class.name,
     gradeLevel: a.class.grade.level,

@@ -44,6 +44,7 @@ import { byVietnameseName } from '../scores/scores.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import type { AckInput, CreatePeriodInput, MyListQuery, PeriodListQuery, SaveEntriesInput, SendInput, UpdatePeriodInput } from './dto/report-cards.dto.js';
 import { buildReportCard, cardHash, cleanPlainText, type CardFact, type CardOfficial, type CardSubject } from './report-card-rules.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (text: string) => new Date(`${text}T00:00:00Z`);
@@ -88,7 +89,7 @@ export class ReportCardsService {
     return {
       periods: periods.map((p) => this.periodDto(p)),
       canManage: can(actor, 'assessment:manage') && !view.year?.closed,
-      semesters: (year?.semesters ?? []).map((s) => ({ id: s.id.toString(), name: s.name, startDate: day(s.startDate), endDate: day(s.endDate) })),
+      semesters: (year?.semesters ?? []).map((s) => ({ id: s.id.toString(), name: semesterName(s), startDate: day(s.startDate), endDate: day(s.endDate) })),
       currentSemesterId: current?.id.toString() ?? year?.semesters.at(-1)?.id.toString() ?? null,
       homeroomClasses: homeroomClasses.map((c) => ({ id: c.id.toString(), name: c.name })),
       yearClosed: !!view.year?.closed,
@@ -102,7 +103,7 @@ export class ReportCardsService {
     await assertYearOpen(this.prisma, semester.schoolYearId);
     this.assertDates(semester, input.kind, input.fromDate, input.toDate);
     if (input.kind === 'TERM' && (await this.prisma.reportPeriod.count({ where: { semesterId: semester.id, kind: 'TERM' } })) > 0) {
-      throw new ConflictException(`${semester.name} đã có đợt cuối kỳ`);
+      throw new ConflictException(`${semesterName(semester)} đã có đợt cuối kỳ`);
     }
     try {
       const row = await this.prisma.reportPeriod.create({
@@ -119,10 +120,10 @@ export class ReportCardsService {
         },
         include: PERIOD_INCLUDE,
       });
-      await this.record(actor, 'report_period.create', ip, row.id, { name: row.name, kind: row.kind, semester: semester.name });
+      await this.record(actor, 'report_period.create', ip, row.id, { name: row.name, kind: row.kind, semester: semesterName(semester) });
       return this.periodDto(row);
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ConflictException(`${semester.name} đã có đợt "${input.name}" (hoặc đã có đợt cuối kỳ)`);
+      if (isUniqueViolation(err)) throw new ConflictException(`${semesterName(semester)} đã có đợt "${input.name}" (hoặc đã có đợt cuối kỳ)`);
       throw err;
     }
   }
@@ -152,7 +153,7 @@ export class ReportCardsService {
       await this.record(actor, 'report_period.update', ip, row.id, { name: row.name, fields: Object.keys(input) });
       return this.periodDto(row);
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ConflictException(`${period.semester.name} đã có đợt "${input.name}"`);
+      if (isUniqueViolation(err)) throw new ConflictException(`${semesterName(period.semester)} đã có đợt "${input.name}"`);
       throw err;
     }
   }
@@ -411,7 +412,7 @@ export class ReportCardsService {
         periodId: c.periodId.toString(),
         name: c.period.name,
         kind: c.period.kind,
-        semesterName: c.period.semester.name,
+        semesterName: semesterName(c.period.semester),
         fromDate: day(c.period.fromDate),
         toDate: day(c.period.toDate),
         version: c.version,
@@ -496,12 +497,12 @@ export class ReportCardsService {
     return period;
   }
 
-  private assertDates(semester: { name: string; startDate: Date; endDate: Date }, kind: 'MID' | 'TERM', from: string, to: string): void {
+  private assertDates(semester: { number: number; startDate: Date; endDate: Date }, kind: 'MID' | 'TERM', from: string, to: string): void {
     if (from > to) throw new BadRequestException('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc');
     const start = day(semester.startDate);
     const end = day(semester.endDate);
-    if (from < start || to > end) throw new BadRequestException(`Khoảng ngày phải nằm trong ${semester.name} (${vnDay(start)} – ${vnDay(end)})`);
-    if (kind === 'TERM' && to !== end) throw new BadRequestException(`Đợt cuối kỳ phải kết thúc đúng ngày cuối ${semester.name} (${vnDay(end)})`);
+    if (from < start || to > end) throw new BadRequestException(`Khoảng ngày phải nằm trong ${semesterName(semester)} (${vnDay(start)} – ${vnDay(end)})`);
+    if (kind === 'TERM' && to !== end) throw new BadRequestException(`Đợt cuối kỳ phải kết thúc đúng ngày cuối ${semesterName(semester)} (${vnDay(end)})`);
   }
 
   // Học sinh của lớp trong đợt = lớp lúc to_date (placementsAt) và còn học tới ngày đó (em nghỉ trước to_date không có phiếu).
@@ -524,8 +525,8 @@ export class ReportCardsService {
     if (published >= students.length) return null;
     const finalized = await this.prisma.termResult.count({ where: { semesterId: period.semesterId, studentId: { in: students.map((s) => s.id) } } });
     return finalized >= students.length
-      ? `Tổng kết ${period.semester.name} của lớp đã chốt nhưng Ban giám hiệu chưa công bố; chỉ gửi phiếu cuối kỳ sau khi công bố`
-      : `Học kỳ chưa chốt tổng kết (${period.semester.name}); phiếu cuối kỳ lấy kết quả chính thức nên chỉ gửi sau khi Ban giám hiệu chốt và công bố`;
+      ? `Tổng kết ${semesterName(period.semester)} của lớp đã chốt nhưng Ban giám hiệu chưa công bố; chỉ gửi phiếu cuối kỳ sau khi công bố`
+      : `Học kỳ chưa chốt tổng kết (${semesterName(period.semester)}); phiếu cuối kỳ lấy kết quả chính thức nên chỉ gửi sau khi Ban giám hiệu chốt và công bố`;
   }
 
   // Phiếu tính ngay lúc này của các em (điểm đã công bố).
@@ -562,7 +563,7 @@ export class ReportCardsService {
     const subjectList = [...subjectMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     const entryOf = new Map(entries.map((e) => [e.studentId.toString(), e]));
     const termOf = new Map(terms.map((t) => [t.studentId.toString(), t]));
-    const semesterName = period.semester.name;
+    const periodSemesterName = semesterName(period.semester);
     for (const s of students) {
       const sid = s.id.toString();
       const mine: CardFact[] = facts
@@ -574,7 +575,7 @@ export class ReportCardsService {
           header,
           period: { id: period.id.toString(), name: period.name, kind: period.kind, fromDate: day(period.fromDate), toDate: day(period.toDate) },
           schoolYearName: period.schoolYear.name,
-          semesterName,
+          semesterName: periodSemesterName,
           student: { id: sid, code: s.code, fullName: s.fullName },
           className: cls.name,
           homeroomName: cls.homeroomTeacher?.fullName ?? null,
@@ -695,7 +696,7 @@ export class ReportCardsService {
       schoolYearId: p.schoolYearId.toString(),
       schoolYearName: p.schoolYear.name,
       semesterId: p.semesterId.toString(),
-      semesterName: p.semester.name,
+      semesterName: semesterName(p.semester),
       name: p.name,
       kind: p.kind,
       fromDate: day(p.fromDate),

@@ -172,17 +172,24 @@ export class PublicSiteService {
   }
 
   async admission(): Promise<AdmissionStatDto[]> {
-    const stats = await this.prisma.admissionStat.findMany({
-      orderBy: { schoolYear: 'desc' },
+    const stats = await this.prisma.admissionQuota.findMany({
+      include: { schoolYear: { select: { name: true } }, benchmarks: true },
+      orderBy: { schoolYear: { name: 'desc' } },
     });
-    return stats.map((s) => ({
-      schoolYear: s.schoolYear,
-      quota: s.quota,
-      benchmarkNv1: s.benchmarkNv1 ? Number(s.benchmarkNv1) : null,
-      benchmarkNv2: s.benchmarkNv2 ? Number(s.benchmarkNv2) : null,
-      benchmarkNv3: s.benchmarkNv3 ? Number(s.benchmarkNv3) : null,
-      note: s.note,
-    }));
+    return stats.map((s) => {
+      const benchmark = (wishNo: number) => {
+        const row = s.benchmarks.find((b) => b.wishNo === wishNo);
+        return row ? Number(row.benchmark) : null;
+      };
+      return {
+        schoolYear: s.schoolYear.name,
+        quota: s.quota,
+        benchmarkNv1: benchmark(1),
+        benchmarkNv2: benchmark(2),
+        benchmarkNv3: benchmark(3),
+        note: s.note,
+      };
+    });
   }
 
   // Chỉ các khóa trong danh sách cho phép; khóa khác của system_settings không bao giờ ra công khai.
@@ -295,7 +302,7 @@ export class PublicSiteService {
     const [classes, enrolled, quotas] = await Promise.all([
       this.prisma.schoolClass.findMany({
         where: { schoolYearId: year.id, grade: { level: levels } },
-        select: { id: true, name: true, sessions: true, subjectCombo: true, grade: { select: { level: true } } },
+        select: { id: true, name: true, sessions: true, combination: { select: { name: true } }, grade: { select: { level: true } } },
       }),
       this.prisma.classEnrollment.groupBy({
         by: ['classId'],
@@ -321,7 +328,7 @@ export class PublicSiteService {
           ...empty(level, i),
           classCount: own.length,
           studentCount: own.reduce((sum, c) => sum + (perClass.get(c.id) ?? 0), 0),
-          classes: own.map((c) => ({ name: c.name, sessions: c.sessions, subjectCombo: c.subjectCombo?.trim() || null })),
+          classes: own.map((c) => ({ name: c.name, sessions: c.sessions, subjectCombo: c.combination?.name ?? null })),
           subjects,
         };
       }),

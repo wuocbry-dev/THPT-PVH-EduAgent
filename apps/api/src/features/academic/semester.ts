@@ -1,5 +1,6 @@
 import { pickSemester, vnDateOf } from '@pvh/shared';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 // Học kỳ (bước 52) ở MỘT chỗ:
 //   currentSemester    – "học kỳ bây giờ" của năm hiện hành (pickSemester: chứa hôm nay → sắp tới → cuối); dùng cho mọi nghĩa
@@ -27,7 +28,7 @@ export async function currentSemester(prisma: Db, today: string = vnDateOf()): P
   if (!year) return null;
   const rows = await prisma.semester.findMany({ where: { schoolYearId: year.id }, orderBy: { number: 'asc' } });
   const picked = pickSemester(
-    rows.map((s) => ({ id: s.id, schoolYearId: s.schoolYearId, number: s.number, name: s.name, startDate: day(s.startDate), endDate: day(s.endDate) })),
+    rows.map((s) => ({ id: s.id, schoolYearId: s.schoolYearId, number: s.number, name: semesterName(s), startDate: day(s.startDate), endDate: day(s.endDate) })),
     today,
   );
   return picked;

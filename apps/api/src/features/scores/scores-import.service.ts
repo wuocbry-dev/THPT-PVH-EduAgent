@@ -10,6 +10,7 @@ import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { readSheet, safeCell, type RawRow } from '../roster/excel.js';
 import { SCORE_COLUMNS, validateScoreRows, valueColumnLabel, type ImportStudent } from './score-import.js';
 import { ScoresService, type SheetAccess } from './scores.service.js';
+import { semesterName } from '../../common/utils/semester-name.js';
 
 const PREVIEW_TTL_SEC = 30 * 60;
 
@@ -56,7 +57,7 @@ export class ScoresImportService {
         ['Loại', ASSESSMENT_TYPE_NAMES[assessment.type]],
         ['Môn', assessment.subject.name],
         ['Lớp', cls.name],
-        ['Học kỳ', `${assessment.semester.name} – ${assessment.semester.schoolYear.name}`],
+        ['Học kỳ', `${semesterName(assessment.semester)} – ${assessment.semester.schoolYear.name}`],
         ['Ngày kiểm tra', assessment.testDate.toISOString().slice(0, 10)],
         [
           'Hướng dẫn',

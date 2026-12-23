@@ -41,7 +41,7 @@ try {
 
   const [audits, tokens] = await Promise.all([
     prisma.auditLog.count({ where: { OR: [{ userId: { in: ids } }, { targetType: 'user', targetId: { in: ids } }] } }),
-    prisma.refreshToken.count({ where: { userId: { in: ids } } }),
+    prisma.userToken.count({ where: { purpose: 'REFRESH', userId: { in: ids } } }),
   ]);
 
   console.log(dryRun ? '== CHẠY THỬ (--dry-run): không xoá gì ==' : '== XOÁ THẬT ==');
@@ -53,7 +53,7 @@ try {
   if (!dryRun && ids.length > 0) {
     const [, , result] = await prisma.$transaction([
       prisma.auditLog.deleteMany({ where: { OR: [{ userId: { in: ids } }, { targetType: 'user', targetId: { in: ids } }] } }),
-      prisma.refreshToken.deleteMany({ where: { userId: { in: ids } } }),
+      prisma.userToken.deleteMany({ where: { userId: { in: ids } } }),
       prisma.user.deleteMany({ where: { id: { in: ids } } }),
     ]);
     console.log(`Đã xoá ${result.count} tài khoản.`);

@@ -94,7 +94,6 @@ model User {
   events               Event[]
   media                Media[]
   notifications        Notification[]
-  emailTokens          EmailToken[]
   emailDeliveries      EmailDelivery[]
   eventReminders       EventReminder[]
   notificationPrefs    NotificationPreference[]
@@ -104,13 +103,13 @@ model User {
   agentRoutines        AgentRoutine[]
   auditLogs            AuditLog[]
   systemSettings       SystemSetting[]
-  refreshTokens        RefreshToken[]
+  tokens               UserToken[]              @relation("TokenOwner")
+  tokensIssued         UserToken[]              @relation("TokenIssuer")
 
   teacherProfile      TeacherProfile?
   studentProfile      StudentProfile?
   enrollments         ClassEnrollment[]
   homeroomClasses     SchoolClass[]        @relation("ClassHomeroom")
-  activationCodes     ActivationCode[]     @relation("ActivationTarget")
   teachingAssignments TeachingAssignment[]
 
   timetableSlots        TimetableSlot[]
@@ -183,36 +182,18 @@ model User {
   socialTargetsDone      SocialPostTarget[]         @relation("SocialTargetDoneBy")
   conductHistory         ConductHistory[]           @relation("ConductHistoryStudent")
   conductChanges         ConductHistory[]           @relation("ConductHistoryChanger")
-  conductReopens         ConductReopen[]            @relation("ConductReopener")
+  editReopens            EditReopen[]               @relation("EditReopener")
 
   termResults          TermResult[]        @relation("TermResultStudent")
   finalizedTermResults TermResult[]        @relation("TermResultFinalizer")
   termResultChanges    TermResultHistory[] @relation("TermResultHistoryChanger")
 
-  adjustmentReopens    AdjustmentReopen[] @relation("AdjustmentReopener")
-  cancelledAssessments Assessment[]       @relation("AssessmentCanceller")
-  postRevisions        PostRevision[]     @relation("PostRevisionEditor")
-  rollovers            YearRollover[]     @relation("RolloverActor")
-  agentFeedback        AgentFeedback[]    @relation("AgentFeedbackUser")
+  cancelledAssessments Assessment[]    @relation("AssessmentCanceller")
+  postRevisions        PostRevision[]  @relation("PostRevisionEditor")
+  rollovers            YearRollover[]  @relation("RolloverActor")
+  agentFeedback        AgentFeedback[] @relation("AgentFeedbackUser")
 
   @@map("users")
-}
-
-// Ngoài ERD (thêm ở F10): refresh token đăng nhập, chỉ lưu bản băm SHA-256.
-// Mỗi token dùng một lần: khi refresh thì thu hồi (revoked_at) và cấp token mới.
-model RefreshToken {
-  id        BigInt    @id @default(autoincrement())
-  userId    BigInt    @map("user_id")
-  tokenHash String    @unique @map("token_hash") @db.Char(64)
-  expiresAt DateTime  @map("expires_at") @db.Timestamptz
-  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
-  userAgent String?   @map("user_agent") @db.VarChar(255)
-  ip        String?   @db.Inet
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("refresh_tokens")
 }
 
 model UserRole {
@@ -395,18 +376,6 @@ model Event {
 
   @@index([startAt])
   @@map("events")
-}
-
-model AdmissionStat {
-  id           BigInt   @id @default(autoincrement())
-  schoolYear   String   @unique @map("school_year") @db.VarChar(9)
-  quota        Int
-  benchmarkNv1 Decimal? @map("benchmark_nv1") @db.Decimal(4, 2)
-  benchmarkNv2 Decimal? @map("benchmark_nv2") @db.Decimal(4, 2)
-  benchmarkNv3 Decimal? @map("benchmark_nv3") @db.Decimal(4, 2)
-  note         String?
-
-  @@map("admission_stats")
 }
 
 // Bước 37: trạng thái xử lý liên hệ. SPAM = lọc tự động (quá nhiều liên kết) hoặc người xử lý đánh dấu; không báo ai.
@@ -913,6 +882,7 @@ model SchoolYear {
   rolloversFrom       YearRollover[]       @relation("RolloverFrom")
   rolloversTo         YearRollover[]       @relation("RolloverTo")
   reportPeriods       ReportPeriod[]
+  admissionQuota      AdmissionQuota?
 
   @@map("school_years")
 }
@@ -920,8 +890,7 @@ model SchoolYear {
 model Semester {
   id           BigInt   @id @default(autoincrement())
   schoolYearId BigInt   @map("school_year_id")
-  number       Int
-  name         String   @db.VarChar(40)
+  number       Int      @db.SmallInt
   startDate    DateTime @map("start_date") @db.Date
   endDate      DateTime @map("end_date") @db.Date
 
@@ -936,7 +905,7 @@ model Semester {
   scoreLock      ScoreLock?
 
   conductRatings ConductRating[]
-  conductReopens ConductReopen[]
+  editReopens    EditReopen[]
   termResults    TermResult[]
   reportPeriods  ReportPeriod[]
 
@@ -976,11 +945,13 @@ model Subject {
   gradingType   GradingType @default(SCORE) @map("grading_type")
   // Môn lựa chọn theo GDPT 2018 (Địa lí, Vật lí, Tin học…): dùng khi rà soát học sinh theo tổ hợp lúc chuyển năm học (bước 35).
   isElective    Boolean     @default(false) @map("is_elective")
-  // Bước 40 (gợi ý xếp lịch): mọi tiết của môn cần một phòng loại này (khớp rooms.kind); ưu tiên xếp tiết đôi.
-  roomKind      String?     @map("room_kind") @db.VarChar(50)
+  // Bước 40 (gợi ý xếp lịch): mọi tiết của môn cần một phòng loại này; ưu tiên xếp tiết đôi.
+  roomKindId    BigInt?     @map("room_kind_id")
   prefersDouble Boolean     @default(false) @map("prefers_double")
 
   department          Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  roomKind            RoomKind?            @relation(fields: [roomKindId], references: [id], onDelete: SetNull)
+  combinations        CombinationSubject[]
   periodQuotas        SubjectPeriodQuota[]
   classQuotas         ClassPeriodQuota[]
   teachingAssignments TeachingAssignment[]
@@ -990,17 +961,21 @@ model Subject {
   libraryScoutRuns    LibraryScoutRun[]
   quizzes             Quiz[]
 
+  @@index([roomKindId])
   @@map("subjects")
 }
 
 // Chỉ phòng bộ môn (Tin học, thí nghiệm, sân/nhà thể chất…), không quản lý từng phòng học thường.
 model Room {
-  id   BigInt  @id @default(autoincrement())
-  name String  @unique @db.VarChar(100)
-  kind String? @db.VarChar(50)
+  id         BigInt @id @default(autoincrement())
+  name       String @unique @db.VarChar(100)
+  roomKindId BigInt @map("room_kind_id")
+
+  roomKind RoomKind @relation(fields: [roomKindId], references: [id])
 
   timetableSlots TimetableSlot[]
 
+  @@index([roomKindId])
   @@map("rooms")
 }
 
@@ -1010,11 +985,12 @@ model SchoolClass {
   name              String  @db.VarChar(20)
   gradeId           BigInt  @map("grade_id")
   schoolYearId      BigInt  @map("school_year_id")
-  subjectCombo      String? @map("subject_combo") @db.VarChar(100)
+  combinationId     BigInt? @map("combination_id")
   homeroomTeacherId BigInt? @map("homeroom_teacher_id")
 
   grade               Grade                @relation(fields: [gradeId], references: [id])
   schoolYear          SchoolYear           @relation(fields: [schoolYearId], references: [id])
+  combination         SubjectCombination?  @relation(fields: [combinationId], references: [id], onDelete: SetNull)
   homeroomTeacher     User?                @relation("ClassHomeroom", fields: [homeroomTeacherId], references: [id], onDelete: SetNull)
   enrollments         ClassEnrollment[]
   transfersOut        ClassTransfer[]      @relation("ClassTransferFrom")
@@ -1036,15 +1012,14 @@ model SchoolClass {
   quizzes           QuizClass[]
 
   conductRatings ConductRating[]
-  conductReopens ConductReopen[]
+  editReopens    EditReopen[]
   termResults    TermResult[]
   reportEntries  ReportEntry[]
   reportCards    ReportCard[]
 
-  adjustmentReopens AdjustmentReopen[]
-
   @@unique([schoolYearId, name])
   @@index([homeroomTeacherId])
+  @@index([combinationId])
   @@map("classes")
 }
 
@@ -1129,23 +1104,6 @@ model ClassTransfer {
   @@index([fromClassId])
   @@index([toClassId])
   @@map("class_transfers")
-}
-
-// Mã kích hoạt dùng một lần: chỉ lưu HMAC của mã; cấp mã mới thì mã cũ bị thu hồi.
-model ActivationCode {
-  id        BigInt    @id @default(autoincrement())
-  userId    BigInt    @map("user_id")
-  codeHash  String    @map("code_hash") @db.Char(64)
-  expiresAt DateTime  @map("expires_at") @db.Timestamptz
-  usedAt    DateTime? @map("used_at") @db.Timestamptz
-  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
-  createdBy BigInt?   @map("created_by")
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
-
-  user User @relation("ActivationTarget", fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("activation_codes")
 }
 
 // ───────────────────────────── Phân công giảng dạy (bước 16) ─────────────────────────────
@@ -1684,41 +1642,6 @@ model ConductHistory {
 
   @@index([studentId, semesterId])
   @@map("conduct_history")
-}
-
-// BGH mở lại việc sửa rèn luyện của một lớp trong một học kỳ đã khoá/quá hạn, có lý do và thời hạn.
-model ConductReopen {
-  id         BigInt   @id @default(autoincrement())
-  classId    BigInt   @map("class_id")
-  semesterId BigInt   @map("semester_id")
-  reason     String   @db.VarChar(300)
-  until      DateTime @db.Timestamptz
-  openedBy   BigInt   @map("opened_by")
-  openedAt   DateTime @default(now()) @map("opened_at") @db.Timestamptz
-
-  class    SchoolClass @relation(fields: [classId], references: [id])
-  semester Semester    @relation(fields: [semesterId], references: [id])
-  opener   User        @relation("ConductReopener", fields: [openedBy], references: [id])
-
-  @@index([classId, semesterId])
-  @@map("conduct_reopens")
-}
-
-// Năm học đã kết thúc chỉ đọc (bước 35). BGH mở lại cho một lớp của năm cũ để giáo viên gửi đề nghị điều chỉnh điểm
-// và BGH duyệt trong hạn (1–30 ngày, lý do bắt buộc).
-model AdjustmentReopen {
-  id       BigInt   @id @default(autoincrement())
-  classId  BigInt   @map("class_id")
-  reason   String   @db.VarChar(300)
-  until    DateTime @db.Timestamptz
-  openedBy BigInt   @map("opened_by")
-  openedAt DateTime @default(now()) @map("opened_at") @db.Timestamptz
-
-  class  SchoolClass @relation(fields: [classId], references: [id])
-  opener User        @relation("AdjustmentReopener", fields: [openedBy], references: [id])
-
-  @@index([classId])
-  @@map("adjustment_reopens")
 }
 
 // ───────────────────────────── Tổng kết (bước 34) ─────────────────────────────
@@ -2463,24 +2386,6 @@ model YearRollover {
   @@map("year_rollovers")
 }
 
-// Bước 43 – link xác minh email (một lần, hạn 24 giờ). Chỉ lưu HASH của token ngẫu nhiên (token là chuỗi mờ, không chứa địa
-// chỉ hay id) và hash của địa chỉ lúc gửi link: địa chỉ đổi sau đó thì link không còn dùng được.
-model EmailToken {
-  id          BigInt    @id @default(autoincrement())
-  userId      BigInt    @map("user_id")
-  purpose     String    @db.VarChar(20)
-  tokenHash   String    @unique @map("token_hash") @db.Char(64)
-  addressHash String    @map("address_hash") @db.Char(64)
-  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
-  usedAt      DateTime? @map("used_at") @db.Timestamptz
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, createdAt])
-  @@map("email_tokens")
-}
-
 // Bước 43 – hàng đợi email thông báo. Không lưu toàn văn: chỉ tiêu đề đã cắt, trích ≤ 200 ký tự, đường dẫn trang trên cổng.
 // Duy nhất theo (người nhận, loại tin, nguồn, mốc) để không gửi trùng. QUEUED → SENDING (cập nhật có điều kiện, chống hai tiến
 // trình cùng gửi) → SENT / FAILED; SKIPPED = không gửi (quá hạn, mất quyền, tắt nhận, chưa có địa chỉ đã xác minh…).
@@ -2873,4 +2778,126 @@ model SchoolProfile {
   updater User? @relation("SchoolProfileUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
 
   @@map("school_profile")
+}
+
+// ───────── Bảng gộp và danh mục khi chuẩn hoá CSDL ─────────
+
+enum TokenPurpose {
+  REFRESH
+  ACTIVATION
+  EMAIL_VERIFY
+  PASSWORD_RESET
+
+  @@map("token_purpose")
+}
+
+// Mọi token của người dùng: phiên đăng nhập, mã kích hoạt, link xác minh email. Chỉ lưu bản băm.
+// `addressHash` chỉ có ở EMAIL_VERIFY: cho biết link xác minh địa chỉ nào (không lưu địa chỉ).
+model UserToken {
+  id          BigInt       @id @default(autoincrement())
+  userId      BigInt       @map("user_id")
+  purpose     TokenPurpose
+  tokenHash   String       @unique @map("token_hash") @db.Char(64)
+  addressHash String?      @map("address_hash") @db.Char(64)
+  userAgent   String?      @map("user_agent") @db.VarChar(255)
+  ip          String?      @db.Inet
+  expiresAt   DateTime     @map("expires_at") @db.Timestamptz
+  usedAt      DateTime?    @map("used_at") @db.Timestamptz
+  revokedAt   DateTime?    @map("revoked_at") @db.Timestamptz
+  createdBy   BigInt?      @map("created_by")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  user   User  @relation("TokenOwner", fields: [userId], references: [id], onDelete: Cascade)
+  issuer User? @relation("TokenIssuer", fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@index([userId, purpose])
+  @@index([createdBy])
+  @@map("user_tokens")
+}
+
+enum ReopenKind {
+  CONDUCT
+  ADJUSTMENT
+
+  @@map("reopen_kind")
+}
+
+// BGH mở lại việc sửa cho một lớp: CONDUCT = rèn luyện của một học kỳ, ADJUSTMENT = đề nghị điều chỉnh điểm của lớp năm cũ
+// (semesterId rỗng; CHECK ở CSDL).
+model EditReopen {
+  id         BigInt     @id @default(autoincrement())
+  kind       ReopenKind
+  classId    BigInt     @map("class_id")
+  semesterId BigInt?    @map("semester_id")
+  reason     String     @db.VarChar(300)
+  until      DateTime   @map("until_at") @db.Timestamptz
+  openedBy   BigInt     @map("opened_by")
+  openedAt   DateTime   @default(now()) @map("opened_at") @db.Timestamptz
+
+  class    SchoolClass @relation(fields: [classId], references: [id])
+  semester Semester?   @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  opener   User        @relation("EditReopener", fields: [openedBy], references: [id])
+
+  @@index([classId])
+  @@index([semesterId])
+  @@index([openedBy])
+  @@map("edit_reopens")
+}
+
+model AdmissionQuota {
+  schoolYearId BigInt  @id @map("school_year_id")
+  quota        Int
+  note         String?
+
+  schoolYear SchoolYear           @relation(fields: [schoolYearId], references: [id], onDelete: Cascade)
+  benchmarks AdmissionBenchmark[]
+
+  @@map("admission_quotas")
+}
+
+// Điểm chuẩn theo nguyện vọng 1–3.
+model AdmissionBenchmark {
+  schoolYearId BigInt  @map("school_year_id")
+  wishNo       Int     @map("wish_no") @db.SmallInt
+  benchmark    Decimal @db.Decimal(4, 2)
+
+  admission AdmissionQuota @relation(fields: [schoolYearId], references: [schoolYearId], onDelete: Cascade)
+
+  @@id([schoolYearId, wishNo])
+  @@map("admission_benchmarks")
+}
+
+// Loại phòng. Mã STANDARD = phòng học thường (API trả `kind: null`).
+model RoomKind {
+  id   BigInt @id @default(autoincrement())
+  code String @unique @db.VarChar(30)
+  name String @db.VarChar(100)
+
+  rooms    Room[]
+  subjects Subject[]
+
+  @@map("room_kinds")
+}
+
+model SubjectCombination {
+  id   BigInt @id @default(autoincrement())
+  code String @unique @db.VarChar(20)
+  name String @db.VarChar(150)
+
+  classes  SchoolClass[]
+  subjects CombinationSubject[]
+
+  @@map("subject_combinations")
+}
+
+model CombinationSubject {
+  combinationId BigInt @map("combination_id")
+  subjectId     BigInt @map("subject_id")
+
+  combination SubjectCombination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+  subject     Subject            @relation(fields: [subjectId], references: [id])
+
+  @@id([combinationId, subjectId])
+  @@index([subjectId])
+  @@map("combination_subjects")
 }
