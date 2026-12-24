@@ -64,7 +64,9 @@ const nextConfig: NextConfig = {
   // Rewrite /api/* ở trên mặc định cắt kết nối sau 30 giây không có dữ liệu (proxyTimeout của Next). Các lệnh AI không chạy
   // luồng (viết chữ mạng xã hội, nháp trắc nghiệm) có thể lâu hơn, nhất là khi SDK thử lại → trình duyệt chỉ thấy lỗi mạng
   // thay vì câu lỗi tiếng Việt của API. Luồng SSE đã có ": ping" mỗi 15 giây nên không bị ảnh hưởng.
-  experimental: { proxyTimeout: 120_000 },
+  // Next chỉ chuyển tiếp tối đa 10 MB nội dung mỗi request; tệp lớn hơn tải lên qua /api (bản Docker) bị cắt và treo.
+  // Đặt cao hơn tệp lớn nhất được nhận (video 100 MB); giới hạn thật do API kiểm tra.
+  experimental: { proxyTimeout: 120_000, proxyClientMaxBodySize: "110mb" },
   allowedDevOrigins,
   logging,
   partialPrefetching: true,
